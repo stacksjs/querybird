@@ -195,8 +195,11 @@ function dropIndex(name) {
         <p class="qb-hint" :text="(table().schema ? table().schema + ' · ' : '') + table().columns.length + ' columns · ' + table().indexes.length + ' indexes · ' + table().foreignKeys.length + ' foreign keys'"></p>
       </div>
       <span class="flex-1"></span>
+      <span class="qb-segmented" role="group" aria-label="Table view">
+        <button type="button" aria-pressed="false" title="Switch to Data (Cmd+Shift+D)" @click="workspaceStore.openTable({ schema: table().schema, name: table().name }, true)">Data</button>
+        <button type="button" aria-pressed="true">Structure</button>
+      </span>
       <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeTruncate()">Empty Table…</button>
-      <button type="button" class="qb-button" @click="workspaceStore.openTable({ schema: table().schema, name: table().name }, true)">Browse Rows</button>
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>

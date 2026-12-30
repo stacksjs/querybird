@@ -294,6 +294,15 @@ function pin(id, pinned) {
       .qb-app code { font-family: var(--qb-mono); font-size: 12px; }
       .qb-grid { flex: 1; min-width: 0; min-height: 0; border-top: 1px solid var(--qb-border); contain: layout style size; }
       .qb-grid [data-stx-data-grid] { border: 0; border-radius: 0; --stx-grid-mono: var(--qb-mono); --stx-grid-font: var(--qb-mono); --stx-grid-font-size: 12px; --stx-grid-header-bg: var(--qb-canvas); }
+      /* TablePlus-style staged cell and row highlights inside the virtualized grid. */
+      .qb-grid [data-stx-data-grid] .stx-dg-cell[data-kind="edited"] { background: color-mix(in srgb, var(--qb-accent) 13%, transparent); box-shadow: inset 2px 0 0 var(--qb-accent); }
+      .qb-grid [data-stx-data-grid] .stx-dg-cell[data-kind="deleted"] { background: color-mix(in srgb, var(--qb-danger) 12%, transparent); color: var(--qb-danger); text-decoration: line-through; }
+      .qb-segmented { display: inline-flex; align-items: center; padding: 2px; border-radius: 999px; background: var(--qb-surface-muted); }
+      .qb-app .qb-segmented > button { height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--qb-muted); }
+      .qb-app .qb-segmented > button[aria-pressed="true"] { background: var(--qb-canvas); color: var(--qb-text); box-shadow: 0 1px 2px rgb(0 0 0 / .08); }
+      .qb-cell-editor { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 12px; border-top: 1px solid var(--qb-border); background: color-mix(in srgb, var(--qb-accent) 6%, var(--qb-canvas)); }
+      .qb-cell-editor-label { display: inline-flex; align-items: center; gap: 5px; flex: none; font-size: 12px; font-weight: 500; }
+      .qb-cell-editor-input { flex: 1; min-width: 8rem; font-family: var(--qb-mono); font-size: 12px; }
       .qb-result-tabs { display: flex; gap: 2px; flex: none; overflow-x: auto; padding: 5px 8px; scrollbar-width: none; }
       .qb-result-tabs > button { flex: none; }
       .qb-side { flex: none; width: 280px; min-height: 0; border-left: 1px solid var(--qb-border); }

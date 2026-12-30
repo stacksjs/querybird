@@ -1,9 +1,17 @@
 import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
 
 export interface GridColumn { key: string, label: string, type: 'string' | 'number' | 'boolean', accessor: (row: Cell[]) => string | null }
-export interface CellMeta { kind?: 'link' | 'binary' | 'empty', title?: string }
+export interface CellMeta { kind?: 'link' | 'binary' | 'empty' | 'edited' | 'deleted', title?: string }
+
+export interface StagedOverlay {
+  /** Returns the staged override value for a cell, or `undefined` when unchanged. */
+  valueOf: (row: Cell[], colIndex: number) => string | null | undefined
+  /** Returns staged visual state (`edited` or `deleted`) for a cell, or `undefined` when clean. */
+  stateOf: (row: Cell[], colIndex: number) => { kind: 'edited' | 'deleted', original?: string | null } | undefined
+}
 
 const EMPTY_META: CellMeta = { kind: 'empty' }
+const DELETED_META: CellMeta = { kind: 'deleted', title: 'Staged for deletion' }
 const UNITS = ['', 'KB', 'MB', 'GB'] as const
 const US_NUMBER = new Intl.NumberFormat('en-US')
 
@@ -25,17 +33,22 @@ export function sizeOf(bytes: number): string {
 }
 
 /** Result columns for the grid. A row is a list, so a column is known by its place: two may have the same name. */
-export function gridColumns(columns: ResultColumn[]): GridColumn[] {
+export function gridColumns(columns: ResultColumn[], overlay?: StagedOverlay | null): GridColumn[] {
   return columns.map(({ name, kind }, index) => ({
     key: String(index),
     label: name,
     type: kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : 'string',
-    accessor: row => cellText(row[index]),
+    accessor: overlay
+      ? (row) => {
+          const staged = overlay.valueOf(row, index)
+          return staged !== undefined ? staged : cellText(row[index])
+        }
+      : row => cellText(row[index]),
   }))
 }
 
 /** What a cell is besides its text. `links` maps a column's place to what following it opens. */
-export function cellMeta(links: ReadonlyMap<string, string>): (row: Cell[], column: { key: string }) => CellMeta | undefined {
+export function cellMeta(links: ReadonlyMap<string, string>, overlay?: StagedOverlay | null): (row: Cell[], column: { key: string }) => CellMeta | undefined {
   const hasLinks = links.size > 0
   const linkMetas: (CellMeta | undefined)[] = []
   if (hasLinks) {
@@ -44,6 +57,15 @@ export function cellMeta(links: ReadonlyMap<string, string>): (row: Cell[], colu
   }
   return (row, { key }) => {
     const index = +key
+    if (overlay) {
+      const staged = overlay.stateOf(row, index)
+      if (staged) {
+        if (staged.kind === 'deleted')
+          return DELETED_META
+        const orig = staged.original === null ? 'NULL' : staged.original === '' ? 'empty' : staged.original
+        return { kind: 'edited', title: orig !== undefined ? `Original: ${orig}` : 'Staged edit' }
+      }
+    }
     const cell = row[index]
     if (cell === '')
       return EMPTY_META

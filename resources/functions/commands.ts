@@ -106,6 +106,7 @@ export function shellCommands(): Command[] {
 
     { id: 'refresh', title: 'Refresh', menu: 'View', shortcut: 'cmd+r', when: connected, run: () => refresh() },
     { id: 'filter', title: 'Filter Rows', menu: 'View', shortcut: 'cmd+f', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('filter') },
+    { id: 'table.toggle-structure', title: 'Toggle Data and Structure', menu: 'View', shortcut: 'cmd+shift+d', when: () => { const k = workspaceStore.activeTab()?.kind; return k === 'table' || k === 'structure' }, run: () => toggleDataStructure() },
     { id: 'sidebar.toggle', title: 'Show or Hide Sidebar', menu: 'View', hint: 'Alt+Shift+B', run: () => shellStore.sidebarOpen.set(!shellStore.sidebarOpen()) },
     { id: 'inspector.toggle', title: 'Show or Hide Row Details', menu: 'View', shortcut: 'cmd+i', run: () => shellStore.inspectorOpen.set(!shellStore.inspectorOpen()) },
     { id: 'server.processes', title: 'Server Processes and Users', menu: 'View', when: connected, run: () => connected() && workspaceStore.openProcesses() },
@@ -150,6 +151,16 @@ function refresh(): void {
   if (workspaceStore.phase() !== 'open')
     return void workspaceStore.connect()
   workspaceStore.refresh().then(() => shellStore.act('refresh'), error => shellStore.say(error.message))
+}
+
+function toggleDataStructure(): void {
+  const tab = workspaceStore.activeTab()
+  if (!tab?.target)
+    return
+  if (tab.kind === 'table')
+    workspaceStore.openStructure(tab.target)
+  else if (tab.kind === 'structure')
+    workspaceStore.openTable(tab.target, true)
 }
 
 function step(by: number): void {

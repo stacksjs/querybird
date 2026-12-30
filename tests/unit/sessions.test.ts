@@ -167,3 +167,23 @@ test('cells say what they are', () => {
   expect([meta(['7'], column!), meta([null], column!), meta([''], column!), meta([bytes], column!)]).toEqual([{ kind: 'link', title: 'customers' }, undefined, { kind: 'empty' }, { kind: 'binary', title: '2.0 KB' }])
   expect([sizeOf(1), sizeOf(900), sizeOf(5_000_000)]).toEqual(['1 byte', '900 bytes', '4.8 MB'])
 })
+
+test('staged overlay displays edited values and marks edited or deleted cells', () => {
+  const overlay = {
+    valueOf: (row: unknown[], colIndex: number) => row[0] === '1' && colIndex === 1 ? 'shipped' : undefined,
+    stateOf: (row: unknown[], colIndex: number) => {
+      if (row[0] === '2')
+        return { kind: 'deleted' as const }
+      if (row[0] === '1' && colIndex === 1)
+        return { kind: 'edited' as const, original: 'paid' }
+      return undefined
+    },
+  }
+  const cols = gridColumns([{ name: 'id', type: 'int', kind: 'number' }, { name: 'status', type: 'text', kind: 'text' }], overlay)
+  const meta = cellMeta(new Map(), overlay)
+  expect(cols[1]!.accessor(['1', 'paid'])).toBe('shipped')
+  expect(cols[1]!.accessor(['3', 'draft'])).toBe('draft')
+  expect(meta(['1', 'paid'], cols[1]!)).toEqual({ kind: 'edited', title: 'Original: paid' })
+  expect(meta(['2', 'draft'], cols[0]!)).toEqual({ kind: 'deleted', title: 'Staged for deletion' })
+  expect(meta(['3', 'draft'], cols[1]!)).toBeUndefined()
+})

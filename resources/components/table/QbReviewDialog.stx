@@ -1,4 +1,5 @@
 <script client>
+import { haptic } from '../../functions/desktop-bridge'
 import { plural } from '../../functions/places'
 import { changesStore } from '../../stores/changes'
 import { shellStore } from '../../stores/shell'
@@ -74,11 +75,13 @@ async function apply() {
   problem.set('')
   try {
     const res = await changesStore.apply(id, confirmName().trim() || undefined)
+    haptic('success')
     shellStore.dialog.set('')
     shellStore.say(`Applied ${plural(res.applied, 'change')}.`)
     shellStore.act('refresh')
   }
   catch (error) {
+    haptic('error')
     problem.set(error.message)
   }
   applying.set(false)
