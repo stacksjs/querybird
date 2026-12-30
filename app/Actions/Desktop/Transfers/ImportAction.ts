@@ -57,7 +57,7 @@ export default new Action({
       } as never)
 
       const startedAt = new Date().toISOString()
-      const BATCH_SIZE = 500
+      const BATCH_SIZE = 2000
       let insertedTotal = 0
       let elapsedMs = 0
       try {

@@ -1,9 +1,9 @@
 import type { EngineRequest, EngineRequests } from './protocol'
-import type { ConnectionTarget, EngineConnection, RunEvent, Session } from './types'
+import type { Cell, ConnectionTarget, EngineConnection, RunEvent, Session, Value } from './types'
 import { Buffer } from 'node:buffer'
 import { readCatalog, scanStatements } from 'bun-query-builder/inspect'
 import { changeScript, sqlLiteral } from '../sql/changes'
-import { reviewScript } from '../sql/policy'
+import { reviewStatements } from '../sql/policy'
 import { quoteName, quoteTable } from '../sql/select'
 import { cellOf, keptValue } from './cells'
 import { detailOf, EngineFailure } from './errors'
@@ -13,6 +13,36 @@ import { BROWSE } from './protocol'
 
 /** Rows sent at a time: enough to fill the window at once, few enough to keep it moving. */
 const BATCH = 300
+
+function emitRowBatches(rows: import('./types').Value[][], emit: (event: RunEvent) => void): void {
+  const total = rows.length
+  for (let from = 0; from < total; from += BATCH) {
+    const end = Math.min(from + BATCH, total)
+    const batch = new Array<import('./types').Cell[]>(end - from)
+    for (let r = from; r < end; r++) {
+      const src = rows[r]!
+      const cols = src.length
+      const out = new Array<import('./types').Cell>(cols)
+      for (let c = 0; c < cols; c++)
+        out[c] = cellOf(src[c]!)
+      batch[r - from] = out
+    }
+    emit({ t: 'rows', rows: batch })
+  }
+}
+
+function encodeBatch(rows: readonly (readonly Value[])[], from: number, end: number): Cell[][] {
+  const count = end - from
+  const batch = new Array<Cell[]>(count)
+  for (let i = 0; i < count; i++) {
+    const src = rows[from + i]!
+    const out = new Array<Cell>(src.length)
+    for (let j = 0; j < src.length; j++)
+      out[j] = cellOf(src[j]!)
+    batch[i] = out
+  }
+  return batch
+}
 
 interface Lane { session: Session, transaction: boolean }
 
@@ -71,8 +101,7 @@ export function createWorker() {
             rows.length = limit
           if (columns.length)
             emit({ t: 'columns', columns })
-          for (let from = 0; from < rows.length; from += BATCH)
-            emit({ t: 'rows', rows: rows.slice(from, from + BATCH).map(row => row.map(cellOf)) })
+          emitRowBatches(rows, emit)
           emit({ t: 'done', rows: rows.length, affected, ms: ms(), more })
         }
         catch (error) {
@@ -82,12 +111,13 @@ export function createWorker() {
         return null
       }
 
-      // The agent has already asked and been told. This is the last look before the database.
-      const review = target!.readonly ? reviewScript(sql, dialect, 'readonly') : undefined
+      // Scan once and reuse the parsed statements for both read-only policy and execution.
+      const statements = scanStatements(sql, dialect)
+      const review = target!.readonly ? reviewStatements(statements, 'readonly') : undefined
       if (review?.verdict === 'refuse')
         throw new EngineFailure({ message: review.reason!, code: 'READ_ONLY' })
 
-      for (const [index, statement] of scanStatements(sql, dialect).entries()) {
+      for (const [index, statement] of statements.entries()) {
         emit({ t: 'statement', index, start: statement.start, end: statement.end, sql: statement.sql })
         const started = performance.now()
         const ms = (): number => Math.round((performance.now() - started) * 10) / 10
@@ -100,8 +130,7 @@ export function createWorker() {
             rows.length = limit
           if (columns.length)
             emit({ t: 'columns', columns })
-          for (let from = 0; from < rows.length; from += BATCH)
-            emit({ t: 'rows', rows: rows.slice(from, from + BATCH).map(row => row.map(cellOf)) })
+          emitRowBatches(rows, emit)
           if (statement.kind === 'transaction')
             current.transaction = opensTransaction(statement.sql, current.transaction)
           emit({ t: 'done', rows: rows.length, affected, ms: ms(), more })

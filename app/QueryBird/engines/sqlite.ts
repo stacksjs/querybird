@@ -23,6 +23,16 @@ export function openSqlite(target: ConnectionTarget): EngineConnection {
     database = new Database(file, { ...(target.readonly ? { readonly: true } : { readwrite: true }), safeIntegers: true })
     // Wait for another program's write instead of failing at once.
     database.run('PRAGMA busy_timeout = 5000')
+    // Keep temp sort B-trees in RAM and enlarge the page cache for fast browsing and counting.
+    try {
+      database.run('PRAGMA temp_store = MEMORY')
+      database.run('PRAGMA cache_size = -16000')
+      if (file !== ':memory:')
+        database.run('PRAGMA mmap_size = 268435456')
+    }
+    catch {
+      // Restricted filesystems or older SQLite builds may decline tuning pragmas.
+    }
     if (target.readonly)
       database.run('PRAGMA query_only = ON')
     else
@@ -73,8 +83,17 @@ function run(database: Database, sql: string): ResultSet {
       const { changes } = statement.run()
       return { columns: [], rows: [], affected: changes }
     }
-    const rows = statement.values() as unknown[][]
-    return { columns: columnsOf(statement.columnNames, statement, rows), rows: rows.map(row => row.map(valueOf)), affected: null }
+    const rawRows = statement.values() as unknown[][]
+    const columns = columnsOf(statement.columnNames, statement, rawRows)
+    const rows: Value[][] = new Array(rawRows.length)
+    for (let i = 0; i < rawRows.length; i++) {
+      const src = rawRows[i]!
+      const mapped: Value[] = new Array(src.length)
+      for (let j = 0; j < src.length; j++)
+        mapped[j] = valueOf(src[j])
+      rows[i] = mapped
+    }
+    return { columns, rows, affected: null }
   }
   finally {
     statement.finalize()

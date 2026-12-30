@@ -1,4 +1,5 @@
 import { Action } from '@stacksjs/actions'
+import { transaction } from '@stacksjs/orm'
 import Connection from '../../../Models/Desktop/Connection'
 import { answer } from '../../../QueryBird/answer'
 
@@ -10,10 +11,12 @@ export default new Action({
   handle(request) {
     return answer(() => {
       const order = request.get('order')
-      if (Array.isArray(order)) {
-        order.forEach((uuid, index) => {
-          if (typeof uuid === 'string' && uuid)
-            Connection.where('uuid', uuid).update({ position: index } as never)
+      if (Array.isArray(order) && order.length) {
+        transaction(() => {
+          order.forEach((uuid, index) => {
+            if (typeof uuid === 'string' && uuid)
+              Connection.where('uuid', uuid).update({ position: index } as never)
+          })
         })
       }
       return { ok: true }

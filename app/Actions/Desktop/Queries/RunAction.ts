@@ -3,7 +3,7 @@ import { stream } from '../../../QueryBird/answer'
 import { ensureOpen, findConnection, maskedColumnsForSql } from '../../../QueryBird/connections'
 import { isPartiQLWrite } from '../../../QueryBird/engines/dynamodb'
 import { isRedisReadCommand, parseRedisCommand } from '../../../QueryBird/engines/redis'
-import { recordRuns } from '../../../QueryBird/history'
+import { recordRunsBuffered } from '../../../QueryBird/history'
 import { runtime } from '../../../QueryBird/runtime'
 import { reviewScript } from '../../../QueryBird/sql/policy'
 
@@ -52,41 +52,58 @@ export default new Action({
           return send({ t: 'ask', writes: review.writes })
       }
 
-      const record = recordRuns(connection, 'editor')
+      const { observe, flush } = recordRunsBuffered(connection, 'editor')
       const limit = Number(request.get('limit')) || null
       const includeMasked = request.get('includeMasked') === true
       const maskedSet = includeMasked ? new Set<string>() : maskedColumnsForSql(connection, sql)
-      let maskedIndexes = new Set<number>()
+      let maskedIndexes: number[] = []
 
-      await runtime.pool.run(id, { lane, sql, limit }, (event) => {
-        record(event)
-        if (event.t === 'statement') {
-          maskedIndexes = new Set<number>()
+      try {
+        await runtime.pool.run(id, { lane, sql, limit }, (event) => {
+          if (event.t === 'statement') {
+            maskedIndexes = []
+            send(event)
+            observe(event)
+            return
+          }
+          if (event.t === 'columns') {
+            maskedIndexes = []
+            if (maskedSet.size > 0) {
+              for (let idx = 0; idx < event.columns.length; idx++) {
+                if (maskedSet.has(event.columns[idx]!.name.toLowerCase()))
+                  maskedIndexes.push(idx)
+              }
+            }
+            send(event)
+            observe(event)
+            return
+          }
+          if (event.t === 'rows' && maskedIndexes.length > 0) {
+            const rows = event.rows
+            const maskedRows = new Array(rows.length)
+            for (let r = 0; r < rows.length; r++) {
+              const copy = rows[r]!.slice()
+              for (let k = 0; k < maskedIndexes.length; k++) {
+                const idx = maskedIndexes[k]!
+                if (copy[idx] !== null && copy[idx] !== undefined)
+                  copy[idx] = MASK
+              }
+              maskedRows[r] = copy
+            }
+            send({ t: 'rows', rows: maskedRows })
+            return
+          }
           send(event)
-          return
-        }
-        if (event.t === 'columns') {
-          maskedIndexes = new Set(
-            event.columns
-              .map((c, idx) => maskedSet.has(c.name.toLowerCase()) ? idx : -1)
-              .filter(idx => idx >= 0),
-          )
-          send(event)
-          return
-        }
-        if (event.t === 'rows' && maskedIndexes.size > 0) {
-          send({
-            t: 'rows',
-            rows: event.rows.map(row => row.map((cell, idx) => (maskedIndexes.has(idx) && cell !== null) ? MASK : cell)),
-          })
-          return
-        }
-        send(event)
-      }).catch((error) => {
-        // A stopped SQLite process cannot say so itself.
-        record({ t: 'error', message: error.message, cancelled: error.detail?.cancelled, ms: 0 })
-        throw error
-      })
+          observe(event)
+        }).catch((error) => {
+          // A stopped SQLite process cannot say so itself.
+          observe({ t: 'error', message: error.message, cancelled: error.detail?.cancelled, ms: 0 })
+          throw error
+        })
+      }
+      finally {
+        flush()
+      }
     }, () => void runtime.pool.cancel(id, lane).catch(() => {}))
   },
 })

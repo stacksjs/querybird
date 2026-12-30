@@ -1,5 +1,6 @@
 import type { StagedOperation } from '../../../QueryBird/sql/changes'
 import { Action } from '@stacksjs/actions'
+import { transaction } from '@stacksjs/orm'
 import ChangeOperation from '../../../Models/Desktop/ChangeOperation'
 import ChangeSet from '../../../Models/Desktop/ChangeSet'
 import QueryRun from '../../../Models/Desktop/QueryRun'
@@ -30,34 +31,43 @@ export default new Action({
 
       const dialect = runtime.pool.about(id)!.dialect
       const plan = changeScript(operations, dialect)
-      const changeSet = ChangeSet.create({ status: 'applying', sql: plan.sql, connection_id: connection.id } as never)
-
-      for (let position = 0; position < operations.length; position++) {
-        const op = operations[position]!
-        ChangeOperation.create({
-          kind: op.kind,
-          schemaName: op.table.schema ?? undefined,
-          tableName: op.table.name,
-          rowKey: JSON.stringify({ keyColumns: op.keyColumns, columns: op.columns }),
-          before: op.before ? JSON.stringify(op.before) : undefined,
-          after: op.after ? JSON.stringify(op.after) : undefined,
-          position,
-          change_set_id: changeSet.id,
-        } as never)
-      }
+      const changeSet = transaction(() => {
+        const created = ChangeSet.create({ status: 'applying', sql: plan.sql, connection_id: connection.id } as never)
+        for (let position = 0; position < operations.length; position++) {
+          const op = operations[position]!
+          ChangeOperation.create({
+            kind: op.kind,
+            schemaName: op.table.schema ?? undefined,
+            tableName: op.table.name,
+            rowKey: JSON.stringify({ keyColumns: op.keyColumns, columns: op.columns }),
+            before: op.before ? JSON.stringify(op.before) : undefined,
+            after: op.after ? JSON.stringify(op.after) : undefined,
+            position,
+            change_set_id: created.id,
+          } as never)
+        }
+        return created
+      })
 
       const startedAt = new Date().toISOString()
       try {
         const result = await runtime.pool.request(id, 'edit', 'applyChanges', { lane: 'edit', operations })
-        ChangeSet.where('id', changeSet.id).update({ status: 'applied', applied_at: new Date().toISOString() } as never)
-        QueryRun.create({ body: result.sql, status: 'ok', source: 'grid', durationMs: Math.round(result.ms), affectedRows: result.applied, startedAt, connection_id: connection.id } as never)
+        transaction(() => {
+          ChangeSet.where('id', changeSet.id).update({ status: 'applied', applied_at: new Date().toISOString() } as never)
+          QueryRun.create({ body: result.sql, status: 'ok', source: 'grid', durationMs: Math.round(result.ms), affectedRows: result.applied, startedAt, connection_id: connection.id } as never)
+        })
         return { changeSetId: changeSet.uuid, ...result }
       }
       catch (error) {
         const detail = detailOf(error)
-        ChangeSet.where('id', changeSet.id).update({ status: 'failed', error_message: detail.message.slice(0, 4000) } as never)
-        QueryRun.create({ body: plan.sql, status: 'failed', source: 'grid', durationMs: 0, errorMessage: detail.message.slice(0, 4000), errorCode: detail.code?.slice(0, 40), startedAt, connection_id: connection.id } as never)
+        transaction(() => {
+          ChangeSet.where('id', changeSet.id).update({ status: 'failed', error_message: detail.message.slice(0, 4000) } as never)
+          QueryRun.create({ body: plan.sql, status: 'failed', source: 'grid', durationMs: 0, errorMessage: detail.message.slice(0, 4000), errorCode: detail.code?.slice(0, 40), startedAt, connection_id: connection.id } as never)
+        })
         throw error
+      }
+      finally {
+        runtime.pool.releaseEphemeralLane(id, 'edit')
       }
     })
   },

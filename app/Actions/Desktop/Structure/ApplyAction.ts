@@ -28,10 +28,15 @@ export default new Action({
       const startedAt = new Date().toISOString()
       const started = performance.now()
       let errorDetail: { message: string, code?: string } | undefined
-      await runtime.pool.run(id, { lane: 'edit', sql, limit: null }, (event) => {
-        if (event.t === 'error')
-          errorDetail = { message: event.message, code: event.code }
-      })
+      try {
+        await runtime.pool.run(id, { lane: 'edit', sql, limit: null }, (event) => {
+          if (event.t === 'error')
+            errorDetail = { message: event.message, code: event.code }
+        })
+      }
+      finally {
+        runtime.pool.releaseEphemeralLane(id, 'edit')
+      }
       const ms = Math.round((performance.now() - started) * 10) / 10
       if (errorDetail) {
         QueryRun.create({ body: sql, status: 'failed', source: 'grid', durationMs: Math.round(ms), errorMessage: errorDetail.message.slice(0, 4000), errorCode: errorDetail.code?.slice(0, 40), startedAt, connection_id: connection.id } as never)

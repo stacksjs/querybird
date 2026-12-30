@@ -1,4 +1,5 @@
 import type { ConnectionTarget } from './engines/types'
+import { transaction } from '@stacksjs/orm'
 import AssistantMessage from '../Models/Desktop/AssistantMessage'
 import AssistantThread from '../Models/Desktop/AssistantThread'
 import CatalogSnapshot from '../Models/Desktop/CatalogSnapshot'
@@ -157,19 +158,28 @@ export async function deleteConnection(connection: ConnectionRow): Promise<void>
   if (connection.secret_ref)
     await runtime.secrets.delete(connection.secret_ref)
   const { id } = connection
-  for (const thread of AssistantThread.where('connection_id', id).get())
-    AssistantMessage.where('assistant_thread_id', thread.id).delete()
-  AssistantThread.where('connection_id', id).delete()
-  for (const changeSet of ChangeSet.where('connection_id', id).get())
-    ChangeOperation.where('change_set_id', changeSet.id).delete()
-  ChangeSet.where('connection_id', id).delete()
-  Transfer.where('connection_id', id).delete()
-  for (const workspace of Workspace.where('connection_id', id).get())
-    WorkspaceTab.where('workspace_id', workspace.id).delete()
-  Workspace.where('connection_id', id).delete()
-  CatalogSnapshot.where('connection_id', id).delete()
-  TableView.where('connection_id', id).delete()
-  QueryRun.where('connection_id', id).delete()
-  SavedQuery.where('connection_id', id).update({ connection_id: null } as never)
-  Connection.where('id', id).delete()
+  transaction(() => {
+    const threadIds = AssistantThread.where('connection_id', id).select('id').get().map(t => t.id)
+    if (threadIds.length)
+      AssistantMessage.whereIn('assistant_thread_id', threadIds).delete()
+    AssistantThread.where('connection_id', id).delete()
+
+    const changeSetIds = ChangeSet.where('connection_id', id).select('id').get().map(cs => cs.id)
+    if (changeSetIds.length)
+      ChangeOperation.whereIn('change_set_id', changeSetIds).delete()
+    ChangeSet.where('connection_id', id).delete()
+
+    Transfer.where('connection_id', id).delete()
+
+    const workspaceIds = Workspace.where('connection_id', id).select('id').get().map(w => w.id)
+    if (workspaceIds.length)
+      WorkspaceTab.whereIn('workspace_id', workspaceIds).delete()
+    Workspace.where('connection_id', id).delete()
+
+    CatalogSnapshot.where('connection_id', id).delete()
+    TableView.where('connection_id', id).delete()
+    QueryRun.where('connection_id', id).delete()
+    SavedQuery.where('connection_id', id).update({ connection_id: null } as never)
+    Connection.where('id', id).delete()
+  })
 }

@@ -30,20 +30,31 @@ export interface ChangePlan {
 }
 
 const EXACT_NUMBER = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i
+const EXACT_BOOL = /^(?:true|false|0|1)$/i
+const EXACT_HEX = /^0x[0-9a-f]*$/i
 
 /** Formats an exact cell value as a SQL literal without passing through JS floats. */
 export function sqlLiteral(value: StagedValue, kind: CellKind, dialect: SupportedDialect): string {
   if (value === null)
     return 'NULL'
-  if (kind === 'number' && EXACT_NUMBER.test(value.trim()))
-    return value.trim()
-  if (kind === 'boolean' && /^(?:true|false|0|1)$/i.test(value.trim())) {
-    const truthy = value.trim().toLowerCase() === 'true' || value.trim() === '1'
-    return dialect === 'postgres' ? (truthy ? 'TRUE' : 'FALSE') : (truthy ? '1' : '0')
+  if (kind === 'number') {
+    const trimmed = value.trim()
+    if (EXACT_NUMBER.test(trimmed))
+      return trimmed
   }
-  if (kind === 'binary' && /^0x[0-9a-f]*$/i.test(value.trim())) {
-    const hex = value.trim().slice(2)
-    return dialect === 'postgres' ? `'\\x${hex}'` : `X'${hex}'`
+  else if (kind === 'boolean') {
+    const trimmed = value.trim()
+    if (EXACT_BOOL.test(trimmed)) {
+      const truthy = trimmed === '1' || trimmed.toLowerCase() === 'true'
+      return dialect === 'postgres' ? (truthy ? 'TRUE' : 'FALSE') : (truthy ? '1' : '0')
+    }
+  }
+  else if (kind === 'binary') {
+    const trimmed = value.trim()
+    if (EXACT_HEX.test(trimmed)) {
+      const hex = trimmed.slice(2)
+      return dialect === 'postgres' ? `'\\x${hex}'` : `X'${hex}'`
+    }
   }
   return quoteValue(value, dialect)
 }
@@ -78,9 +89,9 @@ function requireRowKey(op: StagedOperation): void {
  * - UPDATE and DELETE require a key and match BOTH key columns and original values,
  *   so concurrent edits fail cleanly with affected !== 1 instead of clobbering data.
  */
-export function changeSql(op: StagedOperation, dialect: SupportedDialect): string {
+export function changeSql(op: StagedOperation, dialect: SupportedDialect, cachedKinds?: Map<string, CellKind>): string {
   const table = quoteTable(op.table, dialect)
-  const kinds = kindMap(op.columns)
+  const kinds = cachedKinds ?? kindMap(op.columns)
 
   if (op.kind === 'insert') {
     const entries = Object.entries(op.after ?? {}).filter(([, value]) => value !== undefined)
@@ -93,6 +104,7 @@ export function changeSql(op: StagedOperation, dialect: SupportedDialect): strin
 
   requireRowKey(op)
   const before = op.before!
+  const keySet = new Set(op.keyColumns)
 
   if (op.kind === 'update') {
     const changed = Object.entries(op.after ?? {}).filter(([name, value]) => value !== undefined && (!(name in before) || before[name] !== value))
@@ -104,7 +116,7 @@ export function changeSql(op: StagedOperation, dialect: SupportedDialect): strin
     const whereParts: string[] = []
     for (const col of whereCols) {
       const kind = kinds.get(col) ?? 'text'
-      if (kind === 'binary' && !op.keyColumns.includes(col))
+      if (kind === 'binary' && !keySet.has(col))
         continue
       if (col in before)
         whereParts.push(matchCondition(col, before[col]!, kind, dialect))
@@ -117,7 +129,7 @@ export function changeSql(op: StagedOperation, dialect: SupportedDialect): strin
   const whereParts: string[] = []
   for (const col of whereCols) {
     const kind = kinds.get(col) ?? 'text'
-    if (kind === 'binary' && !op.keyColumns.includes(col))
+    if (kind === 'binary' && !keySet.has(col))
       continue
     if (col in before)
       whereParts.push(matchCondition(col, before[col]!, kind, dialect))
@@ -127,7 +139,15 @@ export function changeSql(op: StagedOperation, dialect: SupportedDialect): strin
 
 /** Builds the full reviewable transaction SQL for a batch of staged operations. */
 export function changeScript(ops: StagedOperation[], dialect: SupportedDialect): ChangePlan {
-  const statements = ops.map(op => changeSql(op, dialect))
+  let prevCols: ColumnMeta[] | undefined
+  let prevMap: Map<string, CellKind> | undefined
+  const statements = ops.map((op) => {
+    if (op.columns !== prevCols) {
+      prevCols = op.columns
+      prevMap = kindMap(op.columns)
+    }
+    return changeSql(op, dialect, prevMap)
+  })
   const sql = statements.length ? `BEGIN;\n${statements.map(s => `${s};`).join('\n')}\nCOMMIT;` : ''
   const partialWarning = dialect === 'singlestore' || dialect === 'vitess'
     ? 'This database can span shards, so a failure partway through may leave earlier statements applied.'

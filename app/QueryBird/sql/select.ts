@@ -28,6 +28,9 @@ export function quoteTable({ schema, name }: TableRef, dialect: SupportedDialect
   return schema ? `${quoteName(schema, dialect)}.${quoteName(name, dialect)}` : quoteName(name, dialect)
 }
 
+const UTF8_ENCODER = new TextEncoder()
+const HEX_LUT = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
+
 /**
  * A typed-in value as SQL. It is written into the statement instead of bound,
  * so what the history shows is exactly what ran.
@@ -41,20 +44,32 @@ export function quoteValue(value: string, dialect: SupportedDialect): string {
   if (dialect === 'sqlite')
     return `'${value.replaceAll('\'', '\'\'')}'`
   // Whether MySQL reads a backslash as an escape depends on a setting, so a value with one is sent as bytes.
-  return value.includes('\\') ? `_utf8mb4 X'${hexOf(new TextEncoder().encode(value))}'` : `'${value.replaceAll('\'', '\'\'')}'`
+  return value.includes('\\') ? `_utf8mb4 X'${hexOf(UTF8_ENCODER.encode(value))}'` : `'${value.replaceAll('\'', '\'\'')}'`
 }
 
 /** Written without Node's Buffer, because the page builds SQL too. */
-const hexOf = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+function hexOf(bytes: Uint8Array): string {
+  let out = ''
+  for (let i = 0; i < bytes.length; i++)
+    out += HEX_LUT[bytes[i]!]!
+  return out
+}
 
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
+const BOOL_LITERAL = /^(?:true|false)$/i
 
 function operand(value: string, kind: CellKind, dialect: SupportedDialect): string {
   // A bare number keeps every digit; quoted, MySQL would compare it as a rounded one.
-  if (kind === 'number' && NUMBER.test(value.trim()))
-    return value.trim()
-  if (kind === 'boolean' && dialect !== 'postgres' && /^(?:true|false)$/i.test(value.trim()))
-    return value.trim().toLowerCase() === 'true' ? '1' : '0'
+  if (kind === 'number') {
+    const trimmed = value.trim()
+    if (NUMBER.test(trimmed))
+      return trimmed
+  }
+  else if (kind === 'boolean' && dialect !== 'postgres') {
+    const trimmed = value.trim()
+    if (BOOL_LITERAL.test(trimmed))
+      return trimmed.toLowerCase() === 'true' ? '1' : '0'
+  }
   return quoteValue(value, dialect)
 }
 

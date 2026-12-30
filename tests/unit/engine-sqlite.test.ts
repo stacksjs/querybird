@@ -115,4 +115,17 @@ describe('SQLite in a process of its own', () => {
     expect((await endless).detail.code).toBe('CLOSED')
     await expect(collect(pool, 'brief', 'SELECT 1')).rejects.toThrow('not open')
   })
+
+  test('tunes read performance pragmas and prewarms a spare worker for query tabs', async () => {
+    const { rows: cacheRows } = await collect(pool, 'shop', 'PRAGMA cache_size', BROWSE)
+    expect(Number(cacheRows[0]![0])).toBe(-16000)
+    const { rows: tempRows } = await collect(pool, 'shop', 'PRAGMA temp_store', BROWSE)
+    expect(Number(tempRows[0]![0])).toBe(2)
+
+    // Allow the background spare worker to warm, then verify a fresh query tab runs cleanly on it.
+    await Bun.sleep(60)
+    const { rows: warmRows } = await collect(pool, 'shop', 'SELECT 42 AS answer', 'warm-tab')
+    expect(warmRows).toEqual([['42']])
+    await pool.closeLane('shop', 'warm-tab')
+  })
 })

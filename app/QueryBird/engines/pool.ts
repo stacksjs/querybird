@@ -88,6 +88,7 @@ export class EnginePool {
     const { process, about } = await this.launch(target)
     const connection: OpenConnection = { target, about, processes: new Map([[keyOf(target, BROWSE), Promise.resolve(process)]]) }
     this.connections.set(id, connection)
+    this.warmSpare(id, connection)
     return about
   }
 
@@ -206,12 +207,30 @@ export class EnginePool {
     return launched
   }
 
+  /** Keeps one spare SQLite worker warm in the background so the first query tab or post-cancel run starts immediately. */
+  private warmSpare(id: string, connection: OpenConnection): void {
+    if (connection.target.engine !== 'sqlite' || connection.target.file === ':memory:' || connection.spare || this.connections.get(id) !== connection)
+      return
+    const warming = this.launch(connection.target).then(({ process }) => {
+      if (this.connections.get(id) !== connection) {
+        process.end()
+        throw new EngineFailure({ message: 'This connection was closed.', code: 'CLOSED' })
+      }
+      return process
+    })
+    // Prevent unhandled rejection if the connection closes before the spare finishes starting.
+    warming.catch(() => {})
+    connection.spare = warming
+  }
+
   /** The spare process if it is still good, or else a new one. */
-  private async next(_id: string, connection: OpenConnection): Promise<EngineProcess> {
+  private async next(id: string, connection: OpenConnection): Promise<EngineProcess> {
     const spare = connection.spare
     connection.spare = undefined
     const ready = await spare?.catch(() => undefined)
-    return ready && !ready.ended ? ready : (await this.launch(connection.target)).process
+    const chosen = ready && !ready.ended ? ready : (await this.launch(connection.target)).process
+    this.warmSpare(id, connection)
+    return chosen
   }
 
   private async launch(target: ConnectionTarget): Promise<{ process: EngineProcess, about: OpenedConnection }> {

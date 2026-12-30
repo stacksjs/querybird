@@ -42,12 +42,17 @@ export default new Action({
 
       const inverted = invertOperations(ops)
       const startedAt = new Date().toISOString()
-      const result = await runtime.pool.request(id, 'edit', 'applyChanges', { lane: 'edit', operations: inverted })
-      // Clear encrypted row payloads once the undo window closes.
-      ChangeOperation.where('change_set_id', changeSet.id).update({ row_key: null, before: null, after: null } as never)
-      ChangeSet.where('id', changeSet.id).update({ status: 'discarded' } as never)
-      QueryRun.create({ body: result.sql, status: 'ok', source: 'grid', durationMs: Math.round(result.ms), affectedRows: result.applied, startedAt, connection_id: connection.id } as never)
-      return { undone: result.applied, sql: result.sql, ms: result.ms }
+      try {
+        const result = await runtime.pool.request(id, 'edit', 'applyChanges', { lane: 'edit', operations: inverted })
+        // Clear encrypted row payloads once the undo window closes.
+        ChangeOperation.where('change_set_id', changeSet.id).update({ row_key: null, before: null, after: null } as never)
+        ChangeSet.where('id', changeSet.id).update({ status: 'discarded' } as never)
+        QueryRun.create({ body: result.sql, status: 'ok', source: 'grid', durationMs: Math.round(result.ms), affectedRows: result.applied, startedAt, connection_id: connection.id } as never)
+        return { undone: result.applied, sql: result.sql, ms: result.ms }
+      }
+      finally {
+        runtime.pool.releaseEphemeralLane(id, 'edit')
+      }
     })
   },
 })

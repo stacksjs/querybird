@@ -23,7 +23,7 @@ export default new Action({
       await ensureOpen(findConnection(id))
       const about = runtime.pool.about(id)!
       const page = request.all() as unknown as PageRequest
-      const sql = browseSql(dialect => countSql(page, dialect), about.dialect)
+      const sql = page.where?.trim() ? browseSql(dialect => countSql(page, dialect), about.dialect) : countSql(page, about.dialect)
       // Unfiltered SQLite COUNT(*) uses a covering B-tree scan (~1ms) on the already-open BROWSE lane
       // instead of spawning a second 200ms child process; filtered counts keep their own cancellable lane.
       const unfiltered = !page.filters?.length && !page.where?.trim()

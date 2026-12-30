@@ -12,27 +12,24 @@ const UNDO_RETENTION_MS = 24 * 60 * 60 * 1000
 
 const scrubbedChangeSets = new Set<number>()
 
-/** Scrubs encrypted before/after row payloads on applied ChangeSets whose undo window has closed. */
+/** Scrubs encrypted before/after row payloads on applied ChangeSets whose undo window has closed without decrypting rows. */
 export function purgeExpiredUndoPayloads(nowMs = Date.now()): number {
   const cutoff = new Date(nowMs - UNDO_RETENTION_MS).toISOString()
-  let cleared = 0
-  const expired = ChangeSet.where('status', 'applied').where('applied_at', '<=', cutoff).get()
+  const expired = ChangeSet.where('status', 'applied').where('applied_at', '<=', cutoff).select('id', 'applied_at').get()
+  const toScrub: number[] = []
   for (const cs of expired) {
     if (scrubbedChangeSets.has(cs.id))
       continue
-    const appliedAt = cs.applied_at ? String(cs.applied_at) : ''
-    if (!appliedAt)
+    if (!cs.applied_at)
       continue
-    const ops = ChangeOperation.where('change_set_id', cs.id).get()
-    for (const op of ops) {
-      if (op.before || op.after || op.row_key) {
-        ChangeOperation.where('id', op.id).update({ before: null, after: null, row_key: null } as never)
-        cleared++
-      }
-    }
-    scrubbedChangeSets.add(cs.id)
+    toScrub.push(cs.id)
   }
-  return cleared
+  if (!toScrub.length)
+    return 0
+  ChangeOperation.whereIn('change_set_id', toScrub).update({ before: null, after: null, row_key: null } as never)
+  for (const id of toScrub)
+    scrubbedChangeSets.add(id)
+  return toScrub.length
 }
 
 /**

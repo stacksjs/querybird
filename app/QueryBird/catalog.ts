@@ -9,11 +9,17 @@ import { runtime } from './runtime'
 const KEPT_SNAPSHOTS = 20
 const CATALOG_CACHE = new Map<number, Catalog>()
 
+const CATALOG_PAYLOAD_CACHE = new Map<number, string>()
+
 export function clearCatalogCache(connectionId?: number): void {
-  if (connectionId !== undefined)
+  if (connectionId !== undefined) {
     CATALOG_CACHE.delete(connectionId)
-  else
+    CATALOG_PAYLOAD_CACHE.delete(connectionId)
+  }
+  else {
     CATALOG_CACHE.clear()
+    CATALOG_PAYLOAD_CACHE.clear()
+  }
 }
 
 /** The structure as it was last seen, without connecting (in-memory hot cache backed by CatalogSnapshot). */
@@ -37,9 +43,12 @@ export async function readCatalogNow(connection: ConnectionRow): Promise<Catalog
   const last = CatalogSnapshot.where('connection_id', connection.id).select('id', 'hash').orderByDesc('id').first()
   const hash = structureHash(catalog)
   const payload = JSON.stringify(catalog)
+  const prevPayload = CATALOG_PAYLOAD_CACHE.get(connection.id)
+  CATALOG_PAYLOAD_CACHE.set(connection.id, payload)
   // Row estimates change all the time. They are refreshed in place, so only a real change adds a snapshot.
   if (last?.hash === hash) {
-    CatalogSnapshot.where('id', last.id).update({ payload, taken_at: new Date().toISOString() } as never)
+    if (prevPayload !== payload)
+      CatalogSnapshot.where('id', last.id).update({ payload, taken_at: new Date().toISOString() } as never)
     return catalog
   }
   CatalogSnapshot.create({ hash, payload, takenAt: new Date().toISOString(), connection_id: connection.id } as never)
@@ -49,7 +58,8 @@ export async function readCatalogNow(connection: ConnectionRow): Promise<Catalog
   return catalog
 }
 
+const HASH_REPLACER = (key: string, value: unknown): unknown => (key === 'rows' || key === 'bytes') ? undefined : value
+
 export function structureHash(catalog: Catalog): string {
-  const structure = { ...catalog, tables: catalog.tables.map(({ rows: _rows, bytes: _bytes, ...table }) => table) }
-  return new Bun.CryptoHasher('sha256').update(JSON.stringify(structure)).digest('hex')
+  return new Bun.CryptoHasher('sha256').update(JSON.stringify(catalog, HASH_REPLACER)).digest('hex')
 }

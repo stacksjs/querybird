@@ -74,6 +74,5 @@ export async function readPreferences(): Promise<PreferenceValues> {
 }
 
 export async function savePreferences(given: Record<string, unknown>): Promise<PreferenceValues> {
-  await Settings.set(Preferences, cleanPreferences(given))
-  return readPreferences()
+  return await Settings.set(Preferences, cleanPreferences(given)) as unknown as PreferenceValues
 }

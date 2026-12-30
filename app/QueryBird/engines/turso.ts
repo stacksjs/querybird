@@ -1,7 +1,7 @@
 import type { CellKind, ConnectionTarget, EngineConnection, ResultColumn, ResultSet, Session, Value } from './types'
 import { createLibSQLSQL } from 'bun-query-builder'
 import { scanStatements } from 'bun-query-builder/inspect'
-import { reviewScript } from '../sql/policy'
+import { reviewStatements } from '../sql/policy'
 import { EngineFailure } from './errors'
 
 const TURSO_UNSUPPORTED = /^\s*(?:VACUUM|ATTACH(?:\s+DATABASE)?|DETACH(?:\s+DATABASE)?)\b/i
@@ -23,8 +23,15 @@ export function tursoEndpointOf(target: ConnectionTarget): string {
 /** Reject statements that Turso/libSQL servers refuse over Hrana, explaining why clearly. */
 export function assertTursoAllowed(sql: string, readonly: boolean): void {
   const statements = scanStatements(sql, 'sqlite')
-  const parts = statements.length ? statements.map(s => s.sql) : [sql]
-  for (const part of parts) {
+  if (!statements.length) {
+    if (TURSO_UNSUPPORTED.test(sql))
+      throw new EngineFailure({ message: 'Turso/libSQL servers do not allow VACUUM or ATTACH over a remote connection.', code: 'TURSO_UNSUPPORTED' })
+    if (IS_PRAGMA.test(sql) && (!TURSO_ALLOWED_PRAGMA.test(sql) || /=/.test(sql)))
+      throw new EngineFailure({ message: 'Turso/libSQL only allows schema-inspection PRAGMAs remotely.', code: 'TURSO_UNSUPPORTED' })
+    return
+  }
+  for (const stmt of statements) {
+    const part = stmt.sql
     if (TURSO_UNSUPPORTED.test(part))
       throw new EngineFailure({ message: 'Turso/libSQL servers do not allow VACUUM or ATTACH over a remote connection.', code: 'TURSO_UNSUPPORTED' })
     if (IS_PRAGMA.test(part)) {
@@ -32,7 +39,7 @@ export function assertTursoAllowed(sql: string, readonly: boolean): void {
         throw new EngineFailure({ message: 'Turso/libSQL only allows schema-inspection PRAGMAs remotely.', code: 'TURSO_UNSUPPORTED' })
       continue
     }
-    if (readonly && reviewScript(part, 'sqlite', 'readonly').verdict === 'refuse')
+    if (readonly && reviewStatements([stmt], 'readonly').verdict === 'refuse')
       throw new EngineFailure({ message: 'This Turso connection is read-only, so writes are refused.', code: 'READ_ONLY' })
   }
 }
@@ -94,8 +101,16 @@ export async function openTurso(target: ConnectionTarget): Promise<EngineConnect
       }
       const first = rows[0]!
       const colNames = Array.isArray(rows.columns) && rows.columns.length ? rows.columns : Object.keys(first)
+      const sampleCap = Math.min(rows.length, 100)
       const columns: ResultColumn[] = colNames.map((name) => {
-        const sample = rows.find(r => r[name] !== null && r[name] !== undefined)?.[name]
+        let sample: unknown
+        for (let r = 0; r < sampleCap; r++) {
+          const v = rows[r]![name]
+          if (v !== null && v !== undefined) {
+            sample = v
+            break
+          }
+        }
         const kind = kindOf(sample)
         return { name, type: kind, kind }
       })

@@ -1,4 +1,4 @@
-import type { SupportedDialect } from 'bun-query-builder/inspect'
+import type { ScannedStatement, SupportedDialect } from 'bun-query-builder/inspect'
 import type { AccessMode } from '../connection'
 import { scanStatements } from 'bun-query-builder/inspect'
 
@@ -11,12 +11,8 @@ export interface StatementReview {
 
 const RESETS_READ_ONLY = /read[_\s]*only|read\s+write|\brole\b|authorization|query_only|writable_schema/i
 
-/**
- * What a script may do on a connection. This reads the text and is the second
- * lock: the database's own read-only session is the first.
- */
-export function reviewScript(sql: string, dialect: SupportedDialect, mode: AccessMode): StatementReview {
-  const statements = scanStatements(sql, dialect)
+/** Policy check over already-scanned statements, avoiding duplicate SQL lexing. */
+export function reviewStatements(statements: readonly ScannedStatement[], mode: AccessMode): StatementReview {
   const writes = statements.filter(({ kind }) => kind === 'write' || kind === 'schema' || kind === 'unknown')
     .map(({ sql: text, everyRow }) => ({ sql: text, everyRow }))
   if (mode === 'readonly') {
@@ -29,4 +25,12 @@ export function reviewScript(sql: string, dialect: SupportedDialect, mode: Acces
   // A change to every row is asked about even where writing is otherwise free.
   const ask = mode === 'confirm' ? writes.length > 0 : writes.some(({ everyRow }) => everyRow)
   return { verdict: ask ? 'ask' : 'run', writes }
+}
+
+/**
+ * What a script may do on a connection. This reads the text and is the second
+ * lock: the database's own read-only session is the first.
+ */
+export function reviewScript(sql: string, dialect: SupportedDialect, mode: AccessMode): StatementReview {
+  return reviewStatements(scanStatements(sql, dialect), mode)
 }
