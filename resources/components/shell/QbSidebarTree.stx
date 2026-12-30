@@ -8,12 +8,13 @@ import { workspaceStore } from '../../stores/workspace'
 
 const tree = () => componentApi('qb-tree')
 const ready = state(false)
+const confirmingDeleteQuery = state(null)
 
 const selected = derived(() => {
   if (!workspaceStore.connection())
     return `environment:${shellStore.environment()}`
   const tab = workspaceStore.activeTab()
-  if (tab?.kind === 'migrations' || tab?.kind === 'queue' || tab?.kind === 'slow-queries' || tab?.kind === 'audit')
+  if (tab?.kind === 'migrations' || tab?.kind === 'queue' || tab?.kind === 'slow-queries' || tab?.kind === 'audit' || tab?.kind === 'tinker')
     return `project:${tab.kind}`
   return tab?.target ? tableId(tab.target.schema, tab.target.name) : tab?.saved ? `query:${tab.saved}` : ''
 })
@@ -73,7 +74,7 @@ function menu({ item, x, y }) {
         { label: 'Rename…', run: () => shellStore.show('save-query', { id: query.uuid, title: query.title, body: query.body }) },
       ] : []),
       { separator: true },
-      { label: 'Remove from Library', danger: true, run: () => void connectionsStore.removeQuery(name).catch(error => shellStore.say(error.message)) },
+      { label: 'Remove from Library…', danger: true, run: () => confirmingDeleteQuery.set(query ?? { uuid: name, title: 'this saved query' }) },
     ])
     return
   }
@@ -81,12 +82,28 @@ function menu({ item, x, y }) {
   shellStore.menu({ x, y }, [
     { label: 'Open', run: () => workspaceStore.openTable({ schema, name }, true) },
     { label: 'Structure', run: () => workspaceStore.openStructure({ schema, name }) },
-    ...(model ? [{ label: `Open Model (${model.name}.ts)`, run: () => openModelFile(name) }] : []),
+    ...(model ? [
+      { label: `Open Model (${model.name}.ts)`, run: () => openModelFile(name) },
+      { label: `Copy as ${model.name}.all()`, run: () => void navigator.clipboard.writeText(`${model.name}.orderByDesc('${model.primaryKey}').limit(50).get()`).then(() => shellStore.say('Copied model query.')) },
+    ] : []),
     { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery({ schema, name })) },
     { separator: true },
     { label: 'Copy Name', run: () => void navigator.clipboard.writeText(name) },
   ])
 }
+
+async function confirmRemoveQuery() {
+  const q = confirmingDeleteQuery()
+  if (!q)
+    return
+  confirmingDeleteQuery.set(null)
+  await connectionsStore.removeQuery(q.uuid).catch(error => shellStore.say(error.message))
+}
 </script>
 
+<div :if="confirmingDeleteQuery()" class="qb-notice" data-kind="warning" role="alertdialog" style="margin: 4px 2px">
+  <span class="qb-notice-text">Delete <strong :text="confirmingDeleteQuery().title"></strong>?</span>
+  <button type="button" class="qb-quiet" @click="confirmingDeleteQuery.set(null)">Keep</button>
+  <button type="button" class="qb-button" data-kind="danger" @click="confirmRemoveQuery()">Delete</button>
+</div>
 <SidebarTree id="qb-tree" label="Database" contextMenu @open="open($event)" @context="menu($event)" />

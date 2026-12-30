@@ -15,6 +15,8 @@ const colName = state('')
 const colType = state('TEXT')
 const colNullable = state(true)
 const colDefault = state('')
+const renamingCol = state('')
+const renameTo = state('')
 
 const idxName = state('')
 const idxColumns = state('')
@@ -26,9 +28,18 @@ const applying = state(false)
 const problem = state('')
 
 effect(() => {
+  const tab = workspaceStore.activeTab()
+  if (tab?.kind === 'structure') {
+    peek(() => {
+      shellStore.actions.refresh = () => void workspaceStore.refresh()
+      shellStore.actions.export = undefined
+    })
+  }
   workspaceStore.active()
   pending.set(null)
   modelMigration.set(null)
+  renamingCol.set('')
+  renameTo.set('')
   problem.set('')
   confirmName.set('')
 })
@@ -142,6 +153,23 @@ function dropColumn(name) {
     void propose({ kind: 'drop-column', table: { schema: current.schema || null, name: current.name }, name })
 }
 
+function submitRenameColumn() {
+  const current = table()
+  const from = renamingCol()
+  const to = renameTo().trim()
+  if (!current || !from || !to || from === to)
+    return
+  renamingCol.set('')
+  renameTo.set('')
+  void propose({ kind: 'rename-column', table: { schema: current.schema || null, name: current.name }, from, to })
+}
+
+function proposeTruncate() {
+  const current = table()
+  if (current)
+    void propose({ kind: 'truncate-table', table: { schema: current.schema || null, name: current.name } })
+}
+
 function dropIndex(name) {
   const current = table()
   if (current)
@@ -158,6 +186,7 @@ function dropIndex(name) {
         <p class="qb-hint" :text="(table().schema ? table().schema + ' · ' : '') + table().columns.length + ' columns · ' + table().indexes.length + ' indexes · ' + table().foreignKeys.length + ' foreign keys'"></p>
       </div>
       <span class="flex-1"></span>
+      <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeTruncate()">Empty Table…</button>
       <button type="button" class="qb-button" @click="workspaceStore.openTable({ schema: table().schema, name: table().name }, true)">Browse Rows</button>
     </div>
 
@@ -202,10 +231,22 @@ function dropIndex(name) {
           <td :text="col.nullable ? 'YES' : 'NO'"></td>
           <td><code :text="col.default ?? ''"></code></td>
           <td :text="col.primaryKey ? 'PRIMARY' : ''"></td>
-          <td :if="isWritable()"><button type="button" class="qb-quiet" @click="dropColumn(col.name)">Drop</button></td>
+          <td :if="isWritable()">
+            <span class="qb-field-actions">
+              <button type="button" class="qb-quiet" @click="renamingCol.set(col.name); renameTo.set(col.name)">Rename</button>
+              <button type="button" class="qb-quiet" @click="dropColumn(col.name)">Drop</button>
+            </span>
+          </td>
         </tr>
       </tbody>
     </table>
+
+    <form :if="isWritable() && renamingCol()" class="qb-filter-form" @submit.prevent="submitRenameColumn()" @keydown.escape="renamingCol.set('')">
+      <span class="qb-hint">Rename <code :text="renamingCol()"></code> to</span>
+      <input type="text" x-model="renameTo" aria-label="New column name" autocomplete="off" spellcheck="false">
+      <button type="submit" class="qb-button" data-kind="main">Review Rename…</button>
+      <button type="button" class="qb-button" @click="renamingCol.set('')">Cancel</button>
+    </form>
 
     <form :if="isWritable()" class="qb-filter-form" @submit.prevent="proposeAddColumn()">
       <input type="text" placeholder="New column name" aria-label="New column name" x-model="colName" autocomplete="off" spellcheck="false">

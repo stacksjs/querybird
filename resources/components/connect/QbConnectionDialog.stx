@@ -26,8 +26,11 @@ const sshName = state('')
 const sshHost = state('')
 const sshPort = state('22')
 const sshUser = state('deploy')
+const sshAuth = state('agent')
 const sshIdentityFile = state('')
 const sshJumpHost = state('')
+const sshFingerprint = state('')
+const sshSecret = state('')
 const environment = state('local')
 const accessMode = state('confirm')
 const aiAccess = state('schema')
@@ -36,6 +39,7 @@ const color = state('')
 const busy = state('')
 const problem = state('')
 const result = state('')
+const testSteps = state([])
 const environments = Object.entries(ENVIRONMENT_NAMES)
 const modes = Object.entries(ACCESS_NAMES)
 const colors = [['', 'Default'], ...BADGE_COLORS.map(name => [name, name[0].toUpperCase() + name.slice(1)])]
@@ -43,7 +47,14 @@ const colors = [['', 'Default'], ...BADGE_COLORS.map(name => [name, name[0].toUp
 let chosen = new Set()
 
 const isFile = derived(() => engine() === 'sqlite')
+const isRedis = derived(() => engine() === 'redis')
+const isDynamo = derived(() => engine() === 'dynamodb')
+const isTurso = derived(() => engine() === 'turso')
 const portHint = derived(() => String(DEFAULT_PORTS[engine()] ?? ''))
+const hostLabel = derived(() => isTurso() ? 'Endpoint URL / Host' : isDynamo() ? 'Endpoint URL or AWS Region' : 'Host')
+const userLabel = derived(() => isDynamo() ? 'AWS Access Key ID' : 'User')
+const passLabel = derived(() => isTurso() ? 'Auth Token' : isDynamo() ? 'AWS Secret Access Key' : 'Password')
+const dbLabel = derived(() => isRedis() ? 'Database index (0-15)' : isDynamo() ? 'AWS Region (e.g. us-east-1)' : 'Database name')
 
 effect(() => {
   const open = shellStore.dialog() === 'connection'
@@ -73,8 +84,11 @@ function show(connection) {
   chosen = new Set(connection ? ['environment', 'accessMode'] : [])
   problem.set('')
   result.set('')
+  testSteps.set([])
   if (!dialog.current?.open)
     dialog.current?.showModal()
+  if (shellStore.subject().focusUrl)
+    nextTick(() => address.current?.focus())
 }
 
 function applyUrl(text, field) {
@@ -158,7 +172,9 @@ async function attempt(what, work) {
 }
 
 const test = () => attempt('test', async () => {
-  const { about } = await agent.post('/connections/test', form())
+  testSteps.set([])
+  const { about, steps } = await agent.post('/connections/test', form())
+  testSteps.set(steps ?? [])
   result.set(`It works. ${ENGINE_NAMES[engine()]} ${about.version.split(/[\s-]/)[0]}${about.encrypted === null ? '' : about.encrypted ? ', encrypted' : ', not encrypted'}.`)
 })
 
@@ -186,9 +202,11 @@ async function createSshProfile() {
       host: sshHost().trim(),
       port: Number(sshPort()) || 22,
       user: sshUser().trim(),
-      auth: sshIdentityFile().trim() ? 'key' : 'agent',
+      auth: sshAuth(),
       identityFile: sshIdentityFile().trim() || undefined,
       jumpHost: sshJumpHost().trim() || undefined,
+      hostKeyFingerprint: sshFingerprint().trim() || undefined,
+      ...(sshSecret() ? { secret: sshSecret() } : {}),
     })
     sshProfileId.set(String(profile.id))
     addingSsh.set(false)
@@ -196,6 +214,8 @@ async function createSshProfile() {
     sshHost.set('')
     sshIdentityFile.set('')
     sshJumpHost.set('')
+    sshFingerprint.set('')
+    sshSecret.set('')
   }
   catch (error) {
     problem.set(error.message)
@@ -218,15 +238,15 @@ async function createSshProfile() {
     </label>
     <div :show="!isFile()" class="qb-form-part">
       <div class="qb-form-row">
-        <label class="qb-wide">Host<input type="text" x-model="host" autocomplete="off" spellcheck="false"></label>
+        <label class="qb-wide"><span :text="hostLabel()"></span><input type="text" x-model="host" autocomplete="off" spellcheck="false"></label>
         <label class="qb-narrow">Port<input type="text" inputmode="numeric" x-model="port" :placeholder="portHint()"></label>
       </div>
       <div class="qb-form-row">
-        <label class="qb-wide">User<input type="text" x-model="username" autocomplete="off" spellcheck="false"></label>
-        <label class="qb-wide">Password<input type="password" x-model="password" autocomplete="new-password" :placeholder="id() ? 'Unchanged' : ''"></label>
+        <label :show="!isTurso()" class="qb-wide"><span :text="userLabel()"></span><input type="text" x-model="username" autocomplete="off" spellcheck="false"></label>
+        <label class="qb-wide"><span :text="passLabel()"></span><input type="password" x-model="password" autocomplete="new-password" :placeholder="id() ? 'Unchanged' : ''"></label>
       </div>
       <div class="qb-form-row">
-        <label class="qb-wide">Database name<input type="text" x-model="database" autocomplete="off" spellcheck="false"></label>
+        <label :show="!isTurso()" class="qb-wide"><span :text="dbLabel()"></span><input type="text" x-model="database" autocomplete="off" spellcheck="false"></label>
         <label class="qb-wide">Encryption
           <select x-model="tlsMode"><option value="prefer">When the server offers it</option><option value="require">Always</option><option value="verify">Always, and check the certificate</option><option value="off">Never</option></select>
         </label>
@@ -248,8 +268,15 @@ async function createSshProfile() {
         </div>
         <div class="qb-form-row">
           <label class="qb-wide">SSH user<input type="text" x-model="sshUser" placeholder="deploy"></label>
+          <label class="qb-wide">Auth
+            <select x-model="sshAuth"><option value="agent">SSH Agent</option><option value="key">Identity Key</option><option value="password">Password</option></select>
+          </label>
           <label class="qb-wide">Identity file (optional)<input type="text" x-model="sshIdentityFile" placeholder="~/.ssh/id_ed25519"></label>
+        </div>
+        <div class="qb-form-row">
           <label class="qb-wide">Jump host (optional)<input type="text" x-model="sshJumpHost" placeholder="bastion.example.com"></label>
+          <label class="qb-wide">Host key fingerprint (optional)<input type="text" x-model="sshFingerprint" placeholder="SHA256:..."></label>
+          <label class="qb-wide">Password / passphrase<input type="password" x-model="sshSecret" autocomplete="new-password" placeholder="Optional"></label>
         </div>
         <div class="qb-dialog-buttons">
           <span class="flex-1"></span>
@@ -289,6 +316,9 @@ async function createSshProfile() {
     </label>
     <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
     <p :if="result()" class="qb-good" role="status"><span class="i-hugeicons-tick-02" aria-hidden="true"></span><span :text="result()"></span></p>
+    <ul :if="testSteps().length" class="qb-hint" style="margin: 0; padding-left: 18px">
+      <li :for="(st, sIdx) in testSteps()" :key="sIdx" :text="(st.ok ? 'OK ' : 'FAIL ') + st.name + ': ' + st.detail"></li>
+    </ul>
     <div class="qb-dialog-buttons">
       <button type="button" class="qb-button" :disabled="busy() !== ''" @click="test()" :text="busy() === 'test' ? 'Testing…' : 'Test'"></button>
       <span class="flex-1"></span>

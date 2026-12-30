@@ -1,0 +1,96 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const code = state('Order.orderByDesc("id").limit(5).get()')
+const readOnly = state(true)
+const sandbox = state(true)
+const running = state(false)
+const problem = state('')
+const result = state(null)
+
+const isConnectionReadOnly = derived(() => workspaceStore.connection()?.access_mode === 'readonly')
+
+async function runCode() {
+  const id = workspaceStore.connection()?.uuid
+  const snippet = code().trim()
+  if (!id || !snippet || running())
+    return
+  running.set(true)
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/tinker`, {
+      code: snippet,
+      readOnly: isConnectionReadOnly() || readOnly(),
+      sandbox: sandbox(),
+    })
+    result.set(res)
+    if (!res.ok)
+      problem.set(res.error || 'Evaluation failed.')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  running.set(false)
+}
+
+function insertModelPreset(modelName) {
+  code.set(`${modelName}.orderByDesc('id').limit(10).get()`)
+}
+
+effect(() => {
+  if (workspaceStore.activeTab()?.kind === 'tinker') {
+    peek(() => {
+      shellStore.actions.refresh = undefined
+      shellStore.actions.export = undefined
+    })
+  }
+})
+</script>
+
+<section class="qb-scroll-pane" aria-label="Stacks Tinker">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Tinker Model Console</h2>
+        <p class="qb-hint">Evaluate Stacks model code inside <code>buddy tinker --serve</code> with optional read-only and rollback sandbox modes.</p>
+      </div>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" data-kind="main" :disabled="running() || !code().trim()" @click="runCode()" :text="running() ? 'Running…' : 'Run Model Code'"></button>
+    </div>
+
+    <div :if="workspaceStore.models().length" style="display: flex; flex-wrap: wrap; gap: 6px">
+      <button :for="m in workspaceStore.models().slice(0, 12)" :key="m.name" type="button" class="qb-chip" @click="insertModelPreset(m.name)" :text="m.name"></button>
+    </div>
+
+    <form class="qb-review-card" @submit.prevent="runCode()">
+      <textarea class="qb-sql-preview" rows="6" :value="code()" @input="code.set($event.target.value)" spellcheck="false" aria-label="Stacks model code"></textarea>
+      <div class="qb-filter-form">
+        <label class="qb-check-inline">
+          <input type="checkbox" :checked="isConnectionReadOnly() || readOnly()" :disabled="isConnectionReadOnly()" @change="readOnly.set($event.target.checked)">
+          Read-only
+        </label>
+        <label class="qb-check-inline">
+          <input type="checkbox" :checked="sandbox()" @change="sandbox.set($event.target.checked)">
+          Sandbox (always rollback)
+        </label>
+        <span class="flex-1"></span>
+        <span :if="result()" class="qb-hint" :text="result().durationMs + ' ms'"></span>
+        <button type="submit" class="qb-button" data-kind="main" :disabled="running() || !code().trim()" :text="running() ? 'Running…' : 'Evaluate'"></button>
+      </div>
+    </form>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+
+    <div :if="result()?.output?.length" class="qb-review-card">
+      <strong>Console Output</strong>
+      <pre class="qb-sql-preview" :text="result().output.join('\n')"></pre>
+    </div>
+
+    <div :if="result()?.ok" class="qb-review-card">
+      <strong>Return Value</strong>
+      <pre class="qb-sql-preview" :text="typeof result().value === 'string' ? result().value : JSON.stringify(result().value ?? null, null, 2)"></pre>
+    </div>
+  </div>
+</section>

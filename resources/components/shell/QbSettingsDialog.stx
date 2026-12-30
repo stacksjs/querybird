@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { connectionsStore } from '../../stores/connections'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
 
@@ -14,17 +15,36 @@ const limits = [[100, '100'], [1000, '1,000'], [10000, '10,000'], [100000, '100,
 const aiProvider = state('anthropic')
 const aiKey = state('')
 const aiStatus = state('')
+const aiStatusError = state(false)
+const configuredKeys = state({ anthropic: false, openai: false })
 
 // MCP tokens
 const mcpTokens = state([])
 const mcpName = state('')
 const mcpPerm = state('read')
+const mcpScopedIds = state([])
 const newPlaintext = state('')
+const mcpProblem = state('')
+const confirmRevokeUuid = state('')
+
+// SSH profiles
+const sshName = state('')
+const sshHost = state('')
+const sshPort = state('22')
+const sshUser = state('deploy')
+const sshAuth = state('agent')
+const sshIdentity = state('')
+const sshJump = state('')
+const sshFingerprint = state('')
+const sshSecret = state('')
+const sshProblem = state('')
+const confirmDeleteSsh = state('')
 
 // License
 const license = state(null)
 const licenseKey = state('')
 const licenseProblem = state('')
+const confirmDeactivate = state(false)
 
 effect(() => {
   const open = shellStore.dialog() === 'settings'
@@ -35,6 +55,10 @@ effect(() => {
       void refreshProState()
     }
     else {
+      newPlaintext.set('')
+      confirmRevokeUuid.set('')
+      confirmDeactivate.set(false)
+      confirmDeleteSsh.set('')
       dialog.current?.close()
     }
   })
@@ -42,45 +66,124 @@ effect(() => {
 
 async function refreshProState() {
   try {
-    const [tokRes, licRes] = await Promise.all([
+    const [tokRes, licRes, keyRes] = await Promise.all([
       agent.get('/mcp/tokens').catch(() => ({ tokens: [] })),
       agent.get('/license').catch(() => ({ license: null })),
+      agent.get('/assistant/keys').catch(() => ({ configured: { anthropic: false, openai: false } })),
     ])
     mcpTokens.set(tokRes.tokens ?? [])
     license.set(licRes.license ?? null)
+    configuredKeys.set(keyRes.configured ?? { anthropic: false, openai: false })
   }
   catch { /* ignore */ }
 }
 
 async function saveAiKey() {
   aiStatus.set('')
+  aiStatusError.set(false)
   try {
-    await agent.post('/assistant/key', { provider: aiProvider(), apiKey: aiKey().trim() || null })
+    const res = await agent.post('/assistant/key', { provider: aiProvider(), apiKey: aiKey().trim() || null })
     aiKey.set('')
-    aiStatus.set(`Saved ${aiProvider()} key in the OS keychain.`)
+    aiStatus.set(res.configured ? `Saved ${aiProvider()} key in the OS keychain.` : `Cleared ${aiProvider()} key from the OS keychain.`)
+    await refreshProState()
   }
   catch (error) {
+    aiStatusError.set(true)
     aiStatus.set(error.message)
   }
+}
+
+function toggleScopeConnection(uuid, checked) {
+  const current = mcpScopedIds()
+  mcpScopedIds.set(checked ? [...current.filter(id => id !== uuid), uuid] : current.filter(id => id !== uuid))
 }
 
 async function createMcpToken() {
   if (!mcpName().trim())
     return
+  mcpProblem.set('')
   try {
-    const res = await agent.post('/mcp/tokens', { name: mcpName().trim(), permission: mcpPerm() })
+    const res = await agent.post('/mcp/tokens', {
+      name: mcpName().trim(),
+      permission: mcpPerm(),
+      ...(mcpScopedIds().length ? { connectionIds: mcpScopedIds() } : {}),
+    })
     newPlaintext.set(res.plaintext)
     mcpName.set('')
+    mcpScopedIds.set([])
     await refreshProState()
   }
   catch (error) {
-    shellStore.say(error.message)
+    mcpProblem.set(error.message)
+  }
+}
+
+async function copyNewToken() {
+  if (!newPlaintext())
+    return
+  try {
+    await navigator.clipboard.writeText(newPlaintext())
+    shellStore.say('Copied MCP token.')
+  }
+  catch {
+    shellStore.say('Could not copy to the clipboard.')
   }
 }
 
 async function revokeMcpToken(uuid) {
-  await agent.delete(`/mcp/tokens/${uuid}`).catch(() => {})
-  await refreshProState()
+  mcpProblem.set('')
+  try {
+    await agent.delete(`/mcp/tokens/${uuid}`)
+    confirmRevokeUuid.set('')
+    await refreshProState()
+    shellStore.say('Revoked MCP token.')
+  }
+  catch (error) {
+    mcpProblem.set(error.message)
+  }
+}
+
+async function saveSshProfile() {
+  sshProblem.set('')
+  if (!sshHost().trim() || !sshUser().trim()) {
+    sshProblem.set('SSH host and user are required.')
+    return
+  }
+  try {
+    await connectionsStore.saveSshProfile({
+      name: sshName().trim() || `${sshUser().trim()}@${sshHost().trim()}`,
+      host: sshHost().trim(),
+      port: Number(sshPort()) || 22,
+      user: sshUser().trim(),
+      auth: sshAuth(),
+      identityFile: sshIdentity().trim() || undefined,
+      jumpHost: sshJump().trim() || undefined,
+      hostKeyFingerprint: sshFingerprint().trim() || undefined,
+      ...(sshSecret() ? { secret: sshSecret() } : {}),
+    })
+    sshName.set('')
+    sshHost.set('')
+    sshIdentity.set('')
+    sshJump.set('')
+    sshFingerprint.set('')
+    sshSecret.set('')
+    shellStore.say('Saved SSH profile.')
+  }
+  catch (error) {
+    sshProblem.set(error.message)
+  }
+}
+
+async function deleteSshProfile(uuid) {
+  sshProblem.set('')
+  try {
+    await connectionsStore.removeSshProfile(uuid)
+    confirmDeleteSsh.set('')
+    shellStore.say('Deleted SSH profile.')
+  }
+  catch (error) {
+    sshProblem.set(error.message)
+  }
 }
 
 async function activateLicense() {
@@ -97,8 +200,16 @@ async function activateLicense() {
 }
 
 async function deactivateLicense() {
-  const res = await agent.post('/license', { op: 'deactivate' })
-  license.set(res.license)
+  licenseProblem.set('')
+  try {
+    const res = await agent.post('/license', { op: 'deactivate' })
+    license.set(res.license)
+    confirmDeactivate.set(false)
+    shellStore.say('Deactivated license on this device.')
+  }
+  catch (error) {
+    licenseProblem.set(error.message)
+  }
 }
 </script>
 
@@ -107,6 +218,7 @@ async function deactivateLicense() {
     <h2 id="qb-settings-title">Settings</h2>
     <span class="qb-field-actions">
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'general' ? 'true' : 'false'" @click="section.set('general')">General</button>
+      <button type="button" class="qb-quiet" :aria-pressed="section() === 'ssh' ? 'true' : 'false'" @click="section.set('ssh')">SSH</button>
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'ai' ? 'true' : 'false'" @click="section.set('ai')">AI</button>
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'mcp' ? 'true' : 'false'" @click="section.set('mcp')">MCP</button>
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'license' ? 'true' : 'false'" @click="section.set('license')">License</button>
@@ -129,34 +241,114 @@ async function deactivateLicense() {
     <label class="qb-setting">Rows a query shows at most
       <select @change="preferencesStore.change({ queryLimit: Number($event.target.value) })"><option :for="entry in limits" :key="entry[0]" :value="entry[0]" :selected="entry[0] === values().queryLimit">{{ entry[1] }}</option></select>
     </label>
-    <p class="qb-hint">Row height applies the next time the app opens.</p>
   </div>
 
-  <form :if="section() === 'ai'" class="qb-form-part" @submit.prevent="saveAiKey()">
+  <div :if="section() === 'ssh'" class="qb-form-part">
+    <p class="qb-hint">Reusable SSH tunnel profiles. Passwords and key passphrases are stored in the OS keychain and passed via SSH_ASKPASS.</p>
+    <p :if="sshProblem()" class="qb-problem" role="alert" :text="sshProblem()"></p>
+    <table :if="connectionsStore.sshProfiles().length" class="qb-meta-table">
+      <thead><tr><th>Name</th><th>Target</th><th>Auth</th><th></th></tr></thead>
+      <tbody>
+        <tr :for="prof in connectionsStore.sshProfiles()" :key="prof.uuid">
+          <td :text="prof.name"></td>
+          <td><code :text="prof.user + '@' + prof.host + ':' + prof.port"></code></td>
+          <td :text="prof.auth"></td>
+          <td>
+            <button :if="confirmDeleteSsh() !== prof.uuid" type="button" class="qb-quiet" @click="confirmDeleteSsh.set(prof.uuid)">Delete</button>
+            <span :if="confirmDeleteSsh() === prof.uuid" class="qb-field-actions">
+              <button type="button" class="qb-button" data-kind="danger" @click="deleteSshProfile(prof.uuid)">Confirm</button>
+              <button type="button" class="qb-quiet" @click="confirmDeleteSsh.set('')">Cancel</button>
+            </span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <form class="qb-review-card" @submit.prevent="saveSshProfile()">
+      <strong>Add SSH Profile</strong>
+      <div class="qb-form-row">
+        <label class="qb-wide">Name<input type="text" x-model="sshName" placeholder="Production bastion"></label>
+        <label class="qb-wide">Host<input type="text" x-model="sshHost" placeholder="server.example.com"></label>
+        <label class="qb-narrow">Port<input type="text" inputmode="numeric" x-model="sshPort" placeholder="22"></label>
+      </div>
+      <div class="qb-form-row">
+        <label class="qb-wide">User<input type="text" x-model="sshUser" placeholder="deploy"></label>
+        <label class="qb-wide">Auth
+          <select x-model="sshAuth"><option value="agent">SSH Agent</option><option value="key">Identity Key</option><option value="password">Password</option></select>
+        </label>
+        <label class="qb-wide">Identity file<input type="text" x-model="sshIdentity" placeholder="~/.ssh/id_ed25519"></label>
+      </div>
+      <div class="qb-form-row">
+        <label class="qb-wide">Jump host (optional)<input type="text" x-model="sshJump" placeholder="bastion.example.com"></label>
+        <label class="qb-wide">Host key fingerprint (optional)<input type="text" x-model="sshFingerprint" placeholder="SHA256:..."></label>
+        <label class="qb-wide">Password / passphrase<input type="password" x-model="sshSecret" autocomplete="new-password" placeholder="Optional"></label>
+      </div>
+      <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="submit" class="qb-button" data-kind="main">Save SSH Profile</button></div>
+    </form>
+  </div>
+
+  <div :if="section() === 'ai'" class="qb-form-part">
     <p class="qb-hint">Bring your own API key. Keys are stored in this computer's keychain and never written to SQLite.</p>
-    <label class="qb-setting">Provider
-      <select x-model="aiProvider">
-        <option value="anthropic">Anthropic</option>
-        <option value="openai">OpenAI</option>
+    <div class="qb-field-head">
+      <span class="qb-tag" :text="'Anthropic: ' + (configuredKeys().anthropic ? 'Configured' : 'Not set')"></span>
+      <span class="qb-tag" :text="'OpenAI: ' + (configuredKeys().openai ? 'Configured' : 'Not set')"></span>
+      <span class="flex-1"></span>
+    </div>
+    <label class="qb-setting">Default provider
+      <select @change="preferencesStore.change({ aiProvider: $event.target.value })">
+        <option value="local" :selected="values().aiProvider === 'local'">Built-in schema helper</option>
+        <option value="anthropic" :selected="values().aiProvider === 'anthropic'">Anthropic</option>
+        <option value="openai" :selected="values().aiProvider === 'openai'">OpenAI</option>
+        <option value="ollama" :selected="values().aiProvider === 'ollama'">Ollama (local)</option>
       </select>
     </label>
-    <label>API key (leave blank to clear)
-      <input type="password" x-model="aiKey" autocomplete="new-password" placeholder="sk-...">
+    <label class="qb-setting">Default model (optional)
+      <input type="text" :value="values().aiModel" placeholder="e.g. claude-sonnet-4-20250514" @change="preferencesStore.change({ aiModel: $event.target.value })">
     </label>
-    <p :if="aiStatus()" class="qb-good" :text="aiStatus()"></p>
-    <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="submit" class="qb-button" data-kind="main">Save Key</button></div>
-  </form>
+    <label class="qb-setting">Local Ollama URL
+      <input type="text" :value="values().ollamaUrl" placeholder="http://127.0.0.1:11434" @change="preferencesStore.change({ ollamaUrl: $event.target.value })">
+    </label>
+    <form class="qb-review-card" @submit.prevent="saveAiKey()">
+      <label class="qb-setting">Keychain provider
+        <select x-model="aiProvider">
+          <option value="anthropic">Anthropic</option>
+          <option value="openai">OpenAI</option>
+        </select>
+      </label>
+      <label>API key (leave blank to clear)
+        <input type="password" x-model="aiKey" autocomplete="new-password" placeholder="sk-...">
+      </label>
+      <p :if="aiStatus() && !aiStatusError()" class="qb-good" :text="aiStatus()"></p>
+      <p :if="aiStatus() && aiStatusError()" class="qb-problem" role="alert" :text="aiStatus()"></p>
+      <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="submit" class="qb-button" data-kind="main">Save Key</button></div>
+    </form>
+  </div>
 
   <div :if="section() === 'mcp'" class="qb-form-part">
     <p class="qb-hint">Opt-in local MCP server at <code>/api/desktop/mcp</code>. Tokens are SHA-256 hashed; enable MCP per connection in connection settings.</p>
+    <label class="qb-setting">Enable local MCP server
+      <input type="checkbox" :checked="values().mcpEnabled" @change="preferencesStore.change({ mcpEnabled: $event.target.checked })">
+    </label>
+    <p :if="mcpProblem()" class="qb-problem" role="alert" :text="mcpProblem()"></p>
     <div :if="newPlaintext()" class="qb-review-card">
-      <strong>Copy this token now (it will not be shown again):</strong>
-      <code :text="newPlaintext()" style="user-select: text"></code>
+      <div class="qb-field-head">
+        <strong>Copy this token now (it will not be shown again):</strong>
+        <button type="button" class="qb-button" data-kind="main" @click="copyNewToken()">Copy Token</button>
+      </div>
+      <code :text="newPlaintext()" style="user-select: text; word-break: break-all"></code>
     </div>
-    <form class="qb-filter-form" @submit.prevent="createMcpToken()">
-      <input type="text" x-model="mcpName" placeholder="Token label (e.g. Claude Code)">
-      <select x-model="mcpPerm"><option value="read">Read only</option><option value="write">Read &amp; Write</option></select>
-      <button type="submit" class="qb-button" data-kind="main">Create Token</button>
+    <form class="qb-review-card" @submit.prevent="createMcpToken()">
+      <div class="qb-filter-form">
+        <input type="text" x-model="mcpName" placeholder="Token label (e.g. Claude Code)">
+        <select x-model="mcpPerm"><option value="read">Read only</option><option value="write">Read &amp; Write</option></select>
+        <button type="submit" class="qb-button" data-kind="main">Create Token</button>
+      </div>
+      <div :if="connectionsStore.list().length" style="display: flex; flex-wrap: wrap; gap: 8px">
+        <span class="qb-hint">Scope to connections (leave unchecked for all MCP-enabled):</span>
+        <label :for="conn in connectionsStore.list()" :key="conn.uuid" class="qb-check-inline">
+          <input type="checkbox" :checked="mcpScopedIds().includes(conn.uuid)" @change="toggleScopeConnection(conn.uuid, $event.target.checked)">
+          <span :text="conn.name"></span>
+        </label>
+      </div>
     </form>
     <table :if="mcpTokens().length" class="qb-meta-table">
       <thead><tr><th>Name</th><th>Permission</th><th>Status</th><th></th></tr></thead>
@@ -165,7 +357,13 @@ async function deactivateLicense() {
           <td :text="tok.name"></td>
           <td :text="tok.permission"></td>
           <td :text="tok.revoked_at ? 'Revoked' : 'Active'"></td>
-          <td><button :if="!tok.revoked_at" type="button" class="qb-quiet" @click="revokeMcpToken(tok.uuid)">Revoke</button></td>
+          <td>
+            <button :if="!tok.revoked_at && confirmRevokeUuid() !== tok.uuid" type="button" class="qb-quiet" @click="confirmRevokeUuid.set(tok.uuid)">Revoke</button>
+            <span :if="!tok.revoked_at && confirmRevokeUuid() === tok.uuid" class="qb-field-actions">
+              <button type="button" class="qb-button" data-kind="danger" @click="revokeMcpToken(tok.uuid)">Confirm</button>
+              <button type="button" class="qb-quiet" @click="confirmRevokeUuid.set('')">Cancel</button>
+            </span>
+          </td>
         </tr>
       </tbody>
     </table>
@@ -173,16 +371,21 @@ async function deactivateLicense() {
 
   <div :if="section() === 'license'" class="qb-form-part">
     <p class="qb-hint">Local databases are free forever with no limits. Pro ($39 once) or Lifetime ($149 once) unlocks remote teams, AI and MCP.</p>
+    <p :if="licenseProblem()" class="qb-problem" role="alert" :text="licenseProblem()"></p>
     <div :if="license()?.active" class="qb-review-card">
       <strong :text="'Active: ' + license().plan.toUpperCase() + ' (' + (license().keyPreview || '') + ')'"></strong>
       <p class="qb-hint" :text="'Device: ' + license().deviceName + (license().expiresAt ? ' · Updates until ' + license().expiresAt.slice(0, 10) : ' · Lifetime updates')"></p>
-      <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="button" class="qb-button" @click="deactivateLicense()">Deactivate Device</button></div>
+      <div class="qb-dialog-buttons">
+        <span class="flex-1"></span>
+        <button :if="!confirmDeactivate()" type="button" class="qb-button" @click="confirmDeactivate.set(true)">Deactivate Device…</button>
+        <button :if="confirmDeactivate()" type="button" class="qb-button" @click="confirmDeactivate.set(false)">Keep Active</button>
+        <button :if="confirmDeactivate()" type="button" class="qb-button" data-kind="danger" @click="deactivateLicense()">Confirm Deactivate</button>
+      </div>
     </div>
     <form :if="!license()?.active" class="qb-form-part" @submit.prevent="activateLicense()">
       <label>License key
         <input type="text" x-model="licenseKey" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
       </label>
-      <p :if="licenseProblem()" class="qb-problem" :text="licenseProblem()"></p>
       <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="submit" class="qb-button" data-kind="main">Activate License</button></div>
     </form>
   </div>

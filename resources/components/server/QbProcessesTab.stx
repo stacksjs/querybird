@@ -9,14 +9,20 @@ const supported = state(true)
 const processes = state([])
 const users = state([])
 const problem = state('')
+const confirmKillPid = state('')
 
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
 
 effect(() => {
   const tab = workspaceStore.activeTab()
   const phase = workspaceStore.phase()
-  if (tab?.kind === 'processes' && phase === 'open')
-    peek(() => void load())
+  if (tab?.kind === 'processes' && phase === 'open') {
+    peek(() => {
+      shellStore.actions.refresh = () => void load()
+      shellStore.actions.export = undefined
+      void load()
+    })
+  }
 })
 
 async function load() {
@@ -46,6 +52,7 @@ async function stopProcess(pid) {
     return
   try {
     await agent.post(`/connections/${id}/processes/kill`, { pid })
+    confirmKillPid.set('')
     shellStore.say(`Sent stop signal to process ${pid}.`)
     await load()
   }
@@ -67,7 +74,8 @@ async function stopProcess(pid) {
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
-    <p :if="!supported()" class="qb-hint">SQLite runs inside QueryBird with no server process or user list.</p>
+    <p :if="loading() && !processes().length && !users().length" class="qb-hint">Loading server activity…</p>
+    <p :if="!supported()" class="qb-hint">This engine runs without a server process or user list.</p>
 
     <div :if="supported() && view() === 'processes'">
       <p :if="!processes().length && !loading()" class="qb-hint">No other active server sessions.</p>
@@ -83,7 +91,13 @@ async function stopProcess(pid) {
             <td :text="proc.state"></td>
             <td :text="proc.time"></td>
             <td><code :text="proc.query.slice(0, 120)"></code></td>
-            <td :if="isWritable()"><button type="button" class="qb-quiet" @click="stopProcess(proc.id)">Stop</button></td>
+            <td :if="isWritable()">
+              <button :if="confirmKillPid() !== proc.id" type="button" class="qb-quiet" @click="confirmKillPid.set(proc.id)">Stop</button>
+              <span :if="confirmKillPid() === proc.id" class="qb-field-actions">
+                <button type="button" class="qb-button" data-kind="danger" @click="stopProcess(proc.id)">Confirm</button>
+                <button type="button" class="qb-quiet" @click="confirmKillPid.set('')">Cancel</button>
+              </span>
+            </td>
           </tr>
         </tbody>
       </table>

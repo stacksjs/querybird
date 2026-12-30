@@ -94,6 +94,7 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
         { id: 'project:queue', label: 'Queue', icon: 'i-hugeicons-queue-01', value: { kind: 'project', name: 'queue' } },
         { id: 'project:slow-queries', label: 'Slow queries', icon: 'i-hugeicons-timer-02', value: { kind: 'project', name: 'slow-queries' } },
         { id: 'project:audit', label: 'Audit', icon: 'i-hugeicons-clock-01', value: { kind: 'project', name: 'audit' } },
+        { id: 'project:tinker', label: 'Tinker', icon: 'i-hugeicons-command-line', value: { kind: 'project', name: 'tinker' } },
       ],
     })
   }

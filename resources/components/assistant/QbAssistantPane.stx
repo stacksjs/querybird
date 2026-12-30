@@ -1,12 +1,15 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const prompt = state('')
 const provider = state('local')
+const modelOverride = state('')
 const sending = state(false)
 const problem = state('')
+const threads = state([])
 const threadId = state('')
 const messages = state([])
 const approvedSet = state({})
@@ -18,15 +21,25 @@ async function loadThreads() {
   const id = workspaceStore.connection()?.uuid
   if (!id)
     return
+  problem.set('')
   try {
     const res = await agent.get(`/connections/${id}/assistant/threads`)
-    const first = res.threads?.[0]
-    threadId.set(first?.uuid ?? '')
-    messages.set((first?.messages ?? []).map(parseMsg))
+    const list = res.threads ?? []
+    threads.set(list)
+    const active = list.find(t => t.uuid === threadId()) ?? list[0]
+    threadId.set(active?.uuid ?? '')
+    messages.set((active?.messages ?? []).map(parseMsg))
   }
-  catch {
+  catch (error) {
+    problem.set(error.message)
     messages.set([])
   }
+}
+
+function selectThread(uuid) {
+  threadId.set(uuid)
+  const found = threads().find(t => t.uuid === uuid)
+  messages.set((found?.messages ?? []).map(parseMsg))
 }
 
 function parseMsg(msg) {
@@ -51,11 +64,15 @@ async function send() {
     const res = await agent.post(`/connections/${id}/assistant/send`, {
       prompt: text,
       provider: provider(),
+      ...(modelOverride().trim() ? { model: modelOverride().trim() } : {}),
       ...(threadId() ? { threadId: threadId() } : {}),
     })
     threadId.set(res.thread.uuid)
     prompt.set('')
-    messages.set([...messages(), parseMsg(res.userMessage), parseMsg(res.assistantMessage)])
+    const nextMsgs = [...messages(), parseMsg(res.userMessage), parseMsg(res.assistantMessage)]
+    messages.set(nextMsgs)
+    const existing = threads().filter(t => t.uuid !== res.thread.uuid)
+    threads.set([{ ...res.thread, messages: nextMsgs }, ...existing])
   }
   catch (error) {
     problem.set(error.message)
@@ -80,8 +97,14 @@ function startNewThread() {
 
 effect(() => {
   const id = workspaceStore.connection()?.uuid
-  if (id && shellStore.assistantOpen())
-    void loadThreads()
+  const open = shellStore.assistantOpen()
+  if (id && open) {
+    peek(() => {
+      provider.set(preferencesStore.values().aiProvider || 'local')
+      modelOverride.set(preferencesStore.values().aiModel || '')
+      void loadThreads()
+    })
+  }
 })
 </script>
 
@@ -90,7 +113,7 @@ effect(() => {
     <h2>Assistant</h2>
     <span class="qb-tag" :text="visibilityLabel()"></span>
   </div>
-  <div class="qb-field-head" style="margin-bottom: 10px">
+  <div class="qb-field-head" style="margin-bottom: 6px">
     <select x-model="provider" aria-label="AI provider" style="flex: 1">
       <option value="local">Built-in schema helper</option>
       <option value="anthropic">Anthropic</option>
@@ -98,6 +121,14 @@ effect(() => {
       <option value="ollama">Ollama (local)</option>
     </select>
     <button type="button" class="qb-quiet" @click="startNewThread()">New</button>
+  </div>
+  <div :if="threads().length > 1" class="qb-field-head" style="margin-bottom: 6px">
+    <select aria-label="Conversation history" style="flex: 1" :value="threadId()" @change="selectThread($event.target.value)">
+      <option :for="t in threads()" :key="t.uuid" :value="t.uuid" :selected="t.uuid === threadId()">{{ t.title }}</option>
+    </select>
+  </div>
+  <div :if="provider() !== 'local'" class="qb-field-head" style="margin-bottom: 10px">
+    <input type="text" x-model="modelOverride" placeholder="Model override (optional)" aria-label="Model override" style="flex: 1">
   </div>
 
   <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>

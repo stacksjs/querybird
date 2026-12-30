@@ -9,7 +9,7 @@ import { changesStore } from './changes'
 import { shellStore } from './shell'
 
 export interface TableTarget { schema: string, name: string }
-export type ProjectViewKind = 'migrations' | 'queue' | 'slow-queries' | 'audit'
+export type ProjectViewKind = 'migrations' | 'queue' | 'slow-queries' | 'audit' | 'tinker'
 export interface WorkTab {
   id: string
   kind: 'table' | 'query' | 'structure' | 'processes' | 'diagram' | 'key' | 'item' | ProjectViewKind
@@ -241,6 +241,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       'queue': 'Queue',
       'slow-queries': 'Slow queries',
       'audit': 'Audit',
+      'tinker': 'Tinker',
     }
     const tab: WorkTab = { id: crypto.randomUUID(), kind, title: titles[kind] }
     tabs.set([...tabs(), tab])

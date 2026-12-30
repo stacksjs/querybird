@@ -5,6 +5,7 @@ import { workspaceStore } from '../../stores/workspace'
 
 const loading = state(false)
 const running = state(false)
+const seeding = state(false)
 const problem = state('')
 const report = state(null)
 const output = state('')
@@ -38,6 +39,7 @@ async function runMigrate(pretend) {
   try {
     const res = await agent.post(`/connections/${id}/migrations/run`, {
       pretend,
+      confirmed: true,
       ...(confirmName().trim() ? { confirmProduction: confirmName().trim() } : {}),
     })
     output.set((res.stdout || res.stderr || (res.ok ? 'Migrations completed.' : 'Migration failed.')).trim())
@@ -52,9 +54,37 @@ async function runMigrate(pretend) {
   running.set(false)
 }
 
+async function runSeed() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || seeding() || isProduction())
+    return
+  seeding.set(true)
+  problem.set('')
+  output.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/seed`, {})
+    output.set((res.stdout || res.stderr || (res.ok ? 'Database seeded.' : 'Seeding failed.')).trim())
+    if (res.ok) {
+      shellStore.say('Seeded realistic factory rows.')
+      await workspaceStore.refresh()
+    }
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  seeding.set(false)
+}
+
 effect(() => {
-  if (workspaceStore.activeTab()?.kind === 'migrations')
-    void load()
+  const tab = workspaceStore.activeTab()
+  const phase = workspaceStore.phase()
+  if (tab?.kind === 'migrations' && phase === 'open') {
+    peek(() => {
+      shellStore.actions.refresh = () => void load()
+      shellStore.actions.export = undefined
+      void load()
+    })
+  }
 })
 </script>
 
@@ -67,6 +97,7 @@ effect(() => {
       </div>
       <span class="flex-1"></span>
       <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
+      <button :if="isWritable() && !isProduction()" type="button" class="qb-button" :disabled="seeding()" @click="runSeed()" :text="seeding() ? 'Seeding…' : 'Seed Factories'"></button>
       <button :if="isWritable()" type="button" class="qb-button" :disabled="running()" @click="runMigrate(true)">Preview SQL</button>
       <button :if="isWritable()" type="button" class="qb-button" data-kind="main" :disabled="running() || (isProduction() && confirmName().trim() !== workspaceStore.connection()?.name)" @click="runMigrate(false)" :text="running() ? 'Running…' : 'Run Pending'"></button>
     </div>
@@ -79,6 +110,7 @@ effect(() => {
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <p :if="loading() && !report()" class="qb-hint">Checking migration status…</p>
     <pre :if="output()" class="qb-sql-preview" :text="output()"></pre>
 
     <div :if="report()">

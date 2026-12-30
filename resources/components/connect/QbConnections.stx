@@ -1,4 +1,5 @@
 <script client>
+import { agent } from '../../functions/agent-client'
 import { openDatabaseFile } from '../../functions/commands'
 import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS, placeOf } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
@@ -9,6 +10,8 @@ const search = state('')
 const opening = state('')
 const openingProject = state('')
 const removing = state(null)
+const cloudTargets = state([])
+const loadingCloud = state('')
 
 const shown = derived(() => {
   const words = search().toLowerCase().split(/\s+/).filter(Boolean)
@@ -26,16 +29,42 @@ const shownProjects = derived(() => {
   })
 })
 
-async function openProject(project) {
+async function openProject(project, connectionName) {
   openingProject.set(project.path)
   try {
-    const connection = await connectionsStore.openProject(project.path)
+    const connection = await connectionsStore.openProject(project.path, connectionName)
     await workspaceStore.open(connection)
   }
   catch (error) {
     shellStore.say(error.message)
   }
   openingProject.set('')
+}
+
+async function discoverCloud(connection) {
+  loadingCloud.set(connection.uuid)
+  try {
+    const res = await agent.get(`/connections/${connection.uuid}/cloud-targets`)
+    const list = res.targets ?? []
+    cloudTargets.set(list.map(t => ({ ...t, projectPath: res.project?.path ?? '' })))
+    if (!list.length)
+      shellStore.say('No deployed cloud targets found in this project.')
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+  loadingCloud.set('')
+}
+
+async function openCloudTarget(target) {
+  try {
+    const res = await agent.post('/projects/open', { path: target.projectPath, cloudTarget: target })
+    await connectionsStore.load()
+    await workspaceStore.open(res.connection)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
 }
 
 async function open(connection) {
@@ -49,6 +78,7 @@ async function open(connection) {
 function menu(at, connection) {
   shellStore.menu(at, [
     { label: 'Open', run: () => void open(connection) },
+    ...(connection.stacks_project_id ? [{ label: 'Discover Deployed Servers…', run: () => void discoverCloud(connection) }] : []),
     { label: 'Edit…', run: () => shellStore.show('connection', { connection }) },
     { label: 'Duplicate…', run: () => shellStore.show('connection', { connection: { ...connection, uuid: undefined, name: `${connection.name} copy` } }) },
     { separator: true },
@@ -67,8 +97,29 @@ async function remove() {
   <div class="qb-connections-bar">
     <label class="qb-field-search"><span class="i-hugeicons-search-01" aria-hidden="true"></span><input type="search" placeholder="Search connections" aria-label="Search connections" x-model="search"></label>
     <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="shellStore.show('connection', { focusUrl: true })">Paste URL</button>
     <button type="button" class="qb-button" @click="openDatabaseFile()">Open File</button>
     <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('connection')"><span class="i-hugeicons-add-01" aria-hidden="true"></span>New Connection</button>
+  </div>
+  <div :if="!connectionsStore.loaded()" class="qb-empty"><p class="qb-muted">Loading connections…</p></div>
+  <div :if="cloudTargets().length" class="qb-projects-section">
+    <div class="qb-field-head" style="padding: 0 16px">
+      <h3 class="qb-section-label" style="margin: 4px 0">Deployed Cloud Servers (Read-Only by Default)</h3>
+      <button type="button" class="qb-quiet" @click="cloudTargets.set([])">Hide</button>
+    </div>
+    <ul class="qb-connection-list">
+      <li :for="(ct, idx) in cloudTargets()" :key="idx">
+        <button type="button" class="qb-connection" @click="openCloudTarget(ct)">
+          <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-cloud"></span></span>
+          <span class="qb-connection-text">
+            <strong :text="ct.name"></strong>
+            <small :text="ct.user + '@' + ct.host + ':' + ct.port + (ct.database ? ' · ' + ct.database : '')"></small>
+          </span>
+          <span class="qb-tag" data-kind="production" :text="ct.environment"></span>
+          <span class="qb-button" data-kind="main">Connect</span>
+        </button>
+      </li>
+    </ul>
   </div>
   <div :if="removing()" class="qb-notice" role="alertdialog" aria-label="Remove connection">
     <span>Remove <strong :text="removing().name"></strong> from QueryBird, with its tabs, history and password? The database itself is not touched.</span>
@@ -88,6 +139,7 @@ async function remove() {
           </span>
           <span class="qb-button" data-kind="main" :text="openingProject() === project.path ? 'Opening…' : 'Open'"></span>
         </button>
+        <button :if="project.connections.length > 1" type="button" class="qb-icon-button" aria-label="Choose project database" title="Choose project database" aria-haspopup="menu" @click="shellStore.menu($event.currentTarget, project.connections.map(c => ({ label: c.name + ' (' + c.engine + ')', run: () => void openProject(project, c.name) })))"><span class="i-hugeicons-more-horizontal" aria-hidden="true"></span></button>
       </li>
     </ul>
   </div>

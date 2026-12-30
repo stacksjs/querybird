@@ -1,5 +1,6 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
+import { agent } from '../functions/agent-client'
 import { openDroppedPaths, pressed, shellCommands } from '../functions/commands'
 import { focusLandmark, hasMenuBar, installMenus, keepWindowUsable, matchWindowAppearance, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
@@ -23,7 +24,8 @@ const tabs = derived(() => workspaceStore.tabs().map(({ id, title, kind, target,
           : kind === 'queue' ? 'i-hugeicons-queue-01'
             : kind === 'slow-queries' ? 'i-hugeicons-timer-02'
               : kind === 'audit' ? 'i-hugeicons-clock-01'
-                : kind === 'diagram' ? 'i-hugeicons-hierarchy-square-02'
+                : kind === 'tinker' ? 'i-hugeicons-command-line'
+                  : kind === 'diagram' ? 'i-hugeicons-hierarchy-square-02'
                   : kind === 'key' ? 'i-hugeicons-key-01'
                   : kind === 'item' ? 'i-hugeicons-layers-01'
                     : iconOfTable(workspaceStore.tableOf(target)?.kind ?? 'table'),
@@ -37,11 +39,40 @@ effect(() => {
 
 const run = id => commands.find(command => command.id === id)?.run()
 
+async function checkDeepLink() {
+  try {
+    const { target } = await agent.get('/deeplink')
+    if (!target)
+      return
+    if (target.file) {
+      await openDroppedPaths([target.file])
+      return
+    }
+    if (target.project) {
+      const connection = await connectionsStore.openProject(target.project)
+      await workspaceStore.open(connection)
+      if (target.table)
+        workspaceStore.openTable({ schema: '', name: target.table }, true)
+      return
+    }
+    if (target.connection) {
+      const found = connectionsStore.list().find(c => c.uuid === target.connection || c.name.toLowerCase() === target.connection.toLowerCase())
+      if (found) {
+        await workspaceStore.open(found)
+        if (target.table)
+          workspaceStore.openTable({ schema: '', name: target.table }, true)
+      }
+    }
+  }
+  catch { /* ignore */ }
+}
+
 async function start() {
   failed.set('')
   try {
     await Promise.all([preferencesStore.load(), connectionsStore.load()])
     shellStore.sidebarWidth.set(preferencesStore.values().sidebarWidth)
+    await checkDeepLink()
   }
   catch (error) {
     failed.set(error.message)
@@ -55,6 +86,8 @@ onMount(() => {
   void installMenus(commands, () => shellStore.show('settings'))
   void start()
 })
+
+useEventListener('focus', () => void checkDeepLink())
 
 useEventListener('keydown', (event) => {
   if (event.key === 'F6' && !shellStore.dialog()) {
@@ -342,6 +375,7 @@ function pin(id, pinned) {
           <div :show="kind() === 'queue'" class="qb-table"><QbQueueTab /></div>
           <div :show="kind() === 'slow-queries'" class="qb-table"><QbSlowQueriesTab /></div>
           <div :show="kind() === 'audit'" class="qb-table"><QbAuditTab /></div>
+          <div :show="kind() === 'tinker'" class="qb-table"><QbTinkerTab /></div>
           <div :show="kind() === 'diagram'" class="qb-table"><QbDiagramTab /></div>
           <div :show="kind() === 'key'" class="qb-table"><QbRedisTab /></div>
           <div :show="kind() === 'item'" class="qb-table"><QbDynamoTab /></div>

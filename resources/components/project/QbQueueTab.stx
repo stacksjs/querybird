@@ -1,11 +1,15 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const loading = state(false)
+const retrying = state('')
 const problem = state('')
 const data = state(null)
 const view = state('failed')
+
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
 
 async function load() {
   const id = workspaceStore.connection()?.uuid
@@ -22,9 +26,37 @@ async function load() {
   loading.set(false)
 }
 
+async function retryJob(jobId) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || retrying())
+    return
+  retrying.set(String(jobId))
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/framework/queue/retry`, { jobId: String(jobId), confirmed: true })
+    if (!res.ok)
+      problem.set(res.stderr || res.stdout || 'Retry command failed.')
+    else {
+      shellStore.say(jobId === 'all' ? 'Queued retry for all failed jobs.' : `Queued retry for job ${jobId}.`)
+      await load()
+    }
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  retrying.set('')
+}
+
 effect(() => {
-  if (workspaceStore.activeTab()?.kind === 'queue')
-    void load()
+  const tab = workspaceStore.activeTab()
+  const phase = workspaceStore.phase()
+  if (tab?.kind === 'queue' && phase === 'open') {
+    peek(() => {
+      shellStore.actions.refresh = () => void load()
+      shellStore.actions.export = undefined
+      void load()
+    })
+  }
 })
 </script>
 
@@ -38,22 +70,26 @@ effect(() => {
       <span class="flex-1"></span>
       <button type="button" class="qb-quiet" :aria-pressed="view() === 'failed' ? 'true' : 'false'" @click="view.set('failed')">Failed ({{ data()?.failedJobs?.length ?? 0 }})</button>
       <button type="button" class="qb-quiet" :aria-pressed="view() === 'jobs' ? 'true' : 'false'" @click="view.set('jobs')">Queued ({{ data()?.jobs?.length ?? 0 }})</button>
+      <button type="button" class="qb-quiet" :aria-pressed="view() === 'batches' ? 'true' : 'false'" @click="view.set('batches')">Batches ({{ data()?.batches?.length ?? 0 }})</button>
+      <button :if="isWritable() && data()?.failedJobs?.length" type="button" class="qb-button" :disabled="retrying() !== ''" @click="retryJob('all')" :text="retrying() === 'all' ? 'Retrying…' : 'Retry All'"></button>
       <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
-    <p :if="data() && !data().available" class="qb-hint">No <code>jobs</code> or <code>failed_jobs</code> tables exist in this database yet.</p>
+    <p :if="loading() && !data()" class="qb-hint">Loading queue tables…</p>
+    <p :if="data() && !data().available" class="qb-hint">No <code>jobs</code>, <code>failed_jobs</code> or <code>job_batches</code> tables exist in this database yet.</p>
 
     <div :if="data()?.available && view() === 'failed'">
       <p :if="!data().failedJobs.length" class="qb-hint">No failed jobs.</p>
       <table :if="data().failedJobs.length" class="qb-meta-table">
-        <thead><tr><th>ID</th><th>Queue</th><th>Exception</th><th>Failed at</th></tr></thead>
+        <thead><tr><th>ID</th><th>Queue</th><th>Exception</th><th>Failed at</th><th :if="isWritable()"></th></tr></thead>
         <tbody>
           <tr :for="(job, idx) in data().failedJobs" :key="job.id ?? idx">
             <td><code :text="String(job.id ?? '')"></code></td>
             <td :text="String(job.queue ?? 'default')"></td>
             <td><code :text="String(job.exception ?? job.payload ?? '').slice(0, 140)"></code></td>
             <td :text="String(job.failed_at ?? '')"></td>
+            <td :if="isWritable()"><button type="button" class="qb-quiet" :disabled="retrying() !== ''" @click="retryJob(job.uuid ?? job.id)">Retry</button></td>
           </tr>
         </tbody>
       </table>
@@ -69,6 +105,22 @@ effect(() => {
             <td :text="String(job.queue ?? 'default')"></td>
             <td :text="String(job.attempts ?? 0)"></td>
             <td><code :text="String(job.payload ?? '').slice(0, 140)"></code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div :if="data()?.available && view() === 'batches'">
+      <p :if="!data().batches?.length" class="qb-hint">No job batches recorded.</p>
+      <table :if="data().batches?.length" class="qb-meta-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Total</th><th>Pending</th><th>Failed</th></tr></thead>
+        <tbody>
+          <tr :for="(batch, idx) in data().batches" :key="batch.id ?? idx">
+            <td><code :text="String(batch.id ?? '')"></code></td>
+            <td :text="String(batch.name ?? '')"></td>
+            <td :text="String(batch.total_jobs ?? 0)"></td>
+            <td :text="String(batch.pending_jobs ?? 0)"></td>
+            <td :text="String(batch.failed_jobs ?? 0)"></td>
           </tr>
         </tbody>
       </table>

@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const loading = state(false)
@@ -29,8 +30,15 @@ const timeline = derived(() => {
 })
 
 effect(() => {
-  if (workspaceStore.activeTab()?.kind === 'audit')
-    void load()
+  const tab = workspaceStore.activeTab()
+  const phase = workspaceStore.phase()
+  if (tab?.kind === 'audit' && phase === 'open') {
+    peek(() => {
+      shellStore.actions.refresh = () => void load()
+      shellStore.actions.export = undefined
+      void load()
+    })
+  }
 })
 </script>
 
@@ -46,6 +54,7 @@ effect(() => {
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <p :if="loading() && !data()" class="qb-hint">Loading audit timeline…</p>
     <p :if="data() && !data().available" class="qb-hint">No <code>model_audits</code> or <code>activities</code> tables exist in this database yet.</p>
     <p :if="data()?.available && !timeline().length" class="qb-hint">No audit entries recorded yet.</p>
 
