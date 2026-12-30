@@ -3,10 +3,16 @@ import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
 export interface GridColumn { key: string, label: string, type: 'string' | 'number' | 'boolean', accessor: (row: Cell[]) => string | null }
 export interface CellMeta { kind?: 'link' | 'binary' | 'empty', title?: string }
 
+const EMPTY_META: CellMeta = { kind: 'empty' }
+const UNITS = ['', 'KB', 'MB', 'GB'] as const
+const US_NUMBER = new Intl.NumberFormat('en-US')
+
 /** The text of a cell. A shortened one ends in an ellipsis, so it is never taken for the whole. */
 export function cellText(cell: Cell | undefined): string | null {
-  if (cell === null || cell === undefined || typeof cell === 'string')
-    return cell ?? null
+  if (typeof cell === 'string')
+    return cell
+  if (cell === null || cell === undefined)
+    return null
   return 'text' in cell ? `${cell.text}…` : `0x${cell.hex}${cell.hex.length / 2 < cell.bytes ? '…' : ''}`
 }
 
@@ -14,7 +20,8 @@ export function sizeOf(bytes: number): string {
   if (bytes < 1024)
     return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`
   const step = Math.min(3, Math.floor(Math.log2(bytes) / 10))
-  return `${(bytes / 1024 ** step).toFixed(bytes / 1024 ** step < 10 ? 1 : 0)} ${['', 'KB', 'MB', 'GB'][step]}`
+  const scaled = bytes / 1024 ** step
+  return `${scaled.toFixed(scaled < 10 ? 1 : 0)} ${UNITS[step]}`
 }
 
 /** Result columns for the grid. A row is a list, so a column is known by its place: two may have the same name. */
@@ -29,13 +36,21 @@ export function gridColumns(columns: ResultColumn[]): GridColumn[] {
 
 /** What a cell is besides its text. `links` maps a column's place to what following it opens. */
 export function cellMeta(links: ReadonlyMap<string, string>): (row: Cell[], column: { key: string }) => CellMeta | undefined {
+  const hasLinks = links.size > 0
+  const linkMetas: (CellMeta | undefined)[] = []
+  if (hasLinks) {
+    for (const [key, title] of links)
+      linkMetas[+key] = { kind: 'link', title }
+  }
   return (row, { key }) => {
-    const cell = row[Number(key)]
+    const index = +key
+    const cell = row[index]
     if (cell === '')
-      return { kind: 'empty' }
-    if (cell && typeof cell === 'object')
-      return 'text' in cell ? { title: `Shortened. ${cell.length.toLocaleString('en-US')} characters in all.` } : { kind: 'binary', title: sizeOf(cell.bytes) }
-    const target = links.get(key)
-    return target && cell !== null ? { kind: 'link', title: target } : undefined
+      return EMPTY_META
+    if (cell === null || cell === undefined)
+      return undefined
+    if (typeof cell === 'object')
+      return 'text' in cell ? { title: `Shortened. ${US_NUMBER.format(cell.length)} characters in all.` } : { kind: 'binary', title: sizeOf(cell.bytes) }
+    return hasLinks ? linkMetas[index] : undefined
   }
 }

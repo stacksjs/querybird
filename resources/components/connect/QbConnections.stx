@@ -1,7 +1,8 @@
 <script client>
 import { agent } from '../../functions/agent-client'
 import { openDatabaseFile } from '../../functions/commands'
-import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS, placeOf } from '../../functions/places'
+import { openNewWindow } from '../../functions/desktop-bridge'
+import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS_SET, placeOf } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -13,20 +14,37 @@ const removing = state(null)
 const cloudTargets = state([])
 const loadingCloud = state('')
 
+const indexedConnections = derived(() => connectionsStore.list().map(connection => ({
+  connection,
+  haystack: `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)}`.toLowerCase(),
+})))
+
+const indexedProjects = derived(() => connectionsStore.projects().map(project => ({
+  project,
+  haystack: `${project.name} ${project.path} stacks`.toLowerCase(),
+})))
+
 const shown = derived(() => {
-  const words = search().toLowerCase().split(/\s+/).filter(Boolean)
-  return connectionsStore.list().filter((connection) => {
-    const text = `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)}`.toLowerCase()
-    return (shellStore.environment() === 'all' || connection.environment === shellStore.environment()) && words.every(word => text.includes(word))
-  })
+  if (workspaceStore.connection())
+    return []
+  const env = shellStore.environment()
+  const words = search().trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length && env === 'all')
+    return connectionsStore.list()
+  return indexedConnections()
+    .filter(({ connection, haystack }) => (env === 'all' || connection.environment === env) && words.every(word => haystack.includes(word)))
+    .map(({ connection }) => connection)
 })
 
 const shownProjects = derived(() => {
-  const words = search().toLowerCase().split(/\s+/).filter(Boolean)
-  return connectionsStore.projects().filter((project) => {
-    const text = `${project.name} ${project.path} stacks`.toLowerCase()
-    return words.every(word => text.includes(word))
-  })
+  if (workspaceStore.connection())
+    return []
+  const words = search().trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length)
+    return connectionsStore.projects()
+  return indexedProjects()
+    .filter(({ haystack }) => words.every(word => haystack.includes(word)))
+    .map(({ project }) => project)
 })
 
 async function openProject(project, connectionName) {
@@ -59,7 +77,7 @@ async function discoverCloud(connection) {
 async function openCloudTarget(target) {
   try {
     const res = await agent.post('/projects/open', { path: target.projectPath, cloudTarget: target })
-    await connectionsStore.load()
+    await Promise.all([connectionsStore.loadConnections(), connectionsStore.loadSshProfiles()])
     await workspaceStore.open(res.connection)
   }
   catch (error) {
@@ -68,7 +86,7 @@ async function openCloudTarget(target) {
 }
 
 async function open(connection) {
-  if (!OPENS.includes(connection.engine))
+  if (!OPENS_SET.has(connection.engine))
     return shellStore.say(`This version does not open ${ENGINE_NAMES[connection.engine]} yet.`)
   opening.set(connection.uuid)
   await workspaceStore.open(connection).catch(error => shellStore.say(error.message))
@@ -78,6 +96,7 @@ async function open(connection) {
 function menu(at, connection) {
   shellStore.menu(at, [
     { label: 'Open', run: () => void open(connection) },
+    { label: 'Open in New Window', run: () => void openNewWindow({ uuid: connection.uuid, name: connection.name }) },
     ...(connection.stacks_project_id ? [{ label: 'Discover Deployed Servers…', run: () => void discoverCloud(connection) }] : []),
     { label: 'Edit…', run: () => shellStore.show('connection', { connection }) },
     { label: 'Duplicate…', run: () => shellStore.show('connection', { connection: { ...connection, uuid: undefined, name: `${connection.name} copy` } }) },

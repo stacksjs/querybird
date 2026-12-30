@@ -29,10 +29,12 @@ async function save() {
     if (tab)
       workspaceStore.update(tab, { title: query.title, saved: query.uuid, unsaved: false })
     if (id) {
-      for (const open of workspaceStore.tabs()) {
-        if (open.saved === id)
-          workspaceStore.update(open.id, { title: query.title })
-      }
+      batch(() => {
+        for (const open of workspaceStore.tabs()) {
+          if (open.saved === id)
+            workspaceStore.update(open.id, { title: query.title })
+        }
+      })
     }
     shellStore.dialog.set('')
   }

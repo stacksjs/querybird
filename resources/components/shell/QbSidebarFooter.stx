@@ -44,8 +44,10 @@ async function switchMode(nextMode, prodConfirm) {
       accessMode: nextMode,
       ...(prodConfirm ? { confirmProduction: prodConfirm } : {}),
     })
-    workspaceStore.connection.set(res.connection)
-    await connectionsStore.load()
+    batch(() => {
+      workspaceStore.connection.set(res.connection)
+      connectionsStore.list.set(connectionsStore.list().map(c => c.uuid === res.connection.uuid ? res.connection : c))
+    })
     unlockDialog.current?.close()
     shellStore.say(`Access mode: ${ACCESS_NAMES[nextMode]}.`)
   }

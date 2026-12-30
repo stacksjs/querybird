@@ -1,6 +1,6 @@
-import type { MenuItem } from '@stacksjs/desktop/browser'
+import type { ContextMenuItem, MenuItem } from '@stacksjs/desktop/browser'
 import type { Command } from './commands'
-import { fileDrop, menu, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
+import { contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
 
 /**
  * What the page asks of the window around it, in one place. In a browser
@@ -11,8 +11,12 @@ interface CraftWindow {
     close?: () => Promise<void>
     setAppearance?: (mode: 'light' | 'dark' | 'system') => Promise<void>
     setMinSize?: (width: number, height: number) => Promise<void>
+    setTitle?: (title: string) => Promise<void>
   }
 }
+
+export type NativeMenuEntry = { label: string, run?: () => void, shortcut?: string, checked?: boolean, danger?: boolean, disabled?: boolean, children?: NativeMenuEntry[] } | { separator: true }
+export type WindowSyncTopic = 'connections' | 'preferences' | 'queries'
 
 function craftWindow(): CraftWindow['window'] {
   return (globalThis as { craft?: CraftWindow }).craft?.window
@@ -26,6 +30,18 @@ export function matchWindowAppearance(dark: boolean): void {
   void craftWindow()?.setAppearance?.(dark ? 'dark' : 'light')?.catch(() => {})
 }
 
+/** Updates both the native OS title bar / Mission Control title and the browser tab title. */
+export function setWindowTitle(title: string): void {
+  if (typeof document !== 'undefined' && document.title !== title)
+    document.title = title
+  if (!hasMenuBar())
+    return
+  if (nativeWindow.available)
+    void nativeWindow.setTitle(title).catch(() => {})
+  else
+    void craftWindow()?.setTitle?.(title)?.catch(() => {})
+}
+
 export function closeWindow(): void {
   void craftWindow()?.close?.()?.catch(() => {})
 }
@@ -33,6 +49,181 @@ export function closeWindow(): void {
 /** Below this the card has no room for a table and its details. */
 export function keepWindowUsable(): void {
   void craftWindow()?.setMinSize?.(960, 600)?.catch(() => {})
+}
+
+/** Reads `?connection=<uuid>` when this window was opened for a specific database. */
+export function initialConnectionParam(): string | null {
+  if (typeof location === 'undefined')
+    return null
+  try {
+    return new URLSearchParams(location.search).get('connection')
+  }
+  catch {
+    return null
+  }
+}
+
+/** Opens a new native Craft window (or focuses the existing one for a given connection). */
+export async function openNewWindow(connection?: { uuid: string, name: string }): Promise<boolean> {
+  if (typeof location === 'undefined')
+    return false
+  const url = connection
+    ? `${location.origin}/?connection=${encodeURIComponent(connection.uuid)}`
+    : `${location.origin}/`
+  const title = connection ? `${connection.name} - QueryBird` : 'QueryBird'
+  if (hasMenuBar() && nativeWindow.available) {
+    await nativeWindow.open({
+      name: connection ? `querybird-${connection.uuid}` : `querybird-${Date.now()}`,
+      url,
+      title,
+      width: 1360,
+      height: 860,
+      minWidth: 960,
+      minHeight: 600,
+      titlebarHidden: true,
+      webWindowMaterial: true,
+      chromeControls: false,
+      persistentStorage: true,
+    })
+    return true
+  }
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(url, '_blank', 'noopener')
+    return true
+  }
+  return false
+}
+
+/** Normalizes menu shortcut notation (e.g. `Shift+Mod+C` -> `cmd+shift+c`) for Craft's native NSMenu parser. */
+export function formatNativeShortcut(shortcut?: string): string | undefined {
+  if (!shortcut)
+    return undefined
+  const parts = shortcut.split('+').map(part => part.trim().toLowerCase()).filter(Boolean)
+  const mods: string[] = []
+  let key = ''
+  for (const part of parts) {
+    if (part === 'mod' || part === 'cmd' || part === 'meta')
+      mods.push('cmd')
+    else if (part === 'shift')
+      mods.push('shift')
+    else if (part === 'alt' || part === 'option')
+      mods.push('alt')
+    else if (part === 'ctrl' || part === 'control')
+      mods.push('ctrl')
+    else
+      key = part
+  }
+  return key ? [...mods, key].join('+') : undefined
+}
+
+/** Shows a real OS context menu via Craft when available; returns false so web fallback renders in a browser. */
+export function showNativeContextMenu(at: { x: number, y: number } | Element, entries: NativeMenuEntry[]): boolean {
+  if (!hasMenuBar() || !contextMenu.available())
+    return false
+  let x = 0
+  let y = 0
+  if (typeof Element !== 'undefined' && at instanceof Element) {
+    const rect = at.getBoundingClientRect()
+    x = Math.round(rect.left)
+    y = Math.round(rect.bottom + 4)
+  }
+  else {
+    const point = at as { x: number, y: number }
+    x = Math.round(point.x)
+    y = Math.round(point.y)
+  }
+  const callbacks = new Map<string, () => void>()
+  let nextId = 0
+  const mapEntries = (list: NativeMenuEntry[]): ContextMenuItem[] => list.map((entry) => {
+    if ('separator' in entry)
+      return { separator: true }
+    const id = `qb-ctx-${++nextId}`
+    if (entry.run)
+      callbacks.set(id, entry.run)
+    const shortcut = formatNativeShortcut(entry.shortcut)
+    return {
+      id,
+      title: entry.label,
+      ...(shortcut ? { shortcut } : {}),
+      ...(entry.disabled ? { disabled: true } : {}),
+      ...(entry.checked ? { checked: true } : {}),
+      ...(entry.children?.length ? { submenu: mapEntries(entry.children) } : {}),
+    }
+  })
+  const items = mapEntries(entries)
+  void contextMenu.pick({ items, x, y }).then((picked) => {
+    if (picked)
+      callbacks.get(picked)?.()
+  }).catch(() => {})
+  return true
+}
+
+const SYNC_CHANNEL = 'querybird'
+let syncChannel: BroadcastChannel | null = null
+
+function getSyncChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined')
+    return null
+  if (!syncChannel)
+    syncChannel = new BroadcastChannel(SYNC_CHANNEL)
+  return syncChannel
+}
+
+/** Notifies other open QueryBird windows to reload shared state from the local agent. */
+export function broadcastSync(topic: WindowSyncTopic): void {
+  try {
+    getSyncChannel()?.postMessage({ topic })
+  }
+  catch { /* ignore */ }
+}
+
+/** Subscribes to state-change notifications from sibling QueryBird windows. */
+export function subscribeSync(onTopic: (topic: WindowSyncTopic) => void): () => void {
+  const channel = getSyncChannel()
+  if (!channel)
+    return () => {}
+  const handler = (event: MessageEvent<{ topic?: WindowSyncTopic }>): void => {
+    if (event.data?.topic)
+      onTopic(event.data.topic)
+  }
+  channel.addEventListener('message', handler)
+  return () => channel.removeEventListener('message', handler)
+}
+
+/** Sends a native desktop notification if a long-running query or job finished while the window was inactive. */
+export function notifyIfAway(title: string, body: string, elapsedMs?: number): void {
+  if (!hasMenuBar())
+    return
+  void notifications.notifyIfAway({ title, body, elapsedMs, minElapsedMs: 3000 }).catch(() => {})
+}
+
+/** Subtle native Force Touch / haptic feedback on macOS trackpads when supported. */
+export function haptic(kind: 'selection' | 'success' | 'warning' | 'error' | 'impact'): void {
+  if (!hasMenuBar() || !haptics.available)
+    return
+  if (kind === 'selection')
+    void haptics.selection().catch(() => {})
+  else if (kind === 'impact')
+    void haptics.impact('light').catch(() => {})
+  else
+    void haptics.notification(kind).catch(() => {})
+}
+
+const MAX_DROPPED_SQL_BYTES = 2 * 1024 * 1024
+
+/** Reads a dropped `.sql` file through Craft's native filesystem bridge. */
+export async function readDroppedFileText(path: string): Promise<string | null> {
+  if (!hasMenuBar())
+    return null
+  try {
+    const info = await fs.stat(path)
+    if (!info.isFile || info.size > MAX_DROPPED_SQL_BYTES)
+      return null
+    return await fs.readFile(path)
+  }
+  catch {
+    return null
+  }
 }
 
 /** Watches files dropped onto the Craft window. */

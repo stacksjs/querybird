@@ -1,6 +1,7 @@
 import type { AccessMode, Engine, Environment } from '../../app/QueryBird/connection'
 import { batch, defineStore, registerStoresClient, state } from '@stacksjs/stx'
 import { agent } from '../functions/agent-client'
+import { broadcastSync } from '../functions/desktop-bridge'
 
 export interface ConnectionInfo {
   uuid: string
@@ -88,18 +89,21 @@ export const connectionsStore = defineStore('qb-connections', () => {
   async function openProject(path: string, connectionName?: string): Promise<ConnectionInfo> {
     const res = await agent.post<{ connection: ConnectionInfo }>('/projects/open', { path, ...(connectionName ? { connectionName } : {}) })
     await Promise.all([loadConnections(), loadProjects()])
+    broadcastSync('connections')
     return res.connection
   }
 
   async function saveSshProfile(body: Record<string, unknown>): Promise<SshProfileInfo> {
     const res = await agent.post<{ profile: SshProfileInfo }>('/ssh', body)
     await loadSshProfiles()
+    broadcastSync('connections')
     return res.profile
   }
 
   async function removeSshProfile(uuid: string): Promise<void> {
     await agent.delete(`/ssh/${uuid}`)
     await loadSshProfiles()
+    broadcastSync('connections')
   }
 
   async function save(form: Record<string, unknown>, id?: string): Promise<ConnectionInfo> {
@@ -107,23 +111,27 @@ export const connectionsStore = defineStore('qb-connections', () => {
       ? await agent.patch<{ connection: ConnectionInfo }>(`/connections/${id}`, form)
       : await agent.post<{ connection: ConnectionInfo }>('/connections', form)
     await loadConnections()
+    broadcastSync('connections')
     return connection
   }
 
   async function remove(id: string): Promise<void> {
     await agent.delete(`/connections/${id}`)
     await loadConnections()
+    broadcastSync('connections')
   }
 
   async function saveQuery(query: { id?: string, title: string, body: string, connection?: string, favorite?: boolean }): Promise<SavedQueryInfo> {
     const saved = await agent.post<{ query: SavedQueryInfo }>('/queries', query)
     await loadQueries()
+    broadcastSync('queries')
     return saved.query
   }
 
   async function removeQuery(id: string): Promise<void> {
     await agent.delete(`/queries/${id}`)
     await loadQueries()
+    broadcastSync('queries')
   }
 
   return { list, queries, projects, sshProfiles, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, openProject, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }

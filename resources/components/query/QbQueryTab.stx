@@ -362,7 +362,7 @@ const cellMenu = ({ row, rowIndex, x, y }) => rowIndex >= 0 && shellStore.menu({
 const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
 </script>
 
-<div class="qb-query" :style="'--qb-editor-size:' + preferencesStore.values().editorSize + 'px;--qb-editor-line:' + Math.round(preferencesStore.values().editorSize * 1.55) + 'px'">
+<div class="qb-query" :style="'--qb-editor-size:' + preferencesStore.editorSize() + 'px;--qb-editor-line:' + Math.round(preferencesStore.editorSize() * 1.55) + 'px'">
   <div class="qb-filters" role="toolbar" aria-label="Query">
     <button :show="!running()" type="button" class="qb-button" data-kind="main" title="Run the statement at the caret, or what is selected" @click="runHere()"><span class="i-hugeicons-play" aria-hidden="true"></span>Run</button>
     <button :show="running()" type="button" class="qb-button" data-kind="danger" @click="sessions.get(shown)?.stop()"><span class="i-hugeicons-stop" aria-hidden="true"></span><span :text="elapsed() ? 'Stop · ' + elapsed() : 'Stop'"></span></button>
@@ -399,7 +399,7 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
         <pre :if="pane() === 'plan' && plan()" class="qb-plan" :text="planText()"></pre>
         <div :if="pane() === 'results' && result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
         <div :show="pane() === 'results' && result()?.columns.length" class="qb-grid">
-          <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.values().rowHeight" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @context="cellMenu($event)" />
+          <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.rowHeight()" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @context="cellMenu($event)" />
         </div>
         <div :if="pane() === 'results' && !result() && !asking() && !refused()" class="qb-empty"><p class="qb-muted" :text="running() ? 'Running…' : 'Results appear here.'"></p></div>
         <div :if="pane() === 'results' && result() && !result().problem && !result().columns.length && !running()" class="qb-empty"><strong :text="result().affected === null ? 'Done' : plural(result().affected, 'row') + ' changed'"></strong></div>

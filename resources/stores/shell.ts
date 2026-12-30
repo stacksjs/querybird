@@ -1,6 +1,8 @@
 import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
+import type { NativeMenuEntry } from '../functions/desktop-bridge'
 import { componentApi } from '@stacksjs/components/component-api'
-import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
+import { batch, defineStore, registerStoresClient, state } from '@stacksjs/stx'
+import { showNativeContextMenu } from '../functions/desktop-bridge'
 
 /** What the status line says about whatever is in front. */
 export interface StatusFacts { rows?: string, ms?: number, note?: string, problem?: boolean }
@@ -24,7 +26,7 @@ export interface InspectedRow {
 }
 export type DialogName = 'connection' | 'settings' | 'save-query' | 'review' | 'import' | ''
 /** A line of a menu. One without `run` only shows something, or opens its `children`. */
-export type MenuEntry = { label: string, run?: () => void, shortcut?: string, checked?: boolean, danger?: boolean, disabled?: boolean, children?: MenuEntry[] } | { separator: true }
+export type MenuEntry = NativeMenuEntry
 
 /** What the parts of the window share that is not about the data. */
 export const shellStore = defineStore('qb-shell', () => {
@@ -48,8 +50,10 @@ export const shellStore = defineStore('qb-shell', () => {
   let clearing: ReturnType<typeof setTimeout> | undefined
 
   function show(name: DialogName, about: Record<string, unknown> = {}): void {
-    subject.set(about)
-    dialog.set(name)
+    batch(() => {
+      subject.set(about)
+      dialog.set(name)
+    })
   }
 
   /** Says something in the status line for a few seconds. */
@@ -61,8 +65,10 @@ export const shellStore = defineStore('qb-shell', () => {
 
   const act = (name: string): void => actions[name]?.()
 
-  /** Opens the window's one menu, at a point or under a button. */
+  /** Opens the window's native OS menu in Craft, or falls back to the stx menu in a browser. */
   function menu(at: { x: number, y: number } | Element, entries: MenuEntry[]): void {
+    if (showNativeContextMenu(at, entries))
+      return
     picks.clear()
     const drawn = (list: MenuEntry[]): object[] => list.map((entry) => {
       if ('separator' in entry)

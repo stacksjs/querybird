@@ -13,7 +13,6 @@ import { selectPreflight } from '@stacksjs/ts-css/engine'
  */
 export default {
   content: [
-    './resources/views/**/*.{stx,html}',
     './resources/**/*.{stx,html}',
     './storage/framework/defaults/resources/views/**/*.{stx,html}',
     './storage/framework/defaults/resources/components/**/*.{stx,html}',

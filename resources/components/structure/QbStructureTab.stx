@@ -6,9 +6,9 @@ import { workspaceStore } from '../../stores/workspace'
 const table = derived(() => {
   const tab = workspaceStore.activeTab()
   return tab?.kind === 'structure' ? workspaceStore.tableOf(tab.target) : undefined
-})
-const tableModel = derived(() => table() ? workspaceStore.modelOf(table().name) : undefined)
-const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+}, { equals: Object.is })
+const tableModel = derived(() => table() ? workspaceStore.modelOf(table().name) : undefined, { equals: Object.is })
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly', { equals: Object.is })
 const modelMigration = state(null)
 
 const colName = state('')
@@ -27,21 +27,28 @@ const confirmName = state('')
 const applying = state(false)
 const problem = state('')
 
+let lastStructureTab = ''
+
 effect(() => {
   const tab = workspaceStore.activeTab()
-  if (tab?.kind === 'structure') {
-    peek(() => {
+  const activeStructureId = tab?.kind === 'structure' ? tab.id : ''
+  peek(() => {
+    if (activeStructureId) {
       shellStore.actions.refresh = () => void workspaceStore.refresh()
       shellStore.actions.export = undefined
-    })
-  }
-  workspaceStore.active()
-  pending.set(null)
-  modelMigration.set(null)
-  renamingCol.set('')
-  renameTo.set('')
-  problem.set('')
-  confirmName.set('')
+    }
+    if (lastStructureTab !== activeStructureId) {
+      lastStructureTab = activeStructureId
+      batch(() => {
+        pending.set(null)
+        modelMigration.set(null)
+        renamingCol.set('')
+        renameTo.set('')
+        problem.set('')
+        confirmName.set('')
+      })
+    }
+  })
 })
 
 async function previewModelMigration(apply = false) {
@@ -105,12 +112,14 @@ async function applyProposal() {
       proposal: current.proposal,
       ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
     })
-    workspaceStore.catalog.set(res.catalog)
-    pending.set(null)
-    colName.set('')
-    colDefault.set('')
-    idxName.set('')
-    idxColumns.set('')
+    batch(() => {
+      workspaceStore.catalog.set(res.catalog)
+      pending.set(null)
+      colName.set('')
+      colDefault.set('')
+      idxName.set('')
+      idxColumns.set('')
+    })
     shellStore.say('Structure updated.')
   }
   catch (error) {

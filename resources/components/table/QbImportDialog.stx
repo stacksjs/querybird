@@ -16,31 +16,44 @@ const problem = state('')
 
 const target = derived(() => shellStore.subject().table)
 const targetColumns = derived(() => shellStore.subject().columns ?? [])
-const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production', { equals: Object.is })
+const previewColumns = derived(() => preview()?.columns?.slice(0, 6) ?? [])
+const previewRows = derived(() => preview()?.sample?.slice(0, 5) ?? [])
+
+const matchedColumns = derived(() => {
+  const cols = preview()?.columns
+  if (!cols?.length)
+    return []
+  const fileCols = new Set(cols)
+  return targetColumns().filter(col => fileCols.has(col.name))
+})
+
 const canImport = derived(() => {
   if (busy() || !preview()?.totalRows || !target())
     return false
   if (isProduction() && confirmName().trim() !== workspaceStore.connection()?.name)
     return false
   return matchedColumns().length > 0
-})
+}, { equals: Object.is })
 
-const matchedColumns = derived(() => {
-  const fileCols = new Set(preview()?.columns ?? [])
-  return targetColumns().filter(col => fileCols.has(col.name))
-})
+let previewAbort = null
 
 effect(() => {
   const open = shellStore.dialog() === 'import'
   peek(() => {
-    if (!open)
+    if (!open) {
+      previewAbort?.abort()
+      previewAbort = null
       return dialog.current?.close()
-    path.set('')
-    format.set('csv')
-    emptyAsNull.set(true)
-    preview.set(null)
-    confirmName.set('')
-    problem.set('')
+    }
+    batch(() => {
+      path.set('')
+      format.set('csv')
+      emptyAsNull.set(true)
+      preview.set(null)
+      confirmName.set('')
+      problem.set('')
+    })
     if (!dialog.current?.open)
       dialog.current?.showModal()
   })
@@ -59,18 +72,25 @@ async function loadPreview() {
   const id = workspaceStore.connection()?.uuid
   if (!id || !path().trim())
     return
-  problem.set('')
-  preview.set(null)
+  previewAbort?.abort()
+  const controller = new AbortController()
+  previewAbort = controller
+  batch(() => {
+    problem.set('')
+    preview.set(null)
+  })
   try {
     const res = await agent.post(`/connections/${id}/import/preview`, {
       path: path().trim(),
       format: format(),
       emptyAsNull: emptyAsNull(),
-    })
-    preview.set(res)
+    }, controller.signal)
+    if (!controller.signal.aborted)
+      preview.set(res)
   }
   catch (error) {
-    problem.set(error.message)
+    if (!controller.signal.aborted)
+      problem.set(error.message)
   }
 }
 
@@ -119,13 +139,13 @@ async function runImport() {
       Treat empty CSV cells as NULL
     </label>
     <p :if="preview()" class="qb-hint" :text="plural(preview().totalRows, 'row') + ' found · ' + matchedColumns().length + ' of ' + preview().columns.length + ' columns match ' + target()?.name"></p>
-    <table :if="preview()?.sample.length" class="qb-meta-table">
+    <table :if="previewRows().length" class="qb-meta-table">
       <thead>
-        <tr><th :for="col in preview().columns.slice(0, 6)" :key="col" :text="col"></th></tr>
+        <tr><th :for="col in previewColumns()" :key="col" :text="col"></th></tr>
       </thead>
       <tbody>
-        <tr :for="(row, rIdx) in preview().sample.slice(0, 5)" :key="rIdx">
-          <td :for="col in preview().columns.slice(0, 6)" :key="col" :text="row[col] === null ? 'NULL' : row[col]"></td>
+        <tr :for="(row, rIdx) in previewRows()" :key="rIdx">
+          <td :for="col in previewColumns()" :key="col" :text="row[col] === null ? 'NULL' : row[col]"></td>
         </tr>
       </tbody>
     </table>

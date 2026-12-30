@@ -48,6 +48,8 @@ export class QuerySession {
     let paintedIndex = -1
     let pendingRows: Cell[][] = []
     let pendingFrame = 0
+    let rowsDirty = false
+    let hadError = false
     const latest = (): QueryResult => results.at(-1) ?? results[results.push(empty(sql)) - 1]!
     const flushPending = (): void => {
       pendingFrame = 0
@@ -94,9 +96,11 @@ export class QuerySession {
           results.push(empty(line.sql))
           this.results = results
           start = base + line.start
+          rowsDirty = true
         }
         else if (line.t === 'columns') {
           latest().columns = line.columns
+          rowsDirty = true
         }
         else if (line.t === 'rows') {
           const target = latest().rows
@@ -105,18 +109,22 @@ export class QuerySession {
             target.push(row)
             pendingRows.push(row)
           }
+          rowsDirty = true
           scheduleFlush()
         }
         else if (line.t === 'done') {
           cancelFlush()
           Object.assign(latest(), { affected: line.affected, ms: line.ms, more: line.more })
           paintedIndex = results.length - 1
+          rowsDirty = false
           this.onChange(this, 'rows')
         }
         else if (line.t === 'error') {
           cancelFlush()
           this.results = results
           Object.assign(latest(), { ms: line.ms, problem: { message: line.message, code: line.code, stopped: line.cancelled, ...(line.offset === undefined ? {} : { offset: start + line.offset }) } })
+          rowsDirty = true
+          hadError = true
         }
         else if (line.t === 'end') {
           this.transaction = line.transaction
@@ -127,10 +135,12 @@ export class QuerySession {
       cancelFlush()
       this.results = results
       latest().problem = { message: (error as Error).message }
+      rowsDirty = true
+      hadError = true
     }
     cancelFlush()
     this.running = false
-    this.onChange(this, 'rows')
+    this.onChange(this, rowsDirty || hadError ? 'rows' : 'state')
   }
 
   /** Asks the database to stop. What arrived before that stays. */

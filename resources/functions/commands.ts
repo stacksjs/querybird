@@ -2,7 +2,7 @@ import { componentApi } from '@stacksjs/components/component-api'
 import { connectionsStore } from '../stores/connections'
 import { shellStore } from '../stores/shell'
 import { workspaceStore } from '../stores/workspace'
-import { closeWindow, pickDatabaseFile } from './desktop-bridge'
+import { closeWindow, openNewWindow, pickDatabaseFile, readDroppedFileText } from './desktop-bridge'
 import { fileName } from './places'
 
 /**
@@ -29,17 +29,38 @@ export async function openDatabaseFile(): Promise<void> {
 }
 
 const DATABASE_FILE = /\.(?:sqlite3?|db3?)$/i
+const SQL_FILE = /\.sql$/i
 
 /** Picks the first SQLite database file from a dropped list, if any. */
 export function droppedDatabaseFile(paths: string[]): string | undefined {
   return paths.find(path => DATABASE_FILE.test(path.trim()))
 }
 
-/** Opens the first dropped SQLite file, if any. */
+/** Picks the first SQL script file from a dropped list, if any. */
+export function droppedSqlFile(paths: string[]): string | undefined {
+  return paths.find(path => SQL_FILE.test(path.trim()))
+}
+
+/** Opens a dropped SQLite file, or opens a dropped `.sql` file in a new query tab when connected. */
 export async function openDroppedPaths(paths: string[]): Promise<void> {
   const file = droppedDatabaseFile(paths)
-  if (file)
+  if (file) {
     await openFile(file)
+    return
+  }
+  const sqlFile = droppedSqlFile(paths)
+  if (!sqlFile)
+    return
+  if (!workspaceStore.connection()) {
+    shellStore.say('Open a connection first to load a dropped SQL file.')
+    return
+  }
+  const text = await readDroppedFileText(sqlFile)
+  if (text === null) {
+    shellStore.say('Could not read the dropped SQL file (files over 2 MB must be imported instead).')
+    return
+  }
+  workspaceStore.newQuery(text, fileName(sqlFile))
 }
 
 /** Opens a SQLite file, under the connection it already has if there is one. */
@@ -53,13 +74,20 @@ export async function openFile(path: string): Promise<void> {
   }
 }
 
+let cachedCommands: Command[] | undefined
+let cachedById: Map<string, Command> | undefined
+let cachedByShortcut: Map<string, Command> | undefined
+
 export function shellCommands(): Command[] {
+  if (cachedCommands)
+    return cachedCommands
   const connected = (): boolean => workspaceStore.connection() !== null
   const inQuery = (): boolean => workspaceStore.activeTab()?.kind === 'query'
   const inTab = (): boolean => workspaceStore.active() !== ''
   const act = (name: string) => (): void => shellStore.act(name)
   const commands: Command[] = [
     { id: 'connection.new', title: 'New Connection…', menu: 'File', shortcut: 'cmd+n', run: () => shellStore.show('connection') },
+    { id: 'window.new', title: 'New Window', menu: 'File', shortcut: 'cmd+shift+n', run: () => void openNewWindow() },
     { id: 'file.open', title: 'Open Database File…', menu: 'File', shortcut: 'cmd+o', run: () => void openDatabaseFile() },
     { id: 'query.new', title: 'New Query', menu: 'File', shortcut: 'cmd+t', when: connected, run: () => connected() && workspaceStore.newQuery() },
     { id: 'table.import', title: 'Import CSV or JSON…', menu: 'File', when: () => workspaceStore.activeTab()?.kind === 'table' && workspaceStore.connection()?.access_mode !== 'readonly', run: act('import') },
@@ -98,7 +126,22 @@ export function shellCommands(): Command[] {
     { id: 'tab.previous', title: 'Previous Tab', menu: 'Go', shortcut: 'cmd+shift+[', when: inTab, run: () => step(-1) },
   ]
   // While a dialog is open the rest of the window waits, also for keys and the menu bar.
-  return commands.map(command => command.id === 'window.close' ? command : { ...command, run: () => shellStore.dialog() ? undefined : command.run() })
+  cachedCommands = commands.map(command => command.id === 'window.close' ? command : { ...command, run: () => shellStore.dialog() ? undefined : command.run() })
+  cachedById = new Map(cachedCommands.map(command => [command.id, command]))
+  cachedByShortcut = new Map(cachedCommands.filter(c => c.shortcut).map(c => [c.shortcut!, c]))
+  return cachedCommands
+}
+
+export function commandById(id: string): Command | undefined {
+  if (!cachedById)
+    shellCommands()
+  return cachedById!.get(id)
+}
+
+export function commandByShortcut(shortcut: string): Command | undefined {
+  if (!cachedByShortcut)
+    shellCommands()
+  return cachedByShortcut!.get(shortcut)
 }
 
 function refresh(): void {

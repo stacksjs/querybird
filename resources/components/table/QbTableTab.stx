@@ -660,7 +660,7 @@ function applyByHand() {
     <button :if="isWritable()" type="button" class="qb-button" data-kind="main" @click="startInsert()">Stage First Row</button>
   </div>
   <div class="qb-grid">
-    <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.values().rowHeight" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
+    <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.rowHeight()" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
   </div>
   <div :if="stagedCount() > 0" class="qb-change-bar" role="region" aria-label="Staged changes">
     <strong :text="plural(stagedCount(), 'change') + ' staged'"></strong>

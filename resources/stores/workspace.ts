@@ -2,7 +2,7 @@ import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
 import type { ProjectModelMeta } from '../../app/QueryBird/stacks/model-rules'
 import type { TableQuery } from '../functions/table-session'
 import type { ConnectionInfo } from './connections'
-import { batch, defineStore, derived, registerStoresClient, state } from '@stacksjs/stx'
+import { batch, defineStore, derived, memo, registerStoresClient, state } from '@stacksjs/stx'
 import { quoteTable } from '../../app/QueryBird/sql/select'
 import { agent } from '../functions/agent-client'
 import { changesStore } from './changes'
@@ -65,7 +65,10 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     target ? tablesByKey().get(viewKey(target)) : undefined
   const modelOf = (tableName: string | undefined): ProjectModelMeta | undefined =>
     tableName ? modelsByTable().get(tableName.toLowerCase()) : undefined
-  const activeTab = (): WorkTab | undefined => tabs().find(tab => tab.id === active())
+  const activeTab = memo<WorkTab | undefined>(() => {
+    const id = active()
+    return id ? tabs().find(tab => tab.id === id) : undefined
+  })
 
   /** Shows the workspace as it was left at once, then connects and reads the structure again. */
   async function open(chosen: ConnectionInfo): Promise<void> {
@@ -302,6 +305,27 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     changed()
   }
 
+  function closeMany(ids: readonly string[]): void {
+    if (!ids.length)
+      return
+    const drop = new Set(ids)
+    const list = tabs()
+    const rest = list.filter(tab => !drop.has(tab.id))
+    if (rest.length === list.length)
+      return
+    const current = active()
+    batch(() => {
+      if (drop.has(current))
+        active.set(rest[0]?.id ?? '')
+      tabs.set(rest)
+    })
+    for (const id of drop) {
+      delete drafts[id]
+      delete looks[id]
+    }
+    changed()
+  }
+
   function reorder(ids: string[]): void {
     const byId = new Map(tabs().map(tab => [tab.id, tab]))
     tabs.set(ids.map(id => byId.get(id)!).filter(Boolean))
@@ -337,7 +361,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

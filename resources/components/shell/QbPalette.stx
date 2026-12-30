@@ -1,8 +1,8 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
 import { rankItems } from '@stacksjs/components/workspace'
-import { shellCommands } from '../../functions/commands'
-import { ago, OPENS, placeOf } from '../../functions/places'
+import { commandById, shellCommands } from '../../functions/commands'
+import { ago, OPENS_SET, placeOf } from '../../functions/places'
 import { iconOfTable, tableId } from '../../functions/sidebar-groups'
 import { agent } from '../../functions/agent-client'
 import { connectionsStore } from '../../stores/connections'
@@ -42,7 +42,7 @@ function paletteConnections() {
   if (list === cachedConnsRef)
     return cachedConns
   cachedConnsRef = list
-  cachedConns = list.filter(({ engine }) => OPENS.includes(engine)).map(connection => ({ id: connection.uuid, label: connection.name, icon: 'i-hugeicons-database', detail: placeOf(connection), value: { connection } }))
+  cachedConns = list.filter(({ engine }) => OPENS_SET.has(engine)).map(connection => ({ id: connection.uuid, label: connection.name, icon: 'i-hugeicons-database', detail: placeOf(connection), value: { connection } }))
   return cachedConns
 }
 
@@ -57,7 +57,7 @@ function look(query) {
 
 function lookConnections(query) {
   const current = workspaceStore.connection()?.uuid
-  const connections = connectionsStore.list().filter(({ engine }) => OPENS.includes(engine)).map(connection => ({
+  const connections = connectionsStore.list().filter(({ engine }) => OPENS_SET.has(engine)).map(connection => ({
     id: connection.uuid,
     label: connection.name,
     icon: 'i-hugeicons-database',
@@ -75,13 +75,13 @@ function go({ table, query, connection, command, leave }, keep) {
   else if (query)
     workspaceStore.openQuery(query)
   else if (leave)
-    void workspaceStore.leave().then(connectionsStore.load)
+    void workspaceStore.leave().then(connectionsStore.loadConnections)
   else if (connection) {
     if (connection.uuid !== workspaceStore.connection()?.uuid)
       void workspaceStore.open(connection).catch(error => shellStore.say(error.message))
   }
   else {
-    shellCommands().find(({ id }) => id === command)?.run()
+    commandById(command)?.run()
   }
 }
 

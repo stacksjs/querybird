@@ -9,13 +9,13 @@ const status = derived(() => shellStore.status())
 const version = derived(() => {
   const about = workspaceStore.about()
   return connection() && about ? `${ENGINE_NAMES[connection().engine]} ${about.version.split(/[\s-]/)[0]}` : ''
-})
+}, { equals: Object.is })
 const facts = derived(() => {
   if (!connection())
     return plural(connectionsStore.list().length, 'connection')
   const { rows, ms, note } = status()
   return [rows, ms === undefined ? '' : `${ms < 10 ? ms.toFixed(1) : Math.round(ms).toLocaleString('en-US')} ms`, note].filter(Boolean).join('  ·  ')
-})
+}, { equals: Object.is })
 </script>
 
 <footer class="qb-status">

@@ -2,7 +2,8 @@ import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
 import type { ConnectionInfo } from '../../resources/stores/connections'
 import { describe, expect, test } from 'bun:test'
 import { cleanPreferences } from '../../app/QueryBird/preferences'
-import { droppedDatabaseFile, pressed, shellCommands } from '../../resources/functions/commands'
+import { droppedDatabaseFile, droppedSqlFile, pressed, shellCommands } from '../../resources/functions/commands'
+import { formatNativeShortcut } from '../../resources/functions/desktop-bridge'
 import { ago, plural } from '../../resources/functions/places'
 import { connectionGroups, databaseGroups } from '../../resources/functions/sidebar-groups'
 
@@ -24,9 +25,18 @@ describe('commands', () => {
     expect(press('f', 'KeyF', {})).toBeUndefined()
   })
 
-  test('dropped files pick the first SQLite database', () => {
+  test('dropped files pick SQLite databases and SQL scripts cleanly', () => {
     expect(droppedDatabaseFile(['/tmp/notes.txt', '/tmp/Shop.SQLITE3', '/tmp/other.db'])).toBe('/tmp/Shop.SQLITE3')
     expect(droppedDatabaseFile(['/tmp/notes.txt'])).toBeUndefined()
+    expect(droppedSqlFile(['/tmp/readme.md', '/tmp/Migration.SQL'])).toBe('/tmp/Migration.SQL')
+    expect(droppedSqlFile(['/tmp/notes.txt'])).toBeUndefined()
+  })
+
+  test('formats menu shortcuts for Craft native NSMenu bindings', () => {
+    expect(formatNativeShortcut('Mod+C')).toBe('cmd+c')
+    expect(formatNativeShortcut('Shift+Mod+C')).toBe('cmd+shift+c')
+    expect(formatNativeShortcut('Shift+Mod+N')).toBe('cmd+shift+n')
+    expect(formatNativeShortcut(undefined)).toBeUndefined()
   })
 })
 

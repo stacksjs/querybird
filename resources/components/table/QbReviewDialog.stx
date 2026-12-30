@@ -11,7 +11,8 @@ const plan = state(null)
 const problem = state('')
 const confirmName = state('')
 
-const count = derived(() => changesStore.entries().length)
+const isOpen = derived(() => shellStore.dialog() === 'review', { equals: Object.is })
+const count = derived(() => isOpen() ? changesStore.entries().length : 0, { equals: Object.is })
 const canApply = derived(() => {
   if (!plan() || applying() || !count())
     return false
@@ -20,30 +21,49 @@ const canApply = derived(() => {
   if (plan().requiresNameConfirm && confirmName().trim() !== plan().connectionName)
     return false
   return true
-})
+}, { equals: Object.is })
+
+let reviewAbort = null
 
 effect(() => {
-  const open = shellStore.dialog() === 'review'
-  peek(() => open ? loadReview() : dialog.current?.close())
+  const open = isOpen()
+  peek(() => {
+    if (open)
+      void loadReview()
+    else {
+      reviewAbort?.abort()
+      reviewAbort = null
+      dialog.current?.close()
+    }
+  })
 })
 
 async function loadReview() {
   const id = workspaceStore.connection()?.uuid
   if (!id || !changesStore.entries().length)
     return shellStore.dialog.set('')
-  plan.set(null)
-  problem.set('')
-  confirmName.set('')
-  loading.set(true)
+  reviewAbort?.abort()
+  const controller = new AbortController()
+  reviewAbort = controller
+  batch(() => {
+    plan.set(null)
+    problem.set('')
+    confirmName.set('')
+    loading.set(true)
+  })
   if (!dialog.current?.open)
     dialog.current?.showModal()
   try {
-    plan.set(await changesStore.review(id))
+    const res = await changesStore.review(id)
+    if (!controller.signal.aborted && isOpen())
+      plan.set(res)
   }
   catch (error) {
-    problem.set(error.message)
+    if (!controller.signal.aborted && isOpen())
+      problem.set(error.message)
   }
-  loading.set(false)
+  if (!controller.signal.aborted)
+    loading.set(false)
 }
 
 async function apply() {

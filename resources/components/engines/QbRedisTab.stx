@@ -21,44 +21,72 @@ const newType = state('string')
 const newValue = state('')
 const newTtl = state('')
 
-const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
-const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly', { equals: Object.is })
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production', { equals: Object.is })
+let scanAbort = null
+let inspectAbort = null
 
 async function scan(reset = true) {
   const id = workspaceStore.connection()?.uuid
   if (!id)
     return
-  loading.set(true)
-  problem.set('')
+  scanAbort?.abort()
+  const controller = new AbortController()
+  scanAbort = controller
+  batch(() => {
+    loading.set(true)
+    problem.set('')
+  })
   try {
     const res = await agent.post(`/connections/${id}/redis/scan`, {
       pattern: pattern().trim() || '*',
       cursor: reset ? '0' : cursor(),
       count: 100,
+    }, controller.signal)
+    if (controller.signal.aborted)
+      return
+    let nextKeys = res.keys ?? []
+    if (!reset) {
+      const seen = new Set(keys().map(k => k.key))
+      nextKeys = [...keys(), ...nextKeys.filter(k => !seen.has(k.key))]
+    }
+    batch(() => {
+      cursor.set(res.cursor)
+      keys.set(nextKeys)
     })
-    cursor.set(res.cursor)
-    keys.set(reset ? res.keys : [...keys(), ...res.keys])
   }
   catch (error) {
-    problem.set(error.message)
+    if (!controller.signal.aborted)
+      problem.set(error.message)
   }
-  loading.set(false)
+  if (!controller.signal.aborted)
+    loading.set(false)
 }
 
 async function inspectKey(keyName) {
   const id = workspaceStore.connection()?.uuid
   if (!id)
     return
-  problem.set('')
-  confirmDelete.set('')
+  inspectAbort?.abort()
+  const controller = new AbortController()
+  inspectAbort = controller
+  batch(() => {
+    problem.set('')
+    confirmDelete.set('')
+  })
   try {
-    const detail = await agent.post(`/connections/${id}/redis/get`, { key: keyName })
-    selected.set(detail)
-    editValue.set(typeof detail.value === 'string' ? detail.value : JSON.stringify(detail.value ?? '', null, 2))
-    editTtl.set(detail.ttl >= 0 ? String(detail.ttl) : '')
+    const detail = await agent.post(`/connections/${id}/redis/get`, { key: keyName }, controller.signal)
+    if (controller.signal.aborted)
+      return
+    batch(() => {
+      selected.set(detail)
+      editValue.set(typeof detail.value === 'string' ? detail.value : JSON.stringify(detail.value ?? '', null, 2))
+      editTtl.set(detail.ttl >= 0 ? String(detail.ttl) : '')
+    })
   }
   catch (error) {
-    problem.set(error.message)
+    if (!controller.signal.aborted)
+      problem.set(error.message)
   }
 }
 
@@ -128,11 +156,12 @@ async function createKey() {
       ...writeConfirmFields(),
     })
     const created = newKey().trim()
-    newKey.set('')
-    newValue.set('')
-    newTtl.set('')
-    await scan(true)
-    await inspectKey(created)
+    batch(() => {
+      newKey.set('')
+      newValue.set('')
+      newTtl.set('')
+    })
+    await Promise.all([scan(true), inspectKey(created)])
   }
   catch (error) {
     problem.set(error.message)
@@ -143,16 +172,28 @@ effect(() => {
   const tab = workspaceStore.activeTab()
   const phase = workspaceStore.phase()
   const id = workspaceStore.connection()?.uuid ?? ''
-  if (tab?.kind === 'key' && phase === 'open') {
-    peek(() => {
+  peek(() => {
+    if (!id) {
+      scanAbort?.abort()
+      inspectAbort?.abort()
+      scannedFor = ''
+      batch(() => {
+        keys.set([])
+        selected.set(null)
+        cursor.set('0')
+        problem.set('')
+      })
+      return
+    }
+    if (tab?.kind === 'key' && phase === 'open') {
       shellStore.actions.refresh = () => void scan(true)
       shellStore.actions.export = undefined
       if (scannedFor !== id) {
         scannedFor = id
         void scan(true)
       }
-    })
-  }
+    }
+  })
 })
 </script>
 

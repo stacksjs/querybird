@@ -5,14 +5,14 @@ import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const connection = derived(() => workspaceStore.connection())
-const activeKind = derived(() => workspaceStore.activeTab()?.kind ?? '')
-const title = derived(() => workspaceStore.activeTab()?.title ?? '')
-const busy = derived(() => workspaceStore.phase() === 'opening')
-const canExport = derived(() => activeKind() === 'table' || activeKind() === 'query')
+const activeKind = derived(() => workspaceStore.activeTab()?.kind ?? '', { equals: Object.is })
+const title = derived(() => workspaceStore.activeTab()?.title ?? '', { equals: Object.is })
+const busy = derived(() => workspaceStore.phase() === 'opening', { equals: Object.is })
+const canExport = derived(() => activeKind() === 'table' || activeKind() === 'query', { equals: Object.is })
 const hasServerActivity = derived(() => {
   const eng = connection()?.engine
   return Boolean(eng && eng !== 'sqlite' && eng !== 'redis' && eng !== 'dynamodb' && eng !== 'turso')
-})
+}, { equals: Object.is })
 const exporter = useRef('export-button')
 
 function exportMenu() {
@@ -62,7 +62,7 @@ function cycleTheme() {
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Refresh" title="Refresh" @click="shellStore.act('refresh-all')">
     <span class="i-hugeicons-refresh" aria-hidden="true"></span>
   </button>
-  <button type="button" class="qb-icon-button" aria-label="Switch theme" :title="'Theme: ' + preferencesStore.values().appearance" @click="cycleTheme()">
+  <button type="button" class="qb-icon-button" aria-label="Switch theme" :title="'Theme: ' + preferencesStore.appearance()" @click="cycleTheme()">
     <span class="i-hugeicons-sun-03" aria-hidden="true"></span>
   </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Row details" title="Row details" :aria-pressed="shellStore.inspectorOpen() ? 'true' : 'false'" @click="shellStore.inspectorOpen.set(!shellStore.inspectorOpen())">

@@ -14,35 +14,54 @@ const threadId = state('')
 const messages = state([])
 const approvedSet = state({})
 
-const aiAccess = derived(() => workspaceStore.connection()?.ai_access ?? 'schema')
-const visibilityLabel = derived(() => aiAccess() === 'off' ? 'AI off' : aiAccess() === 'rows' ? 'Structure and rows' : 'Structure only')
+const aiAccess = derived(() => workspaceStore.connection()?.ai_access ?? 'schema', { equals: Object.is })
+const visibilityLabel = derived(() => aiAccess() === 'off' ? 'AI off' : aiAccess() === 'rows' ? 'Structure and rows' : 'Structure only', { equals: Object.is })
+const connId = derived(() => workspaceStore.connection()?.uuid ?? '', { equals: Object.is })
+const hasPrompt = derived(() => prompt().trim().length > 0, { equals: Object.is })
+let loadedFor = ''
+let loadAbort = null
 
-async function loadThreads() {
-  const id = workspaceStore.connection()?.uuid
+async function loadThreads(id = connId()) {
   if (!id)
     return
+  loadAbort?.abort()
+  const controller = new AbortController()
+  loadAbort = controller
   problem.set('')
   try {
-    const res = await agent.get(`/connections/${id}/assistant/threads`)
-    const list = res.threads ?? []
-    threads.set(list)
+    const res = await agent.get(`/connections/${id}/assistant/threads`, controller.signal)
+    if (controller.signal.aborted || connId() !== id)
+      return
+    const list = (res.threads ?? []).map(t => ({ ...t, messages: (t.messages ?? []).map(parseMsg) }))
     const active = list.find(t => t.uuid === threadId()) ?? list[0]
-    threadId.set(active?.uuid ?? '')
-    messages.set((active?.messages ?? []).map(parseMsg))
+    loadedFor = id
+    batch(() => {
+      threads.set(list)
+      threadId.set(active?.uuid ?? '')
+      messages.set(active?.messages ?? [])
+    })
   }
   catch (error) {
-    problem.set(error.message)
-    messages.set([])
+    if (controller.signal.aborted)
+      return
+    batch(() => {
+      problem.set(error.message)
+      messages.set([])
+    })
   }
 }
 
 function selectThread(uuid) {
-  threadId.set(uuid)
   const found = threads().find(t => t.uuid === uuid)
-  messages.set((found?.messages ?? []).map(parseMsg))
+  batch(() => {
+    threadId.set(uuid)
+    messages.set(found?.messages ?? [])
+  })
 }
 
 function parseMsg(msg) {
+  if (Array.isArray(msg.proposals))
+    return msg
   let proposals = []
   if (msg.tool_calls) {
     try {
@@ -96,15 +115,27 @@ function startNewThread() {
 }
 
 effect(() => {
-  const id = workspaceStore.connection()?.uuid
+  const id = connId()
   const open = shellStore.assistantOpen()
-  if (id && open) {
-    peek(() => {
+  peek(() => {
+    if (!id) {
+      loadAbort?.abort()
+      loadAbort = null
+      loadedFor = ''
+      batch(() => {
+        threads.set([])
+        threadId.set('')
+        messages.set([])
+        problem.set('')
+      })
+      return
+    }
+    if (open && loadedFor !== id) {
       provider.set(preferencesStore.values().aiProvider || 'local')
       modelOverride.set(preferencesStore.values().aiModel || '')
-      void loadThreads()
-    })
-  }
+      void loadThreads(id)
+    }
+  })
 })
 </script>
 
@@ -157,7 +188,7 @@ effect(() => {
     <input type="text" x-model="prompt" placeholder="Ask about this schema…" :disabled="sending() || aiAccess() === 'off'">
     <div class="qb-dialog-buttons">
       <span class="flex-1"></span>
-      <button type="submit" class="qb-button" data-kind="main" :disabled="sending() || !prompt().trim() || aiAccess() === 'off'" :text="sending() ? 'Thinking…' : 'Ask'"></button>
+      <button type="submit" class="qb-button" data-kind="main" :disabled="sending() || !hasPrompt() || aiAccess() === 'off'" :text="sending() ? 'Thinking…' : 'Ask'"></button>
     </div>
   </form>
 </aside>

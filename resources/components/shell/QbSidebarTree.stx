@@ -10,29 +10,33 @@ const tree = () => componentApi('qb-tree')
 const ready = state(false)
 const confirmingDeleteQuery = state(null)
 
+const connected = derived(() => workspaceStore.connection() !== null, { equals: Object.is })
+
 const selected = derived(() => {
-  if (!workspaceStore.connection())
+  if (!connected())
     return `environment:${shellStore.environment()}`
   const tab = workspaceStore.activeTab()
   if (tab?.kind === 'migrations' || tab?.kind === 'queue' || tab?.kind === 'slow-queries' || tab?.kind === 'audit' || tab?.kind === 'tinker')
     return `project:${tab.kind}`
   return tab?.target ? tableId(tab.target.schema, tab.target.name) : tab?.saved ? `query:${tab.saved}` : ''
-})
+}, { equals: Object.is })
 
 // Handed over directly: thousands of tables bound as a prop would also be written into the page.
 effect(() => {
-  const isStacksProject = Boolean(workspaceStore.project())
-  const categories = workspaceStore.modelCategories()
-  const groups = workspaceStore.connection()
-    ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries(), { isStacksProject, categories })
+  if (!ready())
+    return
+  const groups = connected()
+    ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries(), {
+        isStacksProject: Boolean(workspaceStore.project()),
+        categories: workspaceStore.modelCategories(),
+      })
     : connectionGroups(connectionsStore.list())
-  if (ready())
-    tree()?.setGroups(groups)
+  tree()?.setGroups(groups)
 })
 effect(() => {
-  const id = selected()
-  if (ready())
-    tree()?.setSelected(id)
+  if (!ready())
+    return
+  tree()?.setSelected(selected())
 })
 onMount(() => nextTick(() => ready.set(true)))
 
