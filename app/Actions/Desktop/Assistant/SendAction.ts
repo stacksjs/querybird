@@ -1,18 +1,21 @@
-import type { AiProvider } from '../../../QueryBird/ai/assistant'
+import type { AiProvider, SampleTableRows } from '../../../QueryBird/ai/assistant'
+import type { RunEvent } from '../../../QueryBird/engines/types'
 import { Action } from '@stacksjs/actions'
 import AssistantMessage from '../../../Models/Desktop/AssistantMessage'
 import AssistantThread, { AI_PROVIDERS } from '../../../Models/Desktop/AssistantThread'
 import { aiKeySecretName, askAssistant } from '../../../QueryBird/ai/assistant'
 import { answer } from '../../../QueryBird/answer'
-import { ensureOpen, findConnection, projectOf } from '../../../QueryBird/connections'
+import { ensureOpen, findConnection, maskedColumnsForTable, projectOf } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
 import { BROWSE } from '../../../QueryBird/engines/protocol'
+import { normalizeOllamaUrl, readPreferences } from '../../../QueryBird/preferences'
 import { runtime } from '../../../QueryBird/runtime'
+import { quoteName, quoteTable } from '../../../QueryBird/sql/select'
 import { readProjectModels } from '../../../QueryBird/stacks/models'
 
 export default new Action({
   name: 'Send assistant message',
-  description: 'Asks the AI assistant using schema-only context by default and marks every write for approval.',
+  description: 'Asks the AI assistant using schema-only context by default, or non-masked sample rows when opted in.',
   method: 'POST',
 
   handle(request) {
@@ -23,11 +26,12 @@ export default new Action({
       if (!prompt)
         throw new EngineFailure({ message: 'Type a question for the assistant.', code: 'INCOMPLETE' })
 
-      const rawProvider = String(request.get('provider') ?? 'local')
+      const prefs = await readPreferences()
+      const rawProvider = String(request.get('provider') ?? prefs.aiProvider ?? 'local')
       const provider: AiProvider = AI_PROVIDERS.find(p => p === rawProvider) ?? 'local'
-      const modelName = typeof request.get('model') === 'string' && String(request.get('model')).trim()
+      const modelName = (typeof request.get('model') === 'string' && String(request.get('model')).trim())
         ? String(request.get('model')).trim()
-        : undefined
+        : (prefs.aiModel || undefined)
 
       const threadUuid = typeof request.get('threadId') === 'string' ? String(request.get('threadId')).trim() : ''
       let thread = threadUuid ? AssistantThread.where('uuid', threadUuid).where('connection_id', connection.id).first() : undefined
@@ -45,12 +49,43 @@ export default new Action({
         .map(m => ({ role: m.role as 'user' | 'assistant', body: m.body }))
 
       await ensureOpen(connection)
+      const about = runtime.pool.about(id)!
       const catalog = await runtime.pool.request(id, BROWSE, 'catalog', {})
       const project = projectOf(connection)
       const models = project?.path ? readProjectModels(project.path) : []
       const apiKey = provider === 'anthropic' || provider === 'openai'
         ? await runtime.secrets.get(aiKeySecretName(provider))
         : null
+
+      // When the user explicitly opted into `ai_access === 'rows'`, sample up to 5 rows from up to 3 relevant tables,
+      // strictly omitting every Rule 10 masked column so secrets never leave the machine.
+      const sampleRows: SampleTableRows[] = []
+      if (connection.ai_access === 'rows' && !about.nonSql && catalog.tables.length) {
+        const lowerPrompt = prompt.toLowerCase()
+        const mentioned = catalog.tables.filter(t => lowerPrompt.includes(t.name.toLowerCase()))
+        const targetTables = (mentioned.length ? mentioned : catalog.tables).slice(0, 3)
+        for (const tbl of targetTables) {
+          const masked = maskedColumnsForTable(connection, tbl.name)
+          const safeCols = tbl.columns.filter(c => !masked.has(c.name.toLowerCase())).slice(0, 12)
+          if (!safeCols.length)
+            continue
+          const colList = safeCols.map(c => quoteName(c.name, about.dialect)).join(', ')
+          const sql = `SELECT ${colList} FROM ${quoteTable({ schema: tbl.schema ?? null, name: tbl.name }, about.dialect)} LIMIT 5`
+          const rows: Array<Array<string | null>> = []
+          try {
+            await runtime.pool.run(id, { lane: 'assistant:sample', sql, limit: 5 }, (ev: RunEvent) => {
+              if (ev.t === 'rows') {
+                for (const r of ev.rows) {
+                  rows.push(r.map(cell => cell === null ? null : (typeof cell === 'string' ? cell.slice(0, 120) : ('text' in cell ? cell.text.slice(0, 120) : `[${cell.bytes}B]`))))
+                }
+              }
+            })
+            if (rows.length)
+              sampleRows.push({ table: tbl.name, columns: safeCols.map(c => c.name), rows })
+          }
+          catch { /* best-effort sampling */ }
+        }
+      }
 
       const reply = await askAssistant({
         prompt,
@@ -61,7 +96,8 @@ export default new Action({
         provider,
         model: modelName,
         apiKey,
-        ollamaUrl: typeof request.get('ollamaUrl') === 'string' ? String(request.get('ollamaUrl')) : undefined,
+        ollamaUrl: normalizeOllamaUrl(request.get('ollamaUrl') ?? prefs.ollamaUrl),
+        sampleRows,
       })
 
       const userMsg = AssistantMessage.create({

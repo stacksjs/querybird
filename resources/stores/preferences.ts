@@ -3,7 +3,18 @@ import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
 import { agent } from '../functions/agent-client'
 
 export const preferencesStore = defineStore('qb-preferences', () => {
-  const values = state<PreferenceValues>({ appearance: 'system', rowHeight: 28, editorSize: 13, completion: true, queryLimit: 1000, sidebarWidth: 240 })
+  const values = state<PreferenceValues>({
+    appearance: 'system',
+    rowHeight: 28,
+    editorSize: 13,
+    completion: true,
+    queryLimit: 1000,
+    sidebarWidth: 240,
+    mcpEnabled: false,
+    aiProvider: 'local',
+    aiModel: '',
+    ollamaUrl: 'http://127.0.0.1:11434',
+  })
 
   async function load(): Promise<void> {
     values.set((await agent.get<{ preferences: PreferenceValues }>('/preferences')).preferences)

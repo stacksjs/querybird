@@ -73,12 +73,13 @@ route.post('/connections/{id}/dynamo/write', 'Actions/Desktop/Engines/DynamoWrit
 
 route.get('/connections/{id}/assistant/threads', 'Actions/Desktop/Assistant/ThreadsAction')
 route.post('/connections/{id}/assistant/send', 'Actions/Desktop/Assistant/SendAction')
+route.get('/assistant/keys', 'Actions/Desktop/Assistant/KeyStatusAction')
 route.post('/assistant/key', 'Actions/Desktop/Assistant/KeyAction')
 
 route.get('/mcp/tokens', 'Actions/Desktop/Mcp/TokensIndexAction')
 route.post('/mcp/tokens', 'Actions/Desktop/Mcp/TokensStoreAction')
 route.delete('/mcp/tokens/{id}', 'Actions/Desktop/Mcp/TokensRevokeAction')
-route.post('/mcp', 'Actions/Desktop/Mcp/RpcAction')
+route.post('/mcp', 'Actions/Desktop/Mcp/RpcAction').skipCsrf()
 
 route.get('/license', 'Actions/Desktop/License/ShowAction')
 route.post('/license', 'Actions/Desktop/License/UpdateAction')

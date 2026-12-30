@@ -2,6 +2,7 @@ import type { JsonRpcRequest } from '../../../QueryBird/mcp/server'
 import { Action } from '@stacksjs/actions'
 import { response } from '@stacksjs/router'
 import { authenticateMcpBearer, handleMcpRpc } from '../../../QueryBird/mcp/server'
+import { readPreferences } from '../../../QueryBird/preferences'
 
 export default new Action({
   name: 'MCP JSON-RPC endpoint',
@@ -10,10 +11,21 @@ export default new Action({
 
   async handle(request) {
     try {
+      const prefs = await readPreferences()
+      if (!prefs.mcpEnabled) {
+        return response.json({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32002, message: 'Local MCP server is turned off. Enable it in QueryBird Settings -> MCP.' },
+        }, 503)
+      }
+
       const auth = request.header('authorization') ?? request.header('Authorization')
       const token = authenticateMcpBearer(auth)
       const body = request.all() as unknown as JsonRpcRequest
       const result = await handleMcpRpc(token, body)
+      if (result === null)
+        return new Response(null, { status: 202 })
       return response.json(result)
     }
     catch (error) {

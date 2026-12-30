@@ -32,6 +32,7 @@ export default {
       components: ['resources/components', 'node_modules/@stacksjs/components/src/ui'],
       appRoutes: true,
       config: true,
+      publicPaths: ['/api/desktop/mcp'],
       database: { filename: 'querybird.sqlite', migrations: 'database/desktop' },
     },
     urlSchemes: ['querybird'],

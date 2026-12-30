@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { formatPlanPrice, PLANS } from '../../app/Billing/plans'
 import { askAssistant, buildSchemaContext, extractSqlProposals } from '../../app/QueryBird/ai/assistant'
 import { activateLicenseKey, deactivateLicenseKey, getLicenseStatus, validateLicenseKeyFormat } from '../../app/QueryBird/licensing'
-import { generateMcpToken, hashMcpToken } from '../../app/QueryBird/mcp/server'
+import { detectsMaskedColumnAlias, generateMcpToken, handleMcpRpc, hashMcpToken } from '../../app/QueryBird/mcp/server'
+import { normalizeOllamaUrl } from '../../app/QueryBird/preferences'
 
 describe('Phase 5: AI Assistant, MCP Server, Licensing & Billing Plans', () => {
   test('Billing plans use integer cents and format cleanly', () => {
@@ -125,5 +126,28 @@ describe('Phase 5: AI Assistant, MCP Server, Licensing & Billing Plans', () => {
     const cleared = await deactivateLicenseKey(secrets)
     expect(cleared.active).toBe(false)
     expect(cleared.plan).toBe('free')
+  })
+
+  test('MCP protocol handles notifications, ping, version negotiation and blocks Rule 10 alias bypasses', async () => {
+    const fakeToken = { id: 1, uuid: 't1', permission: 'read', connection_ids: null, revoked_at: null } as never
+    const init = await handleMcpRpc(fakeToken, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } })
+    expect((init?.result as { protocolVersion: string, capabilities: { resources: object } }).protocolVersion).toBe('2025-11-25')
+    expect((init?.result as { capabilities: { resources: object } }).capabilities.resources).toBeDefined()
+
+    const notif = await handleMcpRpc(fakeToken, { jsonrpc: '2.0', method: 'notifications/initialized' })
+    expect(notif).toBeNull()
+
+    const pong = await handleMcpRpc(fakeToken, { jsonrpc: '2.0', id: 2, method: 'ping' })
+    expect(pong).toEqual({ jsonrpc: '2.0', id: 2, result: {} })
+
+    const masked = new Set(['payment_token'])
+    expect(detectsMaskedColumnAlias('SELECT id, payment_token AS x FROM orders', masked)).toBe('payment_token')
+    expect(detectsMaskedColumnAlias('SELECT SUBSTR(payment_token, 1, 8) FROM orders', masked)).toBe('payment_token')
+    expect(detectsMaskedColumnAlias('SELECT id, payment_token FROM orders', masked)).toBeNull()
+
+    // Loopback-only Ollama URL normalization blocks SSRF
+    expect(normalizeOllamaUrl('http://127.0.0.1:11434/')).toBe('http://127.0.0.1:11434')
+    expect(normalizeOllamaUrl('http://localhost:11434')).toBe('http://localhost:11434')
+    expect(normalizeOllamaUrl('http://169.254.169.254/latest/meta-data')).toBe('http://127.0.0.1:11434')
   })
 })
