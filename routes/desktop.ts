@@ -85,3 +85,4 @@ route.post('/license', 'Actions/Desktop/License/UpdateAction')
 
 route.get('/preferences', 'Actions/Desktop/Preferences/ShowAction')
 route.patch('/preferences', 'Actions/Desktop/Preferences/UpdateAction')
+route.get('/deeplink', 'Actions/Desktop/App/DeepLinkAction')

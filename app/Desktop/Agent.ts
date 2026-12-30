@@ -1,17 +1,28 @@
 import type { WebviewAgentModule } from '@stacksjs/desktop-build'
+import { enqueueLaunchTarget } from '../QueryBird/deeplink'
 import { runtime } from '../QueryBird/runtime'
 import { ensureEncryptionKey } from './Prepare'
+import { startAgentSchedule } from './schedule'
+
+let stopSchedule: (() => void) | null = null
 
 /**
  * QueryBird inside the framework's desktop launcher, which owns the port, the
  * single instance, the session cookie and the migrations.
  */
 export default {
-  start({ origin, dataDir }) {
+  start({ origin, dataDir, launch }) {
     ensureEncryptionKey(dataDir)
+    enqueueLaunchTarget(launch)
+    stopSchedule = startAgentSchedule()
     console.error(`[querybird] agent ready at ${origin}`)
   },
+  secondInstance(launch) {
+    enqueueLaunchTarget(launch)
+  },
   stop() {
+    stopSchedule?.()
+    stopSchedule = null
     runtime.pool.closeAll()
     runtime.tinker.closeAll()
     runtime.ssh.closeAll()

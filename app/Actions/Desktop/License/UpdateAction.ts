@@ -12,8 +12,10 @@ export default new Action({
       if (request.get('op') === 'deactivate')
         return { license: await deactivateLicenseKey() }
       const key = String(request.get('key') ?? '')
-      const verifyEndpoint = typeof request.get('verifyEndpoint') === 'string' ? String(request.get('verifyEndpoint')) : undefined
-      return { license: await activateLicenseKey(key, verifyEndpoint) }
+      const signedToken = typeof request.get('signedToken') === 'string' ? String(request.get('signedToken')) : undefined
+      const verifyOnline = request.get('verifyOnline') === true
+      // Never accept arbitrary client-supplied verifyEndpoint URLs (SSRF prevention).
+      return { license: await activateLicenseKey(key, { verifyOnline, signedToken }) }
     })
   },
 })

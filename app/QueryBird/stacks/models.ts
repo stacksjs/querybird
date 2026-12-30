@@ -131,8 +131,11 @@ export function pluralizeSnake(name: string): string {
   const snake = toSnakeCase(name)
   if (!snake)
     return snake
-  if (snake.endsWith('s') || snake.endsWith('x') || snake.endsWith('z') || snake.endsWith('ch') || snake.endsWith('sh'))
-    return snake.endsWith('s') ? snake : `${snake}es`
+  // Already-plural common endings (e.g. "users", "orders") vs singular -ss/-us/-is/-x/-z/-ch/-sh ("address" -> "addresses", "status" -> "statuses")
+  if (/(?:ss|us|is|x|z|ch|sh)$/.test(snake))
+    return `${snake}es`
+  if (snake.endsWith('s'))
+    return snake
   if (snake.endsWith('y') && !/[aeiou]y$/.test(snake))
     return `${snake.slice(0, -1)}ies`
   return `${snake}s`
@@ -158,9 +161,11 @@ export function parseModelSource(
   sourceText: string,
   meta: { name: string, file: string, absoluteFile: string, source: 'app' | 'default' },
 ): ProjectModelMeta {
-  const nameMatch = sourceText.match(/\bname\s*:\s*['"`]([^'"`]+)['"`]/)
-  const tableMatch = sourceText.match(/\btable\s*:\s*['"`]([^'"`]+)['"`]/)
-  const pkMatch = sourceText.match(/\bprimaryKey\s*:\s*['"`]([^'"`]+)['"`]/)
+  // Match top-level model properties before attributes/traits blocks so nested attribute keys never shadow them.
+  const headerSlice = sourceText.slice(0, sourceText.search(/\b(?:attributes|traits|relationships|scopes|states)\s*:\s*\{/) >>> 0 || sourceText.length)
+  const nameMatch = headerSlice.match(/\bname\s*:\s*['"`]([^'"`]+)['"`]/)
+  const tableMatch = headerSlice.match(/\btable\s*:\s*['"`]([^'"`]+)['"`]/)
+  const pkMatch = headerSlice.match(/\bprimaryKey\s*:\s*['"`]([^'"`]+)['"`]/)
 
   const name = nameMatch?.[1] ?? meta.name
   const table = tableMatch?.[1] ?? pluralizeSnake(name)

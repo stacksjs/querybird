@@ -176,8 +176,13 @@ export async function discoverCloudTargets(projectRoot: string): Promise<CloudTa
 export function previewModelColumnAddition(modelFilePath: string, column: { name: string, type: string, nullable?: boolean, unique?: boolean, defaultValue?: string }): { before: string, after: string, modelSnippet: string } {
   if (!existsSync(modelFilePath))
     throw new EngineFailure({ message: `Model file not found: ${modelFilePath}`, code: 'NOT_FOUND' })
+  const cleanName = column.name.trim()
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(cleanName))
+    throw new EngineFailure({ message: `Column name "${column.name}" must contain only letters, digits and underscores.`, code: 'INVALID_IDENTIFIER' })
   const before = readFileSync(modelFilePath, 'utf8')
-  const camel = column.name.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase())
+  const camel = cleanName.replace(/_([a-z])/g, (_, ch: string) => ch.toUpperCase())
+  if (new RegExp(`\\b(?:${camel}|${cleanName})\\s*:\\s*\\{`).test(before))
+    throw new EngineFailure({ message: `Attribute "${camel}" already exists in this model.`, code: 'DUPLICATE_ATTRIBUTE' })
   const ruleKind = /int|num|dec|real|float/i.test(column.type)
     ? 'number()'
     : /bool/i.test(column.type)
@@ -223,8 +228,14 @@ export async function openFileInEditor(filePath: string): Promise<{ opened: bool
   const abs = resolve(filePath)
   if (!existsSync(abs))
     throw new EngineFailure({ message: `File not found: ${abs}`, code: 'NOT_FOUND' })
-  const editor = process.env.VISUAL || process.env.EDITOR || (process.platform === 'darwin' ? 'open' : 'xdg-open')
-  const cmd = editor.split(/\s+/).filter(Boolean)
+  const editor = (process.env.VISUAL || process.env.EDITOR || (process.platform === 'darwin' ? 'open' : 'xdg-open')).trim()
+  // Respect quoted executable paths (e.g. "/Applications/Visual Studio Code.app/.../code" -g)
+  const tokens: string[] = []
+  const re = /"([^"]+)"|'([^']+)'|(\S+)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(editor)) !== null)
+    tokens.push(m[1] ?? m[2] ?? m[3]!)
+  const cmd = tokens.length ? tokens : [editor]
   const proc = Bun.spawn([...cmd, abs], { stdout: 'ignore', stderr: 'ignore' })
   const code = await proc.exited
   return { opened: code === 0, editor }

@@ -122,19 +122,26 @@ class TinkerWorker {
   }
 
   private handleFrame(frame: Record<string, unknown>): void {
-    const id = typeof frame.id === 'string' ? frame.id : ''
-    const call = id ? this.pending.get(id) : [...this.pending.values()][0]
-    if (!call)
+    const frameId = typeof frame.id === 'string' && frame.id ? frame.id : undefined
+    const matchedKey = frameId && this.pending.has(frameId) ? frameId : this.pending.keys().next().value
+    const call = matchedKey ? this.pending.get(matchedKey) : undefined
+    if (!call || !matchedKey)
       return
     const type = String(frame.type ?? '')
-    if (type === 'stdout' || type === 'console' || type === 'log') {
-      const text = typeof frame.text === 'string' ? frame.text : (typeof frame.message === 'string' ? frame.message : JSON.stringify(frame.args ?? frame.data ?? ''))
-      call.output.push(text)
+    if (type === 'stdout' || type === 'stderr' || type === 'console' || type === 'log' || type === 'dump' || type === 'query') {
+      const text = typeof frame.text === 'string'
+        ? frame.text
+        : typeof frame.sql === 'string'
+          ? `[SQL] ${frame.sql}`
+          : typeof frame.message === 'string'
+            ? frame.message
+            : JSON.stringify(frame.value ?? frame.args ?? frame.data ?? '')
+      call.output.push(type === 'stderr' ? `[stderr] ${text}` : text)
       return
     }
     if (type === 'result' || type === 'eval-result' || type === 'done') {
       clearTimeout(call.timer)
-      this.pending.delete(id)
+      this.pending.delete(matchedKey)
       call.resolve({
         ok: true,
         value: frame.value ?? frame.result ?? frame.formatted,
@@ -143,13 +150,32 @@ class TinkerWorker {
       })
       return
     }
-    if (type === 'error' || type === 'protocol-error') {
+    if (type === 'cancelled') {
       clearTimeout(call.timer)
-      this.pending.delete(id)
+      this.pending.delete(matchedKey)
       call.resolve({
         ok: false,
         output: call.output,
-        error: String(frame.message ?? frame.error ?? 'Tinker evaluation failed.'),
+        error: 'Evaluation was cancelled.',
+        durationMs: Math.round((performance.now() - call.started) * 10) / 10,
+      })
+      return
+    }
+    if (type === 'error' || type === 'protocol-error') {
+      clearTimeout(call.timer)
+      this.pending.delete(matchedKey)
+      const errObj = frame.error && typeof frame.error === 'object' ? frame.error as { message?: string, name?: string } : null
+      const errMsg = typeof frame.message === 'string'
+        ? frame.message
+        : errObj?.message
+          ? (errObj.name && errObj.name !== 'Error' ? `${errObj.name}: ${errObj.message}` : errObj.message)
+          : typeof frame.error === 'string'
+            ? frame.error
+            : 'Tinker evaluation failed.'
+      call.resolve({
+        ok: false,
+        output: call.output,
+        error: errMsg,
         durationMs: Math.round((performance.now() - call.started) * 10) / 10,
       })
     }

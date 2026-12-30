@@ -107,9 +107,20 @@ describe('Phase 5: AI Assistant, MCP Server, Licensing & Billing Plans', () => {
     expect(activated.active).toBe(true)
     expect(activated.plan).toBe('standard')
     expect(activated.keyPreview).toContain('QBPRO-1234-')
+    expect(activated.deviceHash.length).toBeGreaterThan(10)
+    expect(activated.offlineGrace).toBe(true)
 
     const status = await getLicenseStatus(secrets)
     expect(status.active).toBe(true)
+
+    // Expired offline grace window (31 days ago) deactivates Pro until rechecked
+    mem.set('license.meta', JSON.stringify({
+      expiresAt: null,
+      checkedAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString(),
+    }))
+    const stale = await getLicenseStatus(secrets)
+    expect(stale.active).toBe(false)
+    expect(stale.graceExpired).toBe(true)
 
     const cleared = await deactivateLicenseKey(secrets)
     expect(cleared.active).toBe(false)

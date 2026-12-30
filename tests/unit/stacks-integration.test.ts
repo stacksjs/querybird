@@ -2,10 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { consumeDeepLink, enqueueLaunchTarget } from '../../app/QueryBird/deeplink'
+import { exportTo } from '../../app/QueryBird/engines/export'
+import { assertWriteAllowed } from '../../app/QueryBird/guard'
+import { sanitizeSqlForHistory } from '../../app/QueryBird/history'
 import { sqlToStacksCode } from '../../app/QueryBird/sql/to-stacks'
 import { buildSshArgs } from '../../app/QueryBird/ssh'
 import { discoverStacksProjects } from '../../app/QueryBird/stacks/discover'
-import { classifyTable, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, parseModelSource, readProjectModels } from '../../app/QueryBird/stacks/models'
+import { classifyTable, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, parseModelSource, pluralizeSnake, readProjectModels } from '../../app/QueryBird/stacks/models'
 import { inspectMigrations, parseQueryBirdUri, previewModelColumnAddition } from '../../app/QueryBird/stacks/project-ops'
 
 describe('Stacks project integration core', () => {
@@ -214,5 +218,47 @@ export default defineModel({
 
     const parsed = parseModelSource(preview.after, { name: 'Order', file: 'app/Models/Order.ts', absoluteFile: join(projectDir, 'app/Models/Order.ts'), source: 'app' })
     expect(parsed.attributes.some(a => a.column === 'tracking_code')).toBe(true)
+
+    // Security & edge-case checks
+    expect(pluralizeSnake('Address')).toBe('addresses')
+    expect(pluralizeSnake('Status')).toBe('statuses')
+    expect(pluralizeSnake('OrderItem')).toBe('order_items')
+    expect(() => previewModelColumnAddition(join(projectDir, 'app/Models/Order.ts'), { name: 'bad; DROP TABLE x', type: 'TEXT' })).toThrow(/letters, digits/)
+    expect(() => previewModelColumnAddition(join(projectDir, 'app/Models/Order.ts'), { name: 'status', type: 'TEXT' })).toThrow(/already exists/)
+
+    // SSH secret omits BatchMode=yes so SSH_ASKPASS works
+    const pwArgs = buildSshArgs({
+      id: 'c3', host: 'db.example.com', port: 22, user: 'deploy', auth: 'password', secret: 'pw', remoteHost: '127.0.0.1', remotePort: 5432,
+    }, 45433)
+    expect(pwArgs).not.toContain('BatchMode=yes')
+
+    // Deep link queue enqueue/consume
+    const queued = enqueueLaunchTarget({ url: 'querybird://open?project=%2Ftmp%2Fshop&table=orders' })
+    expect(queued?.table).toBe('orders')
+    expect(consumeDeepLink()?.project).toBe('/tmp/shop')
+    expect(consumeDeepLink()).toBeNull()
+
+    // Rule 10 masking in exports & SQL history redaction
+    const csvPath = join(fixtureRoot, 'masked.csv')
+    await exportTo([{
+      columns: [
+        { name: 'id', type: 'int', kind: 'number' },
+        { name: 'payment_token', type: 'text', kind: 'text' },
+      ],
+      rows: [['1', 'tok_secret_live'], ['2', null]],
+      affected: null,
+    }], 'sqlite', { format: 'csv', path: csvPath, maskedColumns: ['payment_token'] })
+    const csvText = await Bun.file(csvPath).text()
+    expect(csvText).toContain('••••••••')
+    expect(csvText).not.toContain('tok_secret_live')
+
+    expect(sanitizeSqlForHistory(`UPDATE users SET password = 'hunter2', email = 'a@b.co' WHERE id = 1`))
+      .toBe(`UPDATE users SET password = '••••••••', email = 'a@b.co' WHERE id = 1`)
+
+    // Centralized write guard enforces readonly, confirm, and production confirmation
+    expect(() => assertWriteAllowed({ access_mode: 'readonly', environment: 'local', name: 'Local' } as never, {}, 'test')).toThrow(/read-only/)
+    expect(() => assertWriteAllowed({ access_mode: 'confirm', environment: 'local', name: 'Local' } as never, {}, 'test')).toThrow(/Confirm/)
+    expect(() => assertWriteAllowed({ access_mode: 'full', environment: 'production', name: 'Prod DB' } as never, { confirmed: true }, 'test')).toThrow(/Type "Prod DB"/)
+    expect(() => assertWriteAllowed({ access_mode: 'confirm', environment: 'production', name: 'Prod DB' } as never, { confirmProduction: 'Prod DB' }, 'test')).not.toThrow()
   })
 })
