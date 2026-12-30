@@ -162,6 +162,10 @@ function pin(id, pinned) {
       .qb-app .qb-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 26rem; height: 26px; padding: 0 8px 0 10px; border-radius: 999px; background: var(--qb-surface-muted); font-size: 12px; }
       .qb-chip > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .qb-chip > [aria-hidden] { flex: none; width: 12px; height: 12px; color: var(--qb-muted); }
+      .qb-chip-edit { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .qb-chip-clear { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 999px; color: var(--qb-muted); }
+      .qb-chip-clear > span { width: 12px; height: 12px; }
+      .qb-chip-clear:hover { color: var(--qb-text); }
       .qb-filter-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; }
       .qb-filter-form .qb-where { width: min(32rem, 50vw); font-family: var(--qb-mono); font-size: 12px; }
       .qb-app code { font-family: var(--qb-mono); font-size: 12px; }

@@ -80,8 +80,11 @@ function draw(session) {
     return
   const links = new Map()
   for (const key of session?.table.foreignKeys ?? []) {
-    if (key.columns.length === 1)
-      links.set(String(session.columns.findIndex(({ name }) => name === key.columns[0])), key.table)
+    for (const column of key.columns) {
+      const index = session.columns.findIndex(({ name }) => name === column)
+      if (index >= 0 && !links.has(String(index)))
+        links.set(String(index), key.table)
+    }
   }
   const place = name => String(session.columns.findIndex(column => column.name === name))
   api.setCellMeta(cellMeta(links))
@@ -150,31 +153,59 @@ function inspect({ row, rowIndex }) {
   const session = sessions.get(shown)
   if (rowIndex < 0 || !session)
     return
-  const links = new Map(session.table.foreignKeys.filter(key => key.columns.length === 1).map(key => [String(session.columns.findIndex(({ name }) => name === key.columns[0])), key.table]))
+  const links = new Map()
+  for (const key of session.table.foreignKeys) {
+    for (const column of key.columns) {
+      const index = session.columns.findIndex(({ name }) => name === column)
+      if (index >= 0 && !links.has(String(index)))
+        links.set(String(index), key.table)
+    }
+  }
   shellStore.inspected.set({ title: session.table.name, columns: session.columns, row, lane: 'browse', links, follow: column => follow({ row, column: { key: column } }) })
+}
+
+function relationFilters(session, row, columnIndex) {
+  const column = session.columns[columnIndex]
+  if (!column)
+    return null
+  const key = session.table.foreignKeys.find(({ columns: from }) => from.length === 1 && from[0] === column.name)
+    ?? session.table.foreignKeys.find(({ columns: from }) => from.includes(column.name))
+  if (!key)
+    return null
+  const filters = []
+  for (let index = 0; index < key.columns.length; index++) {
+    const at = session.columns.findIndex(({ name }) => name === key.columns[index])
+    const value = at >= 0 ? row[at] : null
+    if (at < 0 || typeof value !== 'string')
+      return null
+    filters.push({ column: key.references[index], kind: session.columns[at].kind, operator: '=', value })
+  }
+  return { key, filters }
 }
 
 function follow({ row, column }) {
   const session = sessions.get(shown)
-  const { name, kind } = session.columns[Number(column.key)]
-  const key = session.table.foreignKeys.find(({ columns: from }) => from.length === 1 && from[0] === name)
-  const value = row[Number(column.key)]
-  if (key && typeof value === 'string')
-    workspaceStore.openTable({ schema: key.schema, name: key.table }, false, { filters: [{ column: key.references[0], kind, operator: '=', value }] })
+  const target = session && relationFilters(session, row, Number(column.key))
+  if (target)
+    workspaceStore.openTable({ schema: target.key.schema, name: target.key.table }, false, { filters: target.filters })
 }
 
 function cellMenu({ row, rowIndex, column, x, y }) {
   if (rowIndex < 0 || !column)
     return
-  const { name, kind } = columns()[Number(column.key)]
-  const value = row[Number(column.key)]
+  const session = sessions.get(shown)
+  const columnIndex = Number(column.key)
+  const { name, kind } = columns()[columnIndex]
+  const value = row[columnIndex]
   const whole = value === null || typeof value === 'string'
+  const relation = session ? relationFilters(session, row, columnIndex) : null
   const add = operator => () => ask({ filters: [...query().filters, value === null ? { column: name, kind, operator: operator === '=' ? 'is null' : 'is not null' } : { column: name, kind, operator, value }] })
   const text = cellText(value)
   const short = text === null ? 'NULL' : text.length > 24 ? `${text.slice(0, 24)}…` : text || 'empty'
   shellStore.menu({ x, y }, [
     { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
     { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
+    ...(relation ? [{ separator: true }, { label: `Open in ${relation.key.table}`, run: () => workspaceStore.openTable({ schema: relation.key.schema, name: relation.key.table }, false, { filters: relation.filters }) }] : []),
     { separator: true },
     { label: `Only ${name} = ${short}`, disabled: !whole, run: add('=') },
     { label: `Leave Out ${name} = ${short}`, disabled: !whole, run: add('!=') },
@@ -185,8 +216,23 @@ function cellMenu({ row, rowIndex, column, x, y }) {
 }
 
 function columnMenu(at) {
-  const hidden = new Map(grid()?.getColumnState().map(column => [column.key, column.hidden]))
-  shellStore.menu(at, columns().map(({ name }, index) => ({ label: name, checked: !hidden.get(String(index)), run: () => grid()?.hideColumn(String(index), !hidden.get(String(index))) })))
+  const state = grid()?.getColumnState() ?? []
+  const hidden = new Map(state.map(column => [column.key, column.hidden]))
+  const customized = state.some(column => column.hidden || column.pinned)
+  shellStore.menu(at, [
+    ...columns().map(({ name }, index) => ({ label: name, checked: !hidden.get(String(index)), run: () => grid()?.hideColumn(String(index), !hidden.get(String(index))) })),
+    ...(customized ? [{ separator: true }, { label: 'Reset Columns', run: () => resetColumns() }] : []),
+  ])
+}
+
+function resetColumns() {
+  const api = grid()
+  const session = sessions.get(shown)
+  if (!api || !session)
+    return
+  const reset = columns().map((_, index) => ({ key: String(index), hidden: false, pinned: false }))
+  api.setColumnState(reset)
+  workspaceStore.saveColumns(session.table, [])
 }
 
 // The filter being written.
@@ -221,6 +267,8 @@ function addFilter() {
 }
 
 const removeFilter = index => ask({ filters: query().filters.filter((_, at) => at !== index) })
+const clearFilters = () => ask({ filters: [], where: '' })
+const filterCount = derived(() => query().filters.length + (query().where.trim() ? 1 : 0))
 
 function startByHand() {
   where.set(query().where)
@@ -239,7 +287,11 @@ function applyByHand() {
       <span :text="filter.column"></span><span class="qb-muted" :text="WORDS[filter.operator]"></span><strong :if="filter.value !== undefined" :text="filter.value === '' ? 'empty' : filter.value + (filter.to ? ' and ' + filter.to : '')"></strong>
       <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
     </button>
-    <button :if="query().where && !byHand()" type="button" class="qb-chip" title="Edit this condition" @click="startByHand()"><code :text="query().where"></code></button>
+    <span :if="query().where && !byHand()" class="qb-chip">
+      <button type="button" class="qb-chip-edit" title="Edit this condition" @click="startByHand()"><code :text="query().where"></code></button>
+      <button type="button" class="qb-chip-clear" aria-label="Remove SQL condition" title="Remove SQL condition" @click="ask({ where: '' })"><span class="i-hugeicons-cancel-01" aria-hidden="true"></span></button>
+    </span>
+    <button :if="filterCount() > 1 && !adding() && !byHand()" type="button" class="qb-quiet" @click="clearFilters()">Clear</button>
     <form :show="adding()" class="qb-filter-form" @submit.prevent="addFilter()" @keydown.escape="adding.set(false)">
       <select aria-label="Column" x-model="column"><option :for="known in columns()" :key="known.name" :value="known.name" :selected="known.name === column()">{{ known.name }}</option></select>
       <select aria-label="Comparison" x-model="operator"><option :for="entry in OPERATORS" :key="entry[0]" :value="entry[0]" :selected="entry[0] === operator()">{{ entry[1] }}</option></select>
