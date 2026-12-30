@@ -12,6 +12,9 @@ const selected = state(null)
 const editValue = state('')
 const editTtl = state('')
 const saving = state(false)
+const confirmDelete = state('')
+const confirmProd = state('')
+let scannedFor = ''
 
 const newKey = state('')
 const newType = state('string')
@@ -19,6 +22,7 @@ const newValue = state('')
 const newTtl = state('')
 
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
 
 async function scan(reset = true) {
   const id = workspaceStore.connection()?.uuid
@@ -46,6 +50,7 @@ async function inspectKey(keyName) {
   if (!id)
     return
   problem.set('')
+  confirmDelete.set('')
   try {
     const detail = await agent.post(`/connections/${id}/redis/get`, { key: keyName })
     selected.set(detail)
@@ -54,6 +59,13 @@ async function inspectKey(keyName) {
   }
   catch (error) {
     problem.set(error.message)
+  }
+}
+
+function writeConfirmFields() {
+  return {
+    confirmed: true,
+    ...(isProduction() && confirmProd().trim() ? { confirmProduction: confirmProd().trim() } : {}),
   }
 }
 
@@ -71,6 +83,7 @@ async function saveKey() {
       type: current.type,
       value: parsedVal,
       ttl: editTtl().trim() === '' ? -1 : Number(editTtl()),
+      ...writeConfirmFields(),
     })
     shellStore.say(`Saved ${current.key}.`)
     await inspectKey(current.key)
@@ -81,15 +94,18 @@ async function saveKey() {
   saving.set(false)
 }
 
-async function deleteKey(keyName) {
+async function confirmDeleteKey() {
   const id = workspaceStore.connection()?.uuid
-  if (!id)
+  const keyName = confirmDelete()
+  if (!id || !keyName)
     return
+  problem.set('')
   try {
-    await agent.post(`/connections/${id}/redis/write`, { op: 'delete', key: keyName })
+    await agent.post(`/connections/${id}/redis/write`, { op: 'delete', key: keyName, ...writeConfirmFields() })
     if (selected()?.key === keyName)
       selected.set(null)
     keys.set(keys().filter(k => k.key !== keyName))
+    confirmDelete.set('')
     shellStore.say(`Deleted ${keyName}.`)
   }
   catch (error) {
@@ -109,6 +125,7 @@ async function createKey() {
       type: newType(),
       value: val,
       ttl: newTtl().trim() === '' ? null : Number(newTtl()),
+      ...writeConfirmFields(),
     })
     const created = newKey().trim()
     newKey.set('')
@@ -123,8 +140,19 @@ async function createKey() {
 }
 
 effect(() => {
-  if (workspaceStore.activeTab()?.kind === 'key')
-    void scan(true)
+  const tab = workspaceStore.activeTab()
+  const phase = workspaceStore.phase()
+  const id = workspaceStore.connection()?.uuid ?? ''
+  if (tab?.kind === 'key' && phase === 'open') {
+    peek(() => {
+      shellStore.actions.refresh = () => void scan(true)
+      shellStore.actions.export = undefined
+      if (scannedFor !== id) {
+        scannedFor = id
+        void scan(true)
+      }
+    })
+  }
 })
 </script>
 
@@ -143,7 +171,22 @@ effect(() => {
       </form>
     </div>
 
+    <div :if="isProduction() && isWritable()" class="qb-review-card">
+      <label>
+        Type <strong :text="workspaceStore.connection()?.name"></strong> to unlock Redis writes on production
+        <input type="text" x-model="confirmProd" autocomplete="off" spellcheck="false" :placeholder="workspaceStore.connection()?.name">
+      </label>
+    </div>
+
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+
+    <div :if="confirmDelete()" class="qb-notice" data-kind="warning" role="alertdialog" aria-label="Confirm delete key">
+      <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+      <span class="qb-notice-text">Delete Redis key <strong :text="confirmDelete()"></strong>? This cannot be undone.</span>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="confirmDelete.set('')">Cancel</button>
+      <button type="button" class="qb-button" data-kind="danger" @click="confirmDeleteKey()">Delete</button>
+    </div>
 
     <div :if="selected()" class="qb-review-card">
       <div class="qb-structure-head">
@@ -151,8 +194,9 @@ effect(() => {
         <span class="qb-tag" :text="selected().type"></span>
         <span class="qb-hint" :text="selected().ttl < 0 ? 'No expiry' : 'TTL ' + selected().ttl + ' s'"></span>
         <span :if="selected().memoryBytes" class="qb-hint" :text="selected().memoryBytes + ' B'"></span>
+        <span :if="selected().totalLength !== null && selected().totalLength !== undefined" class="qb-hint" :text="selected().totalLength + ' items total'"></span>
         <span class="flex-1"></span>
-        <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="deleteKey(selected().key)">Delete Key</button>
+        <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="confirmDelete.set(selected().key)">Delete Key…</button>
       </div>
       <textarea class="qb-sql-preview" rows="8" :readonly="!isWritable()" :value="editValue()" @input="editValue.set($event.target.value)"></textarea>
       <div :if="isWritable()" class="qb-filter-form">
@@ -178,6 +222,7 @@ effect(() => {
       <button type="submit" class="qb-button">Add Key</button>
     </form>
 
+    <p :if="loading() && !keys().length" class="qb-hint">Scanning keyspace…</p>
     <table :if="keys().length" class="qb-meta-table">
       <thead><tr><th>Key</th><th>Type</th><th>TTL</th><th></th></tr></thead>
       <tbody>

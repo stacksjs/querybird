@@ -1,9 +1,61 @@
 <script client>
+import { agent } from '../../functions/agent-client'
 import { ACCESS_ICONS, ACCESS_NAMES, ENVIRONMENT_NAMES } from '../../functions/places'
+import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const connection = derived(() => workspaceStore.connection())
+const unlockDialog = useRef('unlock-dialog')
+const targetMode = state('confirm')
+const confirmName = state('')
+const problem = state('')
+const switching = state(false)
+
+function openAccessMenu(target) {
+  const conn = connection()
+  if (!conn)
+    return
+  shellStore.menu(target, [
+    { label: 'Read only', checked: conn.access_mode === 'readonly', run: () => void switchMode('readonly') },
+    { label: 'Ask before writing', checked: conn.access_mode === 'confirm', run: () => void switchMode('confirm') },
+    { label: 'Read and write', checked: conn.access_mode === 'full', run: () => void switchMode('full') },
+    { separator: true },
+    { label: 'Edit Connection…', run: () => shellStore.show('connection', { connection: conn }) },
+  ])
+}
+
+async function switchMode(nextMode, prodConfirm) {
+  const conn = connection()
+  if (!conn || conn.access_mode === nextMode)
+    return
+  if (conn.environment === 'production' && nextMode !== 'readonly' && !prodConfirm) {
+    targetMode.set(nextMode)
+    confirmName.set('')
+    problem.set('')
+    if (!unlockDialog.current?.open)
+      unlockDialog.current?.showModal()
+    return
+  }
+  switching.set(true)
+  problem.set('')
+  try {
+    const res = await agent.patch(`/connections/${conn.uuid}/access-mode`, {
+      accessMode: nextMode,
+      ...(prodConfirm ? { confirmProduction: prodConfirm } : {}),
+    })
+    workspaceStore.connection.set(res.connection)
+    await connectionsStore.load()
+    unlockDialog.current?.close()
+    shellStore.say(`Access mode: ${ACCESS_NAMES[nextMode]}.`)
+  }
+  catch (error) {
+    problem.set(error.message)
+    if (!unlockDialog.current?.open)
+      shellStore.say(error.message)
+  }
+  switching.set(false)
+}
 </script>
 
 <div class="qb-sidebar-footer">
@@ -11,8 +63,25 @@ const connection = derived(() => workspaceStore.connection())
     <span class="i-hugeicons-settings-01" aria-hidden="true"></span>
   </button>
   <span class="flex-1"></span>
-  <button :if="connection()" type="button" class="qb-quiet" :title="ACCESS_NAMES[connection().access_mode] + '. Click to change.'" @click="shellStore.show('connection', { connection: connection() })">
+  <button :if="connection()" type="button" class="qb-quiet" aria-haspopup="menu" :title="ACCESS_NAMES[connection().access_mode] + '. Click to switch access mode.'" @click="openAccessMenu($event.currentTarget)">
     <span :class="ACCESS_ICONS[connection().access_mode]" aria-hidden="true"></span>
     <span :text="ENVIRONMENT_NAMES[connection().environment]"></span>
   </button>
 </div>
+
+<dialog ref="unlock-dialog" class="qb-dialog" data-size="small" aria-labelledby="qb-unlock-title">
+  <form @submit.prevent="switchMode(targetMode(), confirmName().trim())">
+    <h2 id="qb-unlock-title">Unlock Production Writes</h2>
+    <p class="qb-hint">This switches <strong :text="connection()?.name"></strong> to <strong :text="ACCESS_NAMES[targetMode()]"></strong> without closing your open tabs.</p>
+    <label>
+      Type <strong :text="connection()?.name"></strong> to confirm
+      <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="connection()?.name">
+    </label>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="unlockDialog.current?.close()">Cancel</button>
+      <button type="submit" class="qb-button" data-kind="danger" :disabled="switching() || confirmName().trim() !== connection()?.name" :text="switching() ? 'Switching…' : 'Unlock'"></button>
+    </div>
+  </form>
+</dialog>

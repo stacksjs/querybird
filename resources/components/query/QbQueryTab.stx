@@ -3,7 +3,7 @@ import { componentApi } from '@stacksjs/components/component-api'
 import { complete } from '../../../app/QueryBird/sql/complete'
 import { formatSql } from '../../../app/QueryBird/sql/format'
 import { agent } from '../../functions/agent-client'
-import { cellMeta, gridColumns } from '../../functions/cell-format'
+import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { QuerySession, statementAt } from '../../functions/query-session'
@@ -82,9 +82,20 @@ effect(() => {
   })
 })
 onMount(() => nextTick(() => ready.set(true)))
+onUnmount(() => clearInterval(ticker))
 
 function leave() {
   documents.set(shown, editor()?.getDocument())
+  Object.assign(shellStore.actions, {
+    'run': undefined,
+    'run-all': undefined,
+    'explain': undefined,
+    'stop': undefined,
+    'format': undefined,
+    'save': undefined,
+    'save-as': undefined,
+    'export': undefined,
+  })
   shown = ''
 }
 
@@ -96,7 +107,7 @@ function show(tab) {
   // Set first: the editor reports the new text at once, and it belongs to the new tab.
   shown = tab.id
   shellStore.inspected.set(null)
-  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'explain': () => explainHere(), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
+  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'explain': () => explainHere(), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'review': undefined, 'import': undefined, 'export': () => exportResult() })
   plan.set(null)
   planError.set('')
   pane.set('results')
@@ -299,9 +310,21 @@ function inspect({ row, rowIndex }) {
     shellStore.inspected.set({ title: `Row ${(rowIndex + 1).toLocaleString('en-US')}`, columns: result().columns, row, lane: `tab:${shown}`, links: new Map() })
 }
 
-const cellMenu = ({ rowIndex, x, y }) => rowIndex >= 0 && shellStore.menu({ x, y }, [
+function copyResultRowJson(row) {
+  const cols = result()?.columns ?? []
+  const obj = {}
+  cols.forEach((col, i) => {
+    obj[col.name] = cellText(row[i])
+  })
+  void navigator.clipboard.writeText(JSON.stringify(obj, null, 2))
+    .then(() => shellStore.say('Copied row as JSON.'))
+    .catch(() => shellStore.say('Could not copy to the clipboard.'))
+}
+
+const cellMenu = ({ row, rowIndex, x, y }) => rowIndex >= 0 && shellStore.menu({ x, y }, [
   { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
   { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
+  { label: 'Copy Row as JSON', run: () => copyResultRowJson(row) },
 ])
 const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
 </script>

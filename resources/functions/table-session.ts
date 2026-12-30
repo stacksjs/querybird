@@ -5,7 +5,7 @@ import type { Agent } from './agent-client'
 
 export const PAGE = 300
 
-export interface TableQuery { filters: Filter[], sorts: Sort[], where: string }
+export interface TableQuery { filters: Filter[], sorts: Sort[], where: string, revealedColumns?: string[] }
 export interface TableSessionEvents {
   /** The first page of a new question. */
   onRows: (session: TableSession) => void
@@ -48,8 +48,15 @@ export class TableSession {
   }
 
   get page() {
-    const { filters, sorts, where } = this.query
-    return { table: { schema: this.table.schema || null, name: this.table.name }, filters, sorts, key: this.key, ...(where.trim() ? { where } : {}) }
+    const { filters, sorts, where, revealedColumns } = this.query
+    return {
+      table: { schema: this.table.schema || null, name: this.table.name },
+      filters,
+      sorts,
+      key: this.key,
+      ...(where.trim() ? { where } : {}),
+      ...(revealedColumns?.length ? { revealedColumns } : {}),
+    }
   }
 
   ask(query: Partial<TableQuery>): Promise<void> {

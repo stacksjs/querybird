@@ -6,6 +6,7 @@ import { workspaceStore } from '../../stores/workspace'
 const tableName = derived(() => workspaceStore.activeTab()?.target?.name ?? '')
 const tableMeta = derived(() => workspaceStore.tableOf(workspaceStore.activeTab()?.target))
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
 
 const indexName = state('')
 const pkName = state('')
@@ -24,20 +25,32 @@ const problem = state('')
 const confirmScan = state(false)
 const newItemJson = state('{\n  \n}')
 const editing = state(false)
+const pendingDelete = state(null)
+const confirmProd = state('')
 
 effect(() => {
   const tbl = tableMeta()
+  const tab = workspaceStore.activeTab()
+  if (tab?.kind === 'item') {
+    peek(() => {
+      shellStore.actions.refresh = () => void runQuery(Boolean(meta()?.isFullScan), false)
+      shellStore.actions.export = undefined
+    })
+  }
   if (tbl) {
-    pkName.set(tbl.primaryKey[0] ?? '')
-    skName.set(tbl.primaryKey[1] ?? '')
-    items.set([])
-    meta.set(null)
-    problem.set('')
-    confirmScan.set(false)
+    peek(() => {
+      pkName.set(tbl.primaryKey[0] ?? '')
+      skName.set(tbl.primaryKey[1] ?? '')
+      items.set([])
+      meta.set(null)
+      problem.set('')
+      confirmScan.set(false)
+      pendingDelete.set(null)
+    })
   }
 })
 
-async function runQuery(allowFullScan = false) {
+async function runQuery(allowFullScan = false, append = false) {
   const id = workspaceStore.connection()?.uuid
   const table = tableName()
   if (!id || !table)
@@ -46,6 +59,7 @@ async function runQuery(allowFullScan = false) {
   problem.set('')
   confirmScan.set(false)
   try {
+    const startKey = append ? meta()?.lastEvaluatedKey : undefined
     const res = await agent.post(`/connections/${id}/dynamo/query`, {
       table,
       ...(indexName() ? { indexName: indexName() } : {}),
@@ -53,8 +67,9 @@ async function runQuery(allowFullScan = false) {
       ...(skName().trim() && skValue().trim() ? { sortKey: { name: skName().trim(), op: skOp(), value: skValue().trim(), type: skType() } } : {}),
       limit: Number(limit()) || 50,
       allowFullScan,
+      ...(startKey ? { exclusiveStartKey: startKey } : {}),
     })
-    items.set(res.items ?? [])
+    items.set(append ? [...items(), ...(res.items ?? [])] : (res.items ?? []))
     meta.set(res)
   }
   catch (error) {
@@ -66,6 +81,13 @@ async function runQuery(allowFullScan = false) {
   loading.set(false)
 }
 
+function writeConfirmFields() {
+  return {
+    confirmed: true,
+    ...(isProduction() && confirmProd().trim() ? { confirmProduction: confirmProd().trim() } : {}),
+  }
+}
+
 async function putItem() {
   const id = workspaceStore.connection()?.uuid
   const table = tableName()
@@ -74,28 +96,31 @@ async function putItem() {
   problem.set('')
   try {
     const parsed = JSON.parse(newItemJson())
-    await agent.post(`/connections/${id}/dynamo/write`, { table, item: parsed })
+    await agent.post(`/connections/${id}/dynamo/write`, { table, item: parsed, ...writeConfirmFields() })
     editing.set(false)
     shellStore.say('Item saved.')
-    await runQuery(Boolean(meta()?.isFullScan))
+    await runQuery(Boolean(meta()?.isFullScan), false)
   }
   catch (error) {
     problem.set(error.message)
   }
 }
 
-async function deleteItem(item) {
+async function confirmDeleteItem() {
   const id = workspaceStore.connection()?.uuid
   const table = tableName()
+  const item = pendingDelete()
   const keyCols = tableMeta()?.primaryKey ?? []
-  if (!id || !table || !keyCols.length)
+  if (!id || !table || !item || !keyCols.length)
     return
   const key = {}
   for (const col of keyCols)
     key[col] = item[col]
+  problem.set('')
   try {
-    await agent.post(`/connections/${id}/dynamo/write`, { op: 'delete', table, key })
+    await agent.post(`/connections/${id}/dynamo/write`, { op: 'delete', table, key, ...writeConfirmFields() })
     items.set(items().filter(i => i !== item))
+    pendingDelete.set(null)
     shellStore.say('Item deleted.')
   }
   catch (error) {
@@ -115,7 +140,14 @@ async function deleteItem(item) {
       <button :if="isWritable()" type="button" class="qb-button" @click="editing.set(!editing())" :text="editing() ? 'Hide Editor' : 'Put Item'"></button>
     </div>
 
-    <form class="qb-filter-form" @submit.prevent="runQuery(false)">
+    <div :if="isProduction() && isWritable()" class="qb-review-card">
+      <label>
+        Type <strong :text="workspaceStore.connection()?.name"></strong> to unlock DynamoDB writes on production
+        <input type="text" x-model="confirmProd" autocomplete="off" spellcheck="false" :placeholder="workspaceStore.connection()?.name">
+      </label>
+    </div>
+
+    <form class="qb-filter-form" @submit.prevent="runQuery(false, false)">
       <select x-model="indexName" aria-label="Index">
         <option value="">Primary Table</option>
         <option :for="idx in tableMeta()?.indexes ?? []" :key="idx.name" :value="idx.name">{{ idx.name }}</option>
@@ -135,7 +167,15 @@ async function deleteItem(item) {
       <span class="qb-notice-text">No Partition Key was provided. Running a full table scan reads every item up to the limit and consumes read capacity.</span>
       <span class="flex-1"></span>
       <button type="button" class="qb-button" @click="confirmScan.set(false)">Cancel</button>
-      <button type="button" class="qb-button" data-kind="main" @click="runQuery(true)">Run Full Scan</button>
+      <button type="button" class="qb-button" data-kind="main" @click="runQuery(true, false)">Run Full Scan</button>
+    </div>
+
+    <div :if="pendingDelete()" class="qb-notice" data-kind="warning" role="alertdialog" aria-label="Confirm delete item">
+      <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+      <span class="qb-notice-text">Delete this DynamoDB item from <strong :text="tableName()"></strong>? This cannot be undone.</span>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="pendingDelete.set(null)">Cancel</button>
+      <button type="button" class="qb-button" data-kind="danger" @click="confirmDeleteItem()">Delete Item</button>
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
@@ -150,14 +190,18 @@ async function deleteItem(item) {
       </div>
     </form>
 
-    <p :if="meta()" class="qb-hint" :text="meta().count + ' item(s) returned · ' + meta().scannedCount + ' scanned' + (meta().isFullScan ? ' (Full Scan)' : ' (Indexed Query)')"></p>
+    <div :if="meta()" class="qb-structure-head">
+      <p class="qb-hint" :text="items().length + ' item(s) loaded · ' + meta().scannedCount + ' scanned' + (meta().isFullScan ? ' (Full Scan)' : ' (Indexed Query)')"></p>
+      <span class="flex-1"></span>
+      <button :if="meta().lastEvaluatedKey" type="button" class="qb-button" :disabled="loading()" @click="runQuery(Boolean(meta().isFullScan), true)" :text="loading() ? 'Loading…' : 'Load More'"></button>
+    </div>
 
     <div :for="(item, idx) in items()" :key="idx" class="qb-review-card">
       <div class="qb-structure-head">
         <strong :text="'Item ' + (idx + 1)"></strong>
         <span class="flex-1"></span>
         <button :if="isWritable()" type="button" class="qb-quiet" @click="newItemJson.set(JSON.stringify(item, null, 2)); editing.set(true)">Edit</button>
-        <button :if="isWritable()" type="button" class="qb-quiet" @click="deleteItem(item)">Delete</button>
+        <button :if="isWritable()" type="button" class="qb-quiet" @click="pendingDelete.set(item)">Delete…</button>
       </div>
       <pre class="qb-sql-preview" :text="JSON.stringify(item, null, 2)"></pre>
     </div>

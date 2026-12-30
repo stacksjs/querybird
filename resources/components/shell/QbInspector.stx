@@ -1,5 +1,5 @@
 <script client>
-import { legalNextStates } from '../../../app/QueryBird/stacks/models'
+import { legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/models'
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
 import { changesStore } from '../../stores/changes'
@@ -13,11 +13,21 @@ const editingIndex = state(-1)
 const draftValue = state('')
 const modelError = state('')
 const savingModel = state(false)
+const prodConfirm = state('')
+const related = state([])
+const loadingRelated = state(false)
+
 effect(() => {
-  inspected()
-  whole.set({})
-  editingIndex.set(-1)
-  modelError.set('')
+  const about = inspected()
+  peek(() => {
+    whole.set({})
+    editingIndex.set(-1)
+    modelError.set('')
+    prodConfirm.set('')
+    related.set([])
+    if (about?.editable?.table?.name)
+      void loadRelated(about)
+  })
 })
 
 const currentModel = derived(() => {
@@ -25,19 +35,58 @@ const currentModel = derived(() => {
   return tableName ? workspaceStore.modelOf(tableName) : undefined
 })
 
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
+
 const canEdit = derived(() => {
   const ed = inspected()?.editable
   return Boolean(ed && ed.keyColumns.length && !ed.readonlyReason)
 })
 
+function isColumnRevealed(about, colName) {
+  return Boolean(about?.revealedColumns?.some(c => c.toLowerCase() === colName.toLowerCase()))
+}
+
+function isMaskedField(about, colName, cell) {
+  const model = currentModel()
+  const attr = model?.attributes.find(a => a.column === colName || a.name === colName)
+  const isSensitive = Boolean(attr && (attr.hidden || attr.sensitive || attr.encrypted))
+  return isSensitive && !isColumnRevealed(about, colName) && cellText(cell) === MASKED_PLACEHOLDER
+}
+
+/** Captures original row values for optimistic concurrency, omitting unrevealed masked placeholders so updates never false-conflict. */
 function rowRecord(about) {
   const rec = {}
   about.columns.forEach((col, idx) => {
+    if (isMaskedField(about, col.name, about.row[idx]))
+      return
     const full = whole()[idx]
     const raw = full ?? cellText(about.row[idx])
     rec[col.name] = raw
   })
   return rec
+}
+
+async function loadRelated(about) {
+  const id = workspaceStore.connection()?.uuid
+  const ed = about?.editable
+  if (!id || !ed?.table?.name)
+    return
+  loadingRelated.set(true)
+  try {
+    const res = await agent.post(`/connections/${id}/rows/related`, {
+      schema: ed.table.schema,
+      table: ed.table.name,
+      row: rowRecord(about),
+    })
+    if (inspected() === about)
+      related.set(res.groups ?? [])
+  }
+  catch {
+    if (inspected() === about)
+      related.set([])
+  }
+  if (inspected() === about)
+    loadingRelated.set(false)
 }
 
 function stagedValueFor(about, colName) {
@@ -78,7 +127,9 @@ const fields = derived(() => {
     const attr = model?.attributes.find(a => a.column === name || a.name === name)
     const stateChoices = legalNextStates(model, name, typeof text === 'string' ? text : null)
     const choices = stateChoices ?? attr?.enumValues ?? null
-    const masked = Boolean(attr && (attr.hidden || attr.sensitive || attr.encrypted))
+    const sensitive = Boolean(attr && (attr.hidden || attr.sensitive || attr.encrypted))
+    const revealed = isColumnRevealed(about, name)
+    const maskedLocked = sensitive && !revealed && text === MASKED_PLACEHOLDER
     return {
       id: `${index}:${name}`, index, name, type, kind, changed, short: !changed && short && full === undefined,
       size: !short ? '' : 'text' in cell ? `${cell.length.toLocaleString('en-US')} characters` : sizeOf(cell.bytes),
@@ -86,7 +137,9 @@ const fields = derived(() => {
       text: text === null ? 'NULL' : text === '' ? 'empty' : kind === 'json' && !(short && full === undefined) ? pretty(text) : text,
       link: cell !== null && about.links.has(String(index)) && about.follow ? about.links.get(String(index)) : '',
       choices,
-      masked,
+      sensitive,
+      revealed,
+      maskedLocked,
     }
   })
 })
@@ -94,6 +147,10 @@ const fields = derived(() => {
 function startEdit(field) {
   if (!canEdit() || field.short || field.kind === 'binary')
     return
+  if (field.maskedLocked) {
+    shellStore.say(`Reveal "${field.name}" before editing it so the masked placeholder is never saved.`)
+    return
+  }
   const about = inspected()
   const staged = stagedValueFor(about, field.name)
   const current = staged !== undefined ? staged : (whole()[field.index] ?? cellText(about.row[field.index]))
@@ -110,7 +167,12 @@ async function commitEdit(field, asNull = false) {
   const nextVal = asNull ? null : draftValue()
   const model = currentModel()
   if (model && workspaceStore.editMode() === 'model') {
-    const id = workspaceStore.connection()?.uuid
+    const conn = workspaceStore.connection()
+    const id = conn?.uuid
+    if (isProduction() && prodConfirm().trim() !== conn?.name) {
+      modelError.set(`Type "${conn?.name}" to confirm updating via ${model.name}.update() on production.`)
+      return
+    }
     const before = rowRecord(about)
     const pk = model.primaryKey || ed.keyColumns[0] || 'id'
     savingModel.set(true)
@@ -120,6 +182,8 @@ async function commitEdit(field, asNull = false) {
         primaryKey: pk,
         recordId: before[pk],
         changes: { [field.name]: nextVal },
+        confirmed: true,
+        ...(isProduction() ? { confirmProduction: prodConfirm().trim() } : {}),
       })
       if (!res.ok) {
         modelError.set(res.error || 'The model refused this value.')
@@ -127,6 +191,7 @@ async function commitEdit(field, asNull = false) {
         return
       }
       editingIndex.set(-1)
+      prodConfirm.set('')
       shellStore.say(`Updated via ${model.name}.update().`)
       shellStore.actions.refresh?.()
     }
@@ -157,6 +222,12 @@ function toggleDeleteRow() {
   const before = rowRecord(about)
   const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
   changesStore.stageDelete(ed.table, ed.keyColumns, cols, before)
+}
+
+function openRelatedGroup(group) {
+  workspaceStore.openTable({ schema: '', name: group.targetTable }, false, {
+    filters: [{ column: group.targetColumn, kind: 'text', operator: '=', value: group.matchValue }],
+  })
 }
 
 // Only spaces are added: parsing and writing again would round long numbers.
@@ -253,9 +324,10 @@ async function fetchWhole(index) {
   <dl>
     <div :for="field in fields()" :key="field.id" :data-changed="field.changed ? 'true' : 'false'">
       <dt class="qb-field-head">
-        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span> <span :if="field.masked" class="qb-tag">Masked</span></span>
+        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span> <span :if="field.sensitive" class="qb-tag" :text="field.revealed ? 'Revealed' : 'Masked'"></span></span>
         <span class="qb-field-actions">
-          <button :if="canEdit() && !field.short && field.kind !== 'binary' && editingIndex() !== field.index" type="button" class="qb-copy" :aria-label="'Edit ' + field.name" title="Edit value" @click="startEdit(field)"><span class="i-hugeicons-pencil-edit-01" aria-hidden="true"></span></button>
+          <button :if="field.sensitive && inspected()?.toggleReveal" type="button" class="qb-link" @click="inspected().toggleReveal(field.name)" :text="field.revealed ? 'Hide' : 'Reveal'"></button>
+          <button :if="canEdit() && !field.short && !field.maskedLocked && field.kind !== 'binary' && editingIndex() !== field.index" type="button" class="qb-copy" :aria-label="'Edit ' + field.name" title="Edit value" @click="startEdit(field)"><span class="i-hugeicons-pencil-edit-01" aria-hidden="true"></span></button>
           <button type="button" class="qb-copy" :aria-label="'Copy ' + field.name" title="Copy value" @click="copyValue(field.index)"><span class="i-hugeicons-copy-01" aria-hidden="true"></span></button>
         </span>
       </dt>
@@ -265,6 +337,7 @@ async function fetchWhole(index) {
           <option :for="choice in field.choices" :key="choice" :value="choice" :selected="choice === draftValue()">{{ choice }}</option>
         </select>
         <input :if="!field.choices" type="text" x-model="draftValue" autocomplete="off" spellcheck="false">
+        <input :if="workspaceStore.editMode() === 'model' && currentModel() && isProduction()" type="text" x-model="prodConfirm" :placeholder="'Type ' + workspaceStore.connection()?.name + ' to confirm'" autocomplete="off" spellcheck="false">
         <span class="qb-inline-edit-buttons">
           <button type="submit" class="qb-button" data-kind="main" :disabled="savingModel()" :text="workspaceStore.editMode() === 'model' && currentModel() ? (savingModel() ? 'Saving…' : 'Update Model') : 'Stage'"></button>
           <button type="button" class="qb-button" :disabled="savingModel()" @click="commitEdit(field, true)">Set NULL</button>
@@ -275,4 +348,16 @@ async function fetchWhole(index) {
       <button :if="field.link" type="button" class="qb-link" @click="inspected().follow(String(field.index))">Open in <span :text="field.link"></span></button>
     </div>
   </dl>
+
+  <div :if="related().length || loadingRelated()" style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--qb-border)">
+    <div class="qb-field-head" style="margin-bottom: 6px">
+      <h2>Related</h2>
+      <span :if="loadingRelated()" class="qb-hint">Loading…</span>
+    </div>
+    <div :for="(group, gIdx) in related()" :key="gIdx" style="margin-bottom: 8px">
+      <div class="qb-field-head">
+        <button type="button" class="qb-link" @click="openRelatedGroup(group)" :text="group.label + ' (' + group.rows.length + ')'"></button>
+      </div>
+    </div>
+  </div>
 </aside>

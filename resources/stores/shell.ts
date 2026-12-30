@@ -12,6 +12,9 @@ export interface InspectedRow {
   lane: string
   links: Map<string, string>
   follow?: (column: string) => void
+  /** Toggle Rule 10 reveal/hide on a masked column. */
+  revealedColumns?: string[]
+  toggleReveal?: (column: string) => void
   /** Editable table metadata when the row comes from a keyed table on a writable connection. */
   editable?: {
     table: { schema: string | null, name: string }

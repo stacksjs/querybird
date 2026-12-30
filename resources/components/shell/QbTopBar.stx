@@ -1,15 +1,32 @@
 <script client>
+import { ENVIRONMENT_NAMES } from '../../functions/places'
+import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const connection = derived(() => workspaceStore.connection())
+const activeKind = derived(() => workspaceStore.activeTab()?.kind ?? '')
 const title = derived(() => workspaceStore.activeTab()?.title ?? '')
 const busy = derived(() => workspaceStore.phase() === 'opening')
+const canExport = derived(() => activeKind() === 'table' || activeKind() === 'query')
+const hasServerActivity = derived(() => {
+  const eng = connection()?.engine
+  return Boolean(eng && eng !== 'sqlite' && eng !== 'redis' && eng !== 'dynamodb' && eng !== 'turso')
+})
 const exporter = useRef('export-button')
 
 function exportMenu() {
+  if (!canExport())
+    return
   shellStore.exportFrom.current = exporter.current
   shellStore.act('export')
+}
+
+function cycleTheme() {
+  const current = preferencesStore.values().appearance
+  const next = current === 'system' ? 'dark' : current === 'dark' ? 'light' : 'system'
+  preferencesStore.change({ appearance: next })
+  shellStore.say(`Appearance: ${next}.`)
 }
 </script>
 
@@ -24,9 +41,17 @@ function exportMenu() {
     <span :if="title()" class="qb-muted" aria-hidden="true">/</span>
     <strong :if="title()" :text="title()"></strong>
   </div>
+  <span :if="connection() && connection().environment === 'production'" class="qb-tag" data-kind="production"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Production</span>
+  <span :if="connection() && connection().environment !== 'production'" class="qb-tag" :text="ENVIRONMENT_NAMES[connection().environment]"></span>
   <span :if="busy()" class="qb-connecting" role="status"><span class="i-hugeicons-loading-03 qb-spin" aria-hidden="true"></span>Connecting</span>
-  <button :show="title()" ref="export-button" type="button" class="qb-icon-button" aria-label="Export" title="Export" aria-haspopup="menu" @click="exportMenu()">
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="New query" title="New query (Cmd+T)" @click="workspaceStore.newQuery()">
+    <span class="i-hugeicons-add-01" aria-hidden="true"></span>
+  </button>
+  <button :show="canExport()" ref="export-button" type="button" class="qb-icon-button" aria-label="Export" title="Export" aria-haspopup="menu" @click="exportMenu()">
     <span class="i-hugeicons-download-04" aria-hidden="true"></span>
+  </button>
+  <button :if="hasServerActivity()" type="button" class="qb-icon-button" aria-label="Server activity and users" title="Server activity & users" @click="workspaceStore.openProcesses()">
+    <span class="i-hugeicons-activity-01" aria-hidden="true"></span>
   </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Schema diagram" title="Schema diagram" @click="workspaceStore.openDiagram()">
     <span class="i-hugeicons-hierarchy-square-02" aria-hidden="true"></span>
@@ -36,6 +61,9 @@ function exportMenu() {
   </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Refresh" title="Refresh" @click="shellStore.act('refresh-all')">
     <span class="i-hugeicons-refresh" aria-hidden="true"></span>
+  </button>
+  <button type="button" class="qb-icon-button" aria-label="Switch theme" :title="'Theme: ' + preferencesStore.values().appearance" @click="cycleTheme()">
+    <span class="i-hugeicons-sun-03" aria-hidden="true"></span>
   </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Row details" title="Row details" :aria-pressed="shellStore.inspectorOpen() ? 'true' : 'false'" @click="shellStore.inspectorOpen.set(!shellStore.inspectorOpen())">
     <span class="i-hugeicons-sidebar-right" aria-hidden="true"></span>

@@ -1,7 +1,9 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
+import { sqlLiteral } from '../../../app/QueryBird/sql/changes'
 import { formatSql } from '../../../app/QueryBird/sql/format'
-import { selectSql } from '../../../app/QueryBird/sql/select'
+import { quoteName, quoteTable, selectSql } from '../../../app/QueryBird/sql/select'
+import { MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/models'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
 import { exportMenu } from '../../functions/export-result'
@@ -19,11 +21,19 @@ const lastRow = new Map()
 let shown = ''
 
 const ready = state(false)
-const query = state({ filters: [], sorts: [], where: '' })
+const query = state({ filters: [], sorts: [], where: '', revealedColumns: [] })
 const columns = state([])
+const rowCount = state(0)
 const problem = state('')
 const loading = state(false)
 const missing = state(false)
+
+const currentModel = derived(() => {
+  const target = workspaceStore.activeTab()?.target
+  return target?.name ? workspaceStore.modelOf(target.name) : undefined
+})
+
+const modelScopes = derived(() => currentModel()?.scopes ?? [])
 
 effect(() => {
   const tab = workspaceStore.activeTab()
@@ -50,8 +60,18 @@ effect(() => {
 onMount(() => nextTick(() => ready.set(true)))
 
 function leave() {
-  if (shown)
+  if (shown) {
     lastRow.set(shown, grid()?.grid()?.getActiveCell()?.row ?? 0)
+    Object.assign(shellStore.actions, {
+      'filter': undefined,
+      'stop': undefined,
+      'refresh': undefined,
+      'as-query': undefined,
+      'review': undefined,
+      'import': undefined,
+      'export': undefined,
+    })
+  }
   shown = ''
 }
 
@@ -60,16 +80,33 @@ function show(tab, phase, catalog) {
     leave()
     shown = tab.id
     shellStore.inspected.set(null)
-    Object.assign(shellStore.actions, { 'filter': () => startFilter(), 'stop': () => sessions.get(shown)?.stop(), 'refresh': () => refresh(), 'as-query': () => openAsQuery(), 'review': () => changesStore.entries().length && shellStore.show('review'), 'import': () => openImport(), 'export': () => exportMenu(sessions.get(shown)?.table.name ?? 'table', { page: sessions.get(shown).page }) })
+    Object.assign(shellStore.actions, {
+      'filter': () => startFilter(),
+      'stop': () => sessions.get(shown)?.stop(),
+      'refresh': () => refresh(),
+      'as-query': () => openAsQuery(),
+      'review': () => changesStore.entries().length && shellStore.show('review'),
+      'import': () => openImport(),
+      'export': () => {
+        const s = sessions.get(shown)
+        if (s)
+          exportMenu(s.table.name, { page: s.page })
+      },
+    })
     draw(sessions.get(tab.id))
   }
   const table = workspaceStore.tableOf(tab.target)
   missing.set(phase === 'open' && Boolean(catalog) && !table)
   if (sessions.has(tab.id) || !table || phase !== 'open')
     return
-  const session = new TableSession(agent, workspaceStore.connection().uuid, table, { filters: [], sorts: [], where: '', ...workspaceStore.looks[tab.id] }, {
+  const session = new TableSession(agent, workspaceStore.connection().uuid, table, { filters: [], sorts: [], where: '', revealedColumns: [], ...workspaceStore.looks[tab.id] }, {
     onRows: changed => changed === sessions.get(shown) && draw(changed),
-    onMore: (changed, rows) => changed === sessions.get(shown) && grid()?.appendRows(rows),
+    onMore: (changed, rows) => {
+      if (changed === sessions.get(shown)) {
+        grid()?.appendRows(rows)
+        rowCount.set(changed.rows.length)
+      }
+    },
     onState: changed => changed === sessions.get(shown) && report(changed),
   })
   sessions.set(tab.id, session)
@@ -77,18 +114,35 @@ function show(tab, phase, catalog) {
   void session.reload()
 }
 
-function draw(session) {
-  const api = grid()
-  if (!api)
-    return
+function buildLinks(session) {
   const links = new Map()
-  for (const key of session?.table.foreignKeys ?? []) {
+  if (!session)
+    return links
+  for (const key of session.table.foreignKeys ?? []) {
     for (const column of key.columns) {
       const index = session.columns.findIndex(({ name }) => name === column)
       if (index >= 0 && !links.has(String(index)))
         links.set(String(index), key.table)
     }
   }
+  // Merge Stacks model belongsTo relations so Vitess/SingleStore and unconstrained schemas stay clickable (Section 3).
+  const model = workspaceStore.modelOf(session.table.name)
+  for (const rel of model?.relationships ?? []) {
+    if (rel.kind !== 'belongsTo')
+      continue
+    const fkCol = rel.foreignKey || `${rel.target.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}_id`
+    const index = session.columns.findIndex(({ name }) => name === fkCol)
+    if (index >= 0 && !links.has(String(index)))
+      links.set(String(index), rel.targetTable)
+  }
+  return links
+}
+
+function draw(session) {
+  const api = grid()
+  if (!api)
+    return
+  const links = buildLinks(session)
   const place = name => String(session.columns.findIndex(column => column.name === name))
   api.setCellMeta(cellMeta(links))
   api.setColumns(gridColumns(session?.columns ?? []))
@@ -99,6 +153,7 @@ function draw(session) {
     api.setSort(session.query.sorts.map(({ column, direction }) => ({ key: place(column), direction })))
   }
   api.setRows(session?.rows ?? [])
+  rowCount.set(session?.rows.length ?? 0)
   const row = lastRow.get(shown)
   if (row > 0 && row < (session?.rows.length ?? 0))
     api.scrollToRow(row)
@@ -112,7 +167,8 @@ function report(session) {
   api?.setRowTotal(session?.total ?? null)
   loading.set(Boolean(session?.loading))
   problem.set(session?.problem ?? '')
-  query.set(session?.query ?? { filters: [], sorts: [], where: '' })
+  query.set(session?.query ?? { filters: [], sorts: [], where: '', revealedColumns: [] })
+  rowCount.set(session?.rows.length ?? 0)
   if (!session)
     return shellStore.status.set({})
   const loaded = session.rows.length.toLocaleString('en-US')
@@ -137,6 +193,13 @@ function ask(changes) {
   void session.ask(changes)
 }
 
+function toggleReveal(colName) {
+  const current = query().revealedColumns ?? []
+  const exists = current.some(c => c.toLowerCase() === colName.toLowerCase())
+  const next = exists ? current.filter(c => c.toLowerCase() !== colName.toLowerCase()) : [...current, colName]
+  ask({ revealedColumns: next })
+}
+
 function refresh() {
   const session = sessions.get(shown)
   const tab = workspaceStore.activeTab()
@@ -156,14 +219,7 @@ function inspect({ row, rowIndex }) {
   const session = sessions.get(shown)
   if (rowIndex < 0 || !session)
     return
-  const links = new Map()
-  for (const key of session.table.foreignKeys) {
-    for (const column of key.columns) {
-      const index = session.columns.findIndex(({ name }) => name === column)
-      if (index >= 0 && !links.has(String(index)))
-        links.set(String(index), key.table)
-    }
-  }
+  const links = buildLinks(session)
   const conn = workspaceStore.connection()
   const keyColumns = session.key
   const readonlyReason = conn?.access_mode === 'readonly'
@@ -178,6 +234,8 @@ function inspect({ row, rowIndex }) {
     lane: 'browse',
     links,
     follow: column => follow({ row, column: { key: column } }),
+    revealedColumns: session.query.revealedColumns ?? [],
+    toggleReveal: col => toggleReveal(col),
     editable: { table: { schema: session.table.schema || null, name: session.table.name }, keyColumns, readonlyReason },
   })
 }
@@ -188,17 +246,30 @@ function relationFilters(session, row, columnIndex) {
     return null
   const key = session.table.foreignKeys.find(({ columns: from }) => from.length === 1 && from[0] === column.name)
     ?? session.table.foreignKeys.find(({ columns: from }) => from.includes(column.name))
-  if (!key)
-    return null
-  const filters = []
-  for (let index = 0; index < key.columns.length; index++) {
-    const at = session.columns.findIndex(({ name }) => name === key.columns[index])
-    const value = at >= 0 ? row[at] : null
-    if (at < 0 || typeof value !== 'string')
-      return null
-    filters.push({ column: key.references[index], kind: session.columns[at].kind, operator: '=', value })
+  if (key) {
+    const filters = []
+    for (let index = 0; index < key.columns.length; index++) {
+      const at = session.columns.findIndex(({ name }) => name === key.columns[index])
+      const value = at >= 0 ? row[at] : null
+      if (at < 0 || typeof value !== 'string')
+        return null
+      filters.push({ column: key.references[index], kind: session.columns[at].kind, operator: '=', value })
+    }
+    return { key, filters }
   }
-  return { key, filters }
+  const model = workspaceStore.modelOf(session.table.name)
+  for (const rel of model?.relationships ?? []) {
+    if (rel.kind !== 'belongsTo')
+      continue
+    const fkCol = rel.foreignKey || `${rel.target.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}_id`
+    if (fkCol === column.name && typeof row[columnIndex] === 'string') {
+      return {
+        key: { schema: session.table.schema || '', table: rel.targetTable },
+        filters: [{ column: 'id', kind: column.kind, operator: '=', value: row[columnIndex] }],
+      }
+    }
+  }
+  return null
 }
 
 function follow({ row, column }) {
@@ -206,6 +277,70 @@ function follow({ row, column }) {
   const target = session && relationFilters(session, row, Number(column.key))
   if (target)
     workspaceStore.openTable({ schema: target.key.schema, name: target.key.table }, false, { filters: target.filters })
+}
+
+function rowObjectOf(session, row) {
+  const obj = {}
+  session.columns.forEach((col, i) => {
+    obj[col.name] = cellText(row[i])
+  })
+  return obj
+}
+
+function copyRowJson(session, row) {
+  void navigator.clipboard.writeText(JSON.stringify(rowObjectOf(session, row), null, 2))
+    .then(() => shellStore.say('Copied row as JSON.'))
+    .catch(() => shellStore.say('Could not copy to the clipboard.'))
+}
+
+function copyRowInsert(session, row) {
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  const table = quoteTable({ schema: session.table.schema || null, name: session.table.name }, dialect)
+  const cols = session.columns.map(c => quoteName(c.name, dialect)).join(', ')
+  const vals = session.columns.map((c, i) => sqlLiteral(cellText(row[i]), c.kind, dialect)).join(', ')
+  void navigator.clipboard.writeText(`INSERT INTO ${table} (${cols}) VALUES (${vals});`)
+    .then(() => shellStore.say('Copied row as SQL INSERT.'))
+    .catch(() => shellStore.say('Could not copy to the clipboard.'))
+}
+
+function duplicateRow(session, row) {
+  const after = {}
+  session.columns.forEach((col, i) => {
+    if (session.table.primaryKey.includes(col.name))
+      return
+    const val = cellText(row[i])
+    if (val !== MASKED_PLACEHOLDER)
+      after[col.name] = val
+  })
+  const cols = session.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageInsert({ schema: session.table.schema || null, name: session.table.name }, session.key, cols, after)
+  shellStore.say('Staged duplicate row.')
+}
+
+function stageCellNull(session, row, colName) {
+  if (!session.key.length)
+    return
+  const before = {}
+  session.columns.forEach((col, i) => {
+    const val = cellText(row[i])
+    if (val !== MASKED_PLACEHOLDER)
+      before[col.name] = val
+  })
+  const cols = session.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageUpdate({ schema: session.table.schema || null, name: session.table.name }, session.key, cols, before, colName, null)
+}
+
+function stageRowDelete(session, row) {
+  if (!session.key.length)
+    return
+  const before = {}
+  session.columns.forEach((col, i) => {
+    const val = cellText(row[i])
+    if (val !== MASKED_PLACEHOLDER)
+      before[col.name] = val
+  })
+  const cols = session.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageDelete({ schema: session.table.schema || null, name: session.table.name }, session.key, cols, before)
 }
 
 function cellMenu({ row, rowIndex, column, x, y }) {
@@ -220,10 +355,21 @@ function cellMenu({ row, rowIndex, column, x, y }) {
   const add = operator => () => ask({ filters: [...query().filters, value === null ? { column: name, kind, operator: operator === '=' ? 'is null' : 'is not null' } : { column: name, kind, operator, value }] })
   const text = cellText(value)
   const short = text === null ? 'NULL' : text.length > 24 ? `${text.slice(0, 24)}…` : text || 'empty'
+  const editable = Boolean(session && isWritable() && session.key.length)
   shellStore.menu({ x, y }, [
     { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
     { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
+    ...(session ? [
+      { label: 'Copy Row as JSON', run: () => copyRowJson(session, row) },
+      { label: 'Copy Row as SQL INSERT', run: () => copyRowInsert(session, row) },
+    ] : []),
     ...(relation ? [{ separator: true }, { label: `Open in ${relation.key.table}`, run: () => workspaceStore.openTable({ schema: relation.key.schema, name: relation.key.table }, false, { filters: relation.filters }) }] : []),
+    ...(editable ? [
+      { separator: true },
+      { label: `Set ${name} to NULL`, disabled: text === MASKED_PLACEHOLDER, run: () => stageCellNull(session, row, name) },
+      { label: 'Duplicate Row', run: () => duplicateRow(session, row) },
+      { label: 'Stage Delete Row', danger: true, run: () => stageRowDelete(session, row) },
+    ] : []),
     { separator: true },
     { label: `Only ${name} = ${short}`, disabled: !whole, run: add('=') },
     { label: `Leave Out ${name} = ${short}`, disabled: !whole, run: add('!=') },
@@ -262,7 +408,32 @@ function openAsQuery() {
   workspaceStore.newQuery(sql)
 }
 
+function openStructureForActive() {
+  const target = sessions.get(shown)?.table ?? workspaceStore.activeTab()?.target
+  if (target?.name)
+    workspaceStore.openStructure({ schema: target.schema ?? '', name: target.name })
+}
+
+function applyScopeChip(scopeName) {
+  const lower = scopeName.toLowerCase()
+  if (columns().some(c => c.name === 'status')) {
+    ask({ filters: [...query().filters, { column: 'status', kind: 'text', operator: '=', value: lower }] })
+    return
+  }
+  if (lower.includes('recent') && columns().some(c => c.name === 'created_at')) {
+    ask({ sorts: [{ column: 'created_at', direction: 'desc' }] })
+    return
+  }
+  if (lower.includes('active') && columns().some(c => c.name === 'active' || c.name === 'is_active')) {
+    const col = columns().find(c => c.name === 'active' || c.name === 'is_active')
+    ask({ filters: [...query().filters, { column: col.name, kind: col.kind, operator: '=', value: '1' }] })
+    return
+  }
+  shellStore.say(`Applied scope "${scopeName}" in Tinker or SQL.`)
+}
+
 const stagedCount = derived(() => changesStore.entries().length)
+const failedIdx = derived(() => changesStore.failedIndex())
 const canUndo = derived(() => changesStore.lastApplied()?.connectionId === workspaceStore.connection()?.uuid)
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
 const inserting = state(false)
@@ -372,6 +543,9 @@ function applyByHand() {
       <button type="button" class="qb-chip-clear" aria-label="Remove SQL condition" title="Remove SQL condition" @click="ask({ where: '' })"><span class="i-hugeicons-cancel-01" aria-hidden="true"></span></button>
     </span>
     <button :if="filterCount() > 1 && !adding() && !byHand()" type="button" class="qb-quiet" @click="clearFilters()">Clear</button>
+    <button :for="scope in modelScopes()" :key="scope" :show="!adding() && !byHand()" type="button" class="qb-chip" :title="'Apply model scope: ' + scope" @click="applyScopeChip(scope)">
+      <span class="i-hugeicons-filter-horizontal" aria-hidden="true"></span><span :text="scope"></span>
+    </button>
     <form :show="adding()" class="qb-filter-form" @submit.prevent="addFilter()" @keydown.escape="adding.set(false)">
       <select aria-label="Column" x-model="column"><option :for="known in columns()" :key="known.name" :value="known.name" :selected="known.name === column()">{{ known.name }}</option></select>
       <select aria-label="Comparison" x-model="operator"><option :for="entry in OPERATORS" :key="entry[0]" :value="entry[0]" :selected="entry[0] === operator()">{{ entry[1] }}</option></select>
@@ -390,7 +564,7 @@ function applyByHand() {
     <span class="flex-1"></span>
     <button :if="isWritable()" type="button" class="qb-quiet" title="Stage a new row" @click="startInsert()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Row</button>
     <button :if="isWritable()" type="button" class="qb-quiet" title="Import CSV or JSON rows" @click="openImport()">Import…</button>
-    <button type="button" class="qb-quiet" title="Inspect columns, indexes and foreign keys" @click="workspaceStore.openStructure({ schema: sessions.get(shown)?.table.schema ?? '', name: sessions.get(shown)?.table.name ?? '' })">Structure</button>
+    <button type="button" class="qb-quiet" title="Inspect columns, indexes and foreign keys" @click="openStructureForActive()">Structure</button>
     <button type="button" class="qb-quiet" title="Open this view as a SQL query" @click="openAsQuery()"><span class="i-hugeicons-source-code" aria-hidden="true"></span>Open SQL</button>
     <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
   </div>
@@ -410,6 +584,19 @@ function applyByHand() {
   </form>
   <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span><span class="flex-1"></span><button type="button" class="qb-button" @click="refresh()">Try Again</button></div>
   <div :if="missing()" class="qb-notice" role="status"><span class="qb-notice-text">This table is no longer in the database.</span></div>
+  <div :if="failedIdx() !== null && stagedCount() > 0" class="qb-notice" data-kind="warning" role="alert">
+    <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+    <span class="qb-notice-text" :text="'Change #' + (failedIdx() + 1) + ' conflicted or failed; the whole transaction rolled back. Refresh or review changes.'"></span>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="refresh()">Refresh</button>
+    <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('review')">Review</button>
+  </div>
+  <div :if="!loading() && !problem() && !missing() && columns().length > 0 && rowCount() === 0" class="qb-notice" role="status">
+    <span class="qb-notice-text" :text="filterCount() > 0 ? 'No rows match the active filters.' : 'This table has no rows yet.'"></span>
+    <span class="flex-1"></span>
+    <button :if="filterCount() > 0" type="button" class="qb-button" @click="clearFilters()">Clear Filters</button>
+    <button :if="isWritable()" type="button" class="qb-button" data-kind="main" @click="startInsert()">Stage First Row</button>
+  </div>
   <div class="qb-grid">
     <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.values().rowHeight" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
   </div>
