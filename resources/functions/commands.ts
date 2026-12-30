@@ -71,6 +71,7 @@ export function shellCommands(): Command[] {
     { id: 'query.stop', title: 'Stop', menu: 'Query', shortcut: 'cmd+.', when: inTab, run: act('stop') },
     { id: 'query.format', title: 'Format', menu: 'Query', shortcut: 'cmd+shift+f', when: inQuery, run: act('format') },
     { id: 'query.save', title: 'Save Query', menu: 'Query', shortcut: 'cmd+s', when: inQuery, run: act('save') },
+    { id: 'query.save-as', title: 'Save Query As…', menu: 'Query', shortcut: 'cmd+shift+s', when: inQuery, run: act('save-as') },
     { id: 'query.history', title: 'History', menu: 'Query', shortcut: 'cmd+y', when: connected, run: () => connected() && componentApi<{ open: () => void }>('qb-history')?.open() },
 
     { id: 'palette.open', title: 'Open Anything…', menu: 'Go', shortcut: 'cmd+p', run: () => componentApi<{ open: () => void }>('qb-palette')?.open() },

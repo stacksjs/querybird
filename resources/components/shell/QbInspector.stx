@@ -75,6 +75,21 @@ function pretty(text) {
   return out
 }
 
+async function copyValue(index) {
+  const about = inspected()
+  if (!about)
+    return
+  const full = whole()[index]
+  const raw = full ?? cellText(about.row[index])
+  try {
+    await navigator.clipboard.writeText(raw === null ? 'NULL' : raw)
+    shellStore.say('Copied.')
+  }
+  catch {
+    shellStore.say('Could not copy to the clipboard.')
+  }
+}
+
 async function fetchWhole(index) {
   const about = inspected()
   const { ref } = about.row[index]
@@ -97,7 +112,7 @@ async function fetchWhole(index) {
   <p :if="!inspected()" class="qb-muted">Select a cell to see its whole row.</p>
   <dl>
     <div :for="field in fields()" :key="field.id">
-      <dt><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span></dt>
+      <dt class="qb-field-head"><span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span></span><button type="button" class="qb-copy" :aria-label="'Copy ' + field.name" title="Copy value" @click="copyValue(field.index)"><span class="i-hugeicons-copy-01" aria-hidden="true"></span></button></dt>
       <dd :data-empty="field.empty ? 'true' : 'false'"><span :text="field.text"></span></dd>
       <button :if="field.short" type="button" class="qb-link" @click="fetchWhole(field.index)">Show all, <span :text="field.size"></span></button>
       <button :if="field.link" type="button" class="qb-link" @click="inspected().follow(String(field.index))">Open in <span :text="field.link"></span></button>

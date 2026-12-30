@@ -22,6 +22,7 @@ let shown = ''
 
 const ready = state(false)
 const running = state(false)
+const elapsed = state('')
 const results = state([])
 const which = state(0)
 const asking = state(null)
@@ -30,6 +31,30 @@ const transaction = state(false)
 const result = derived(() => results()[which()])
 const writes = derived(() => asking()?.writes ?? [])
 const dialect = () => workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+
+let startedAt = 0
+let ticker
+
+function formatElapsed(ms) {
+  const seconds = ms / 1000
+  if (seconds < 10)
+    return `${seconds.toFixed(1)} s`
+  if (seconds < 60)
+    return `${Math.floor(seconds)} s`
+  return `${Math.floor(seconds / 60)}m ${Math.floor(seconds % 60)}s`
+}
+
+effect(() => {
+  const active = running()
+  clearInterval(ticker)
+  if (!active) {
+    elapsed.set('')
+    return
+  }
+  startedAt = performance.now()
+  elapsed.set('0.0 s')
+  ticker = setInterval(() => elapsed.set(formatElapsed(performance.now() - startedAt)), 100)
+})
 
 effect(() => {
   const tab = workspaceStore.activeTab()
@@ -68,7 +93,7 @@ function show(tab) {
   // Set first: the editor reports the new text at once, and it belongs to the new tab.
   shown = tab.id
   shellStore.inspected.set(null)
-  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
+  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
   if (!sessions.has(tab.id)) {
     const session = new QuerySession(agent, workspaceStore.connection().uuid, tab.id, (changed, what) => {
       if (changed === sessions.get(shown))
@@ -174,12 +199,12 @@ function changed(text) {
     workspaceStore.update(shown, { unsaved })
 }
 
-async function save() {
+async function save(asNew = false) {
   const tab = workspaceStore.activeTab()
   const body = editor().getValue()
   if (!body.trim())
     return
-  if (!tab.saved || !connectionsStore.queries().some(({ uuid }) => uuid === tab.saved))
+  if (asNew || !tab.saved || !connectionsStore.queries().some(({ uuid }) => uuid === tab.saved))
     return shellStore.show('save-query', { tab: tab.id, title: tab.title, body })
   try {
     await connectionsStore.saveQuery({ id: tab.saved, title: tab.title, body })
@@ -224,7 +249,7 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
 <div class="qb-query" :style="'--qb-editor-size:' + preferencesStore.values().editorSize + 'px;--qb-editor-line:' + Math.round(preferencesStore.values().editorSize * 1.55) + 'px'">
   <div class="qb-filters" role="toolbar" aria-label="Query">
     <button :show="!running()" type="button" class="qb-button" data-kind="main" title="Run the statement at the caret, or what is selected" @click="runHere()"><span class="i-hugeicons-play" aria-hidden="true"></span>Run</button>
-    <button :show="running()" type="button" class="qb-button" data-kind="danger" @click="sessions.get(shown)?.stop()"><span class="i-hugeicons-stop" aria-hidden="true"></span>Stop</button>
+    <button :show="running()" type="button" class="qb-button" data-kind="danger" @click="sessions.get(shown)?.stop()"><span class="i-hugeicons-stop" aria-hidden="true"></span><span :text="elapsed() ? 'Stop · ' + elapsed() : 'Stop'"></span></button>
     <button type="button" class="qb-quiet" :disabled="running()" @click="run(editor().getValue(), 0)">Run Everything</button>
     <span :if="transaction()" class="qb-tag" data-kind="production" title="What it changed is not final until you run COMMIT.">Transaction open</span>
     <span class="flex-1"></span>

@@ -178,6 +178,11 @@ function pin(id, pinned) {
       .qb-inspector h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
       .qb-inspector dl { margin: 0; display: grid; gap: 10px; }
       .qb-inspector dt { font-size: 11px; color: var(--qb-muted); }
+      .qb-field-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+      .qb-copy { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 6px; color: var(--qb-muted); opacity: 0; }
+      .qb-copy > span { width: 12px; height: 12px; }
+      .qb-inspector dl > div:hover .qb-copy, .qb-copy:focus-visible { opacity: 1; }
+      .qb-copy:hover { background: var(--qb-hover); color: var(--qb-text); }
       .qb-type { opacity: .75; }
       .qb-inspector dd { margin: 2px 0 0; max-height: 18rem; overflow-y: auto; font-family: var(--qb-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
       .qb-inspector dd[data-empty="true"] { font-style: italic; color: var(--qb-muted); }
