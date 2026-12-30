@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -49,6 +50,19 @@ function insertModelPreset(modelName) {
   code.set(`${modelName}.orderByDesc('id').limit(10).get()`)
 }
 
+function onCodeKey(event) {
+  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    void runCode()
+  }
+}
+
+function copyTinker(text, label) {
+  if (!text)
+    return
+  void copyText(text).then(ok => shellStore.say(ok ? `Copied ${label}.` : 'Could not copy to the clipboard.'))
+}
+
 effect(() => {
   const id = workspaceStore.connection()?.uuid ?? ''
   const isTinker = workspaceStore.activeTab()?.kind === 'tinker'
@@ -84,7 +98,7 @@ effect(() => {
     </div>
 
     <form class="qb-review-card" @submit.prevent="runCode()">
-      <textarea class="qb-sql-preview" rows="6" :value="code()" @input="code.set($event.target.value)" spellcheck="false" aria-label="Stacks model code"></textarea>
+      <textarea class="qb-sql-preview" rows="6" :value="code()" @input="code.set($event.target.value)" @keydown="onCodeKey($event)" spellcheck="false" aria-label="Stacks model code" placeholder="Order.orderByDesc('id').limit(5).get()  (Cmd+Enter to run)"></textarea>
       <div class="qb-filter-form">
         <label class="qb-check-inline">
           <input type="checkbox" :checked="isConnectionReadOnly() || readOnly()" :disabled="isConnectionReadOnly()" @change="readOnly.set($event.target.checked)">
@@ -103,12 +117,18 @@ effect(() => {
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
 
     <div :if="outputText()" class="qb-review-card">
-      <strong>Console Output</strong>
+      <div class="qb-field-head">
+        <strong>Console Output</strong>
+        <button type="button" class="qb-quiet" @click="copyTinker(outputText(), 'output')">Copy</button>
+      </div>
       <pre class="qb-sql-preview" :text="outputText()"></pre>
     </div>
 
     <div :if="result()?.ok" class="qb-review-card">
-      <strong>Return Value</strong>
+      <div class="qb-field-head">
+        <strong>Return Value</strong>
+        <button type="button" class="qb-quiet" @click="copyTinker(formattedValue(), 'return value')">Copy</button>
+      </div>
       <pre class="qb-sql-preview" :text="formattedValue()"></pre>
     </div>
   </div>

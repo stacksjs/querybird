@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -26,6 +27,12 @@ function openSql(entry) {
   const sql = String(entry.query ?? entry.sql ?? '')
   if (sql)
     workspaceStore.newQuery(sql, 'Slow query')
+}
+
+function copySql(entry) {
+  const sql = String(entry.query ?? entry.sql ?? '')
+  if (sql)
+    void copyText(sql).then(ok => shellStore.say(ok ? 'Copied slow query SQL.' : 'Could not copy to the clipboard.'))
 }
 
 let lastLoadedKey = ''
@@ -73,7 +80,12 @@ effect(() => {
           <td><code :text="String(entry.duration ?? entry.duration_ms ?? entry.time ?? '') + ' ms'"></code></td>
           <td><code :text="String(entry.query ?? entry.sql ?? '').slice(0, 140)"></code></td>
           <td :text="String(entry.file ?? entry.source ?? '') + (entry.line ? ':' + entry.line : '')"></td>
-          <td><button type="button" class="qb-quiet" @click="openSql(entry)">Open SQL</button></td>
+          <td>
+            <span class="qb-field-actions">
+              <button type="button" class="qb-quiet" @click="openSql(entry)">Open SQL</button>
+              <button type="button" class="qb-quiet" @click="copySql(entry)">Copy</button>
+            </span>
+          </td>
         </tr>
       </tbody>
     </table>
