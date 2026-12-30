@@ -7,6 +7,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.1.0',
+    date: '2026-12-30',
+    title: 'Initial public release: 8 engines, deep Stacks integration, AI Assistant, and MCP',
+    items: [
+      'SQLite, MySQL, MariaDB, PostgreSQL, SingleStore, Vitess, Turso/libSQL, DynamoDB, and Redis support.',
+      'Staged transactional row editing with SQL review, optimistic conflict rollback, undo, and DDL proposals.',
+      'Stacks project discovery, model relations, state machines, Tinker editing, migrations, and Rule 10 masking.',
+      'Schema-only AI Assistant (BYOK / local Ollama), opt-in MCP JSON-RPC server, and interactive SVG diagrams.',
+      'Published through Pantry (github.com/stacksjs/querybird) and GitHub Releases with SHA-256 checksums.',
+    ],
+  },
+  {
     version: '0.1.0-alpha.6',
     date: '2026-12-30',
     title: 'Marketing site, brand mark, and engine request portal',
@@ -77,34 +89,34 @@ export interface DownloadArtifact {
   icon: string
 }
 
-export const DOWNLOAD_VERSION = '0.1.0-alpha'
+export const DOWNLOAD_VERSION = '0.1.0'
 
 export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
   {
     platform: 'macOS',
     arch: 'Apple Silicon (arm64)',
-    state: 'Available (local build verified)',
+    state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-darwin-arm64.dmg`,
-    size: '~116 MB',
-    checksum: 'Published on release',
+    size: '~110 MB',
+    checksum: 'SHA-256 in release checksums.txt',
     icon: 'i-hugeicons-apple',
   },
   {
     platform: 'Windows',
     arch: 'x64 (64-bit)',
-    state: 'Beta',
-    filename: `QueryBird-${DOWNLOAD_VERSION}-win-x64.exe`,
-    size: '~118 MB',
-    checksum: 'Published on release',
+    state: 'Available',
+    filename: `QueryBird-${DOWNLOAD_VERSION}-win32-x64.zip`,
+    size: '~115 MB',
+    checksum: 'SHA-256 in release checksums.txt',
     icon: 'i-hugeicons-computer',
   },
   {
     platform: 'Linux',
-    arch: 'x64 AppImage / deb',
-    state: 'Beta',
-    filename: `QueryBird-${DOWNLOAD_VERSION}-linux-x64.AppImage`,
-    size: '~115 MB',
-    checksum: 'Published on release',
+    arch: 'x64',
+    state: 'Available',
+    filename: `QueryBird-${DOWNLOAD_VERSION}-linux-x64.tar.gz`,
+    size: '~112 MB',
+    checksum: 'SHA-256 in release checksums.txt',
     icon: 'i-hugeicons-terminal',
   },
 ] as const

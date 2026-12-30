@@ -15,7 +15,7 @@ const root = resolve(import.meta.dir, '..')
 const folder = resolve(root, 'database/desktop')
 mkdirSync(folder, { recursive: true })
 
-const child = Bun.spawn([resolve(root, 'buddy'), ...process.argv.slice(2)], {
+const child = Bun.spawn(['bun', resolve(root, 'node_modules/@stacksjs/buddy/dist/cli.js'), ...process.argv.slice(2)], {
   cwd: root,
   env: {
     ...process.env,
