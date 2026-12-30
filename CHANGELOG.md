@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.1.1 (2026-12-30)
+
+[Compare changes](https://github.com/stacksjs/querybird/compare/v0.1.0...v0.1.1)
+
+### Features
+
+- **desktop**: build native QueryBird app with Home runtime ([`6235d31`](https://github.com/stacksjs/querybird/commit/6235d31cf77af524c16a1b6cdaf439a781746a71)) by [@chrisbbreuer](https://github.com/chrisbbreuer)
+
+### Bug Fixes
+
+- **desktop**: keep Inspector fields on reveal and resolve related schema ([`b1a3763`](https://github.com/stacksjs/querybird/commit/b1a37637325d1b1c3fd22e5650977e68edec8f61)) by [@chrisbbreuer](https://github.com/chrisbbreuer)
+- **ci**: make postinstall cross-platform for Windows release builds ([`559eba9`](https://github.com/stacksjs/querybird/commit/559eba94b85f252d830e5e3247223e0881feae3f)) by [@chrisbbreuer](https://github.com/chrisbbreuer)
+
+### Contributors
+
+- [@chrisbbreuer](https://github.com/chrisbbreuer)
+
 ## v0.1.0 (2026-12-30)
 
 ### Features
