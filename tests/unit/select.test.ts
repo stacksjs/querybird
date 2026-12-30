@@ -1,0 +1,52 @@
+import type { Filter } from '../../app/QueryBird/sql/select'
+import { Database } from 'bun:sqlite'
+import { describe, expect, test } from 'bun:test'
+import { countSql, filterSql, pageSql, quoteName, quoteValue } from '../../app/QueryBird/sql/select'
+
+const filter = (operator: Filter['operator'], value?: string, extra: Partial<Filter> = {}): Filter => ({ column: 'name', kind: 'text', operator, value, ...extra })
+
+describe('the SQL behind a page of a table', () => {
+  test('sorts by the key last, so pages never share or skip a row', () => {
+    expect(pageSql({ table: { schema: 'main', name: 'orders' }, sorts: [{ column: 'total', direction: 'desc' }], key: ['id'], limit: 300, offset: 600 }, 'sqlite'))
+      .toBe('SELECT * FROM "main"."orders"\nORDER BY "total" DESC, "id"\nLIMIT 300 OFFSET 600')
+    expect(pageSql({ table: { schema: null, name: 'orders' }, sorts: [{ column: 'id', direction: 'desc' }], key: ['id'], limit: 5 }, 'mysql'))
+      .toBe('SELECT * FROM `orders`\nORDER BY `id` DESC\nLIMIT 5')
+  })
+
+  test('a condition of your own is kept apart from the filters and may end in a comment', () => {
+    expect(countSql({ table: { schema: null, name: 't' }, filters: [filter('is null')], where: 'a = 1 OR b = 2 -- note' }, 'postgres'))
+      .toBe('SELECT COUNT(*) AS "count" FROM "t"\nWHERE "name" IS NULL\n  AND (\na = 1 OR b = 2 -- note\n)')
+  })
+
+  test('names and values cannot break out of their quotes', () => {
+    expect([quoteName('a"b', 'postgres'), quoteName('a`b', 'mysql')]).toEqual(['"a""b"', '`a``b`'])
+    expect(quoteValue(`it's`, 'postgres')).toBe(`'it''s'`)
+    expect(quoteValue(`\\' OR 1=1`, 'postgres')).toBe(`E'\\\\'' OR 1=1'`)
+    // A backslash means different things to MySQL depending on its settings, so it is sent as bytes.
+    expect(quoteValue(`\\' OR 1=1`, 'mysql')).toBe(`_utf8mb4 X'5c27204f5220313d31'`)
+  })
+
+  test('a large number keeps every digit, and text that is not a number is quoted', () => {
+    expect(filterSql(filter('=', '9007199254740993', { kind: 'number' }), 'mysql')).toBe('`name` = 9007199254740993')
+    expect(filterSql(filter('=', '1; DROP TABLE x', { kind: 'number' }), 'mysql')).toBe('`name` = \'1; DROP TABLE x\'')
+    expect(filterSql(filter('=', '007'), 'mysql')).toBe('`name` = \'007\'')
+    expect(filterSql(filter('in', '1, 2,,3', { kind: 'number' }), 'sqlite')).toBe('"name" IN (1, 2, 3)')
+    expect(() => filterSql(filter('= 1 OR' as never, '1'), 'sqlite')).toThrow('Unknown filter')
+  })
+
+  test('finds what was typed, not what it could mean', () => {
+    const database = new Database(':memory:')
+    database.run('CREATE TABLE t (name TEXT, ok INTEGER)')
+    for (const name of ['100% wool', '100 percent', 'a_b', 'axb', 'it\'s!', null])
+      database.run('INSERT INTO t VALUES (?, 1)', [name])
+    const find = (wanted: Filter): unknown[] => database.query(`SELECT name FROM t WHERE ${filterSql(wanted, 'sqlite')}`).values().flat()
+    expect(find(filter('contains', '0%'))).toEqual(['100% wool'])
+    expect(find(filter('contains', 'a_b'))).toEqual(['a_b'])
+    expect(find(filter('ends with', '\'s!'))).toEqual(['it\'s!'])
+    expect(find(filter('starts with', 'A'))).toEqual(['a_b', 'axb'])
+    // A row with no value does not contain the text either.
+    expect(find(filter('not contains', '1'))).toEqual(['a_b', 'axb', 'it\'s!', null])
+    expect(find(filter('in', ' , '))).toEqual([])
+    expect(find({ column: 'ok', kind: 'boolean', operator: '=', value: 'true' })).toHaveLength(6)
+  })
+})
