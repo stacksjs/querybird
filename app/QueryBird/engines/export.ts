@@ -1,0 +1,108 @@
+import type { TableRef } from '../sql/select'
+import type { ExportFormat } from './protocol'
+import type { ResultColumn, ResultSet, SupportedDialect, Value } from './types'
+import { Buffer } from 'node:buffer'
+import { rename, rm } from 'node:fs/promises'
+import { quoteName, quoteTable, quoteValue } from '../sql/select'
+
+export interface ExportOptions { format: ExportFormat, path: string, table?: TableRef }
+
+/**
+ * Writes a result to a file as it arrives. It goes to a file beside the chosen
+ * one first, so stopping halfway or a full disk never leaves half an export
+ * under the real name, or destroys the file it was to replace.
+ */
+export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<ResultSet>, dialect: SupportedDialect, { format, path, table }: ExportOptions): Promise<{ rows: number, bytes: number }> {
+  const unfinished = `${path}.${process.pid}.part`
+  const file = Bun.file(unfinished).writer()
+  let rows = 0
+  let bytes = 0
+  let columns: ResultColumn[] | undefined
+  const write = (text: string): void => { bytes += Buffer.byteLength(text); file.write(text) }
+  try {
+    for await (const part of parts) {
+      if (!columns) {
+        columns = part.columns
+        write(opening(columns, format))
+      }
+      for (const row of part.rows)
+        write(line(row, columns, rows++, dialect, format, table))
+      await file.flush()
+    }
+    write(format === 'json' ? (rows ? '\n]\n' : ']\n') : '')
+    await file.end()
+    await rename(unfinished, path)
+    return { rows, bytes }
+  }
+  catch (error) {
+    await Promise.resolve(file.end()).catch(() => {})
+    await rm(unfinished, { force: true })
+    throw error
+  }
+}
+
+function opening(columns: ResultColumn[], format: ExportFormat): string {
+  if (format === 'csv')
+    return `${columns.map(({ name }) => csvField(name)).join(',')}\r\n`
+  return format === 'json' ? '[' : ''
+}
+
+function line(row: Value[], columns: ResultColumn[], index: number, dialect: SupportedDialect, format: ExportFormat, table: TableRef | undefined): string {
+  if (format === 'csv')
+    return `${row.map(value => value === null ? '' : csvField(typeof value === 'string' ? value : hex(value))).join(',')}\r\n`
+  if (format === 'json') {
+    const names = uniqueNames(columns)
+    return `${index ? ',' : ''}\n  {${row.map((value, at) => `${JSON.stringify(names[at])}: ${jsonValue(value, columns[at]!)}`).join(', ')}}`
+  }
+  const target = quoteTable(table ?? { schema: null, name: 'table_name' }, dialect)
+  return `INSERT INTO ${target} (${columns.map(({ name }) => quoteName(name, dialect)).join(', ')}) VALUES (${row.map((value, at) => sqlValue(value, columns[at]!, dialect)).join(', ')});\n`
+}
+
+const hex = (value: Uint8Array): string => Buffer.from(value).toString('hex')
+
+/** NULL is left out and empty text is quoted, so the two can be told apart again. */
+export function csvField(value: string): string {
+  return value === '' || /[",\r\n]|^\s|\s$/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+}
+
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i
+
+function jsonValue(value: Value, { kind }: ResultColumn): string {
+  if (value === null)
+    return 'null'
+  if (typeof value !== 'string')
+    return JSON.stringify(hex(value))
+  // Written digit for digit: a reader that rounds large numbers does so knowingly.
+  if (kind === 'number' && JSON_NUMBER.test(value))
+    return value
+  if (kind === 'boolean' && /^(?:true|false|0|1)$/.test(value))
+    return String(value === 'true' || value === '1')
+  if (kind === 'json') {
+    try {
+      JSON.parse(value)
+      return value
+    }
+    catch { /* stored in a JSON column, but not JSON */ }
+  }
+  return JSON.stringify(value)
+}
+
+function sqlValue(value: Value, { kind }: ResultColumn, dialect: SupportedDialect): string {
+  if (value === null)
+    return 'NULL'
+  if (typeof value !== 'string')
+    return dialect === 'postgres' ? `'\\x${hex(value)}'` : `X'${hex(value)}'`
+  return kind === 'number' && JSON_NUMBER.test(value) ? value : quoteValue(value, dialect)
+}
+
+/** Two columns called `id` become `id` and `id_2`: an object cannot hold both. */
+function uniqueNames(columns: ResultColumn[]): string[] {
+  const used = new Set<string>()
+  return columns.map(({ name }) => {
+    let unique = name
+    for (let number = 2; used.has(unique); number++)
+      unique = `${name}_${number}`
+    used.add(unique)
+    return unique
+  })
+}

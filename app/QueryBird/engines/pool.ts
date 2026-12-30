@@ -1,0 +1,183 @@
+import type { EngineOperation, EngineReply, EngineRequests } from './protocol'
+import type { ConnectionTarget, RunEvent } from './types'
+import { EngineFailure } from './errors'
+import { BROWSE } from './protocol'
+
+/** The far end of an engine process. */
+export interface EngineChild { send: (message: object) => void, kill: () => void }
+export type StartEngine = (onReply: (reply: EngineReply) => void, onExit: () => void) => EngineChild
+
+interface Pending { resolve: (value: never) => void, reject: (error: Error) => void, onEvent?: (event: RunEvent) => void }
+
+/** Requests to one engine process, matched with their replies. */
+class EngineProcess {
+  private readonly pending = new Map<number, Pending>()
+  private readonly child: EngineChild
+  private nextId = 0
+  private ending: EngineFailure | undefined
+  ended = false
+
+  constructor(start: StartEngine) {
+    this.child = start(reply => this.receive(reply), () => this.finish())
+  }
+
+  request<O extends EngineOperation>(op: O, args: EngineRequests[O]['args'], onEvent?: (event: RunEvent) => void): Promise<EngineRequests[O]['result']> {
+    if (this.ended)
+      return Promise.reject(this.reason())
+    const id = ++this.nextId
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, onEvent })
+      this.child.send({ id, op, args })
+    })
+  }
+
+  end(reason?: EngineFailure): void {
+    this.ending = reason
+    this.child.kill()
+    this.finish()
+  }
+
+  private receive(reply: EngineReply): void {
+    const waiting = this.pending.get(reply.id)
+    if (!waiting)
+      return
+    if ('event' in reply)
+      return waiting.onEvent?.(reply.event)
+    this.pending.delete(reply.id)
+    if ('error' in reply)
+      waiting.reject(new EngineFailure(reply.error))
+    else
+      waiting.resolve(reply.result as never)
+  }
+
+  private reason(): EngineFailure {
+    return this.ending ?? new EngineFailure({ message: 'The database process ended unexpectedly. It may have run out of memory.', code: 'PROCESS_ENDED' })
+  }
+
+  private finish(): void {
+    this.ended = true
+    const waiting = [...this.pending.values()]
+    this.pending.clear()
+    for (const { reject } of waiting)
+      reject(this.reason())
+  }
+}
+
+export type OpenedConnection = EngineRequests['open']['result']
+interface OpenConnection { target: ConnectionTarget, about: OpenedConnection, processes: Map<string, Promise<EngineProcess>> }
+
+/**
+ * Every database that is open, by connection id. A server connection has one
+ * process for all its conversations; SQLite has one for each, because a query
+ * there blocks its process and can only be stopped with it.
+ */
+export class EnginePool {
+  private readonly connections = new Map<string, OpenConnection>()
+
+  constructor(private readonly start: StartEngine) {}
+
+  async open(id: string, target: ConnectionTarget): Promise<OpenedConnection> {
+    this.close(id)
+    const { process, about } = await this.launch(target)
+    this.connections.set(id, { target, about, processes: new Map([[keyOf(target, BROWSE), Promise.resolve(process)]]) })
+    return about
+  }
+
+  /** Opens and closes again, to check what someone typed. */
+  async test(target: ConnectionTarget): Promise<OpenedConnection> {
+    const { process, about } = await this.launch(target)
+    process.end()
+    return about
+  }
+
+  about(id: string): OpenedConnection | undefined {
+    return this.connections.get(id)?.about
+  }
+
+  async request<O extends Exclude<EngineOperation, 'open' | 'run'>>(id: string, lane: string, op: O, args: EngineRequests[O]['args']): Promise<EngineRequests[O]['result']> {
+    return (await this.process(id, lane)).request(op, args)
+  }
+
+  async run(id: string, args: EngineRequests['run']['args'], onEvent: (event: RunEvent) => void): Promise<void> {
+    await (await this.process(id, args.lane)).request('run', args, onEvent)
+  }
+
+  /** Stops what a conversation is running. On a server its connection stays; on SQLite the next query starts a new process. */
+  async cancel(id: string, lane: string): Promise<void> {
+    const connection = this.connections.get(id)
+    const key = connection && keyOf(connection.target, lane)
+    const process = key !== undefined ? await connection!.processes.get(key) : undefined
+    if (!process)
+      return
+    if (connection!.target.engine === 'sqlite') {
+      connection!.processes.delete(key!)
+      process.end(new EngineFailure({ message: 'Stopped.', code: 'CANCELLED', cancelled: true }))
+    }
+    else {
+      await process.request('cancel', { lane })
+    }
+  }
+
+  async closeLane(id: string, lane: string): Promise<void> {
+    const connection = this.connections.get(id)
+    const key = connection && keyOf(connection.target, lane)
+    const process = key !== undefined ? await connection!.processes.get(key) : undefined
+    if (!process || process.ended)
+      return
+    if (connection!.target.engine === 'sqlite') {
+      connection!.processes.delete(key!)
+      process.end()
+    }
+    else {
+      await process.request('closeLane', { lane })
+    }
+  }
+
+  close(id: string): void {
+    const connection = this.connections.get(id)
+    this.connections.delete(id)
+    for (const process of connection?.processes.values() ?? [])
+      void process.then(running => running.end(new EngineFailure({ message: 'This connection was closed.', code: 'CLOSED' })), () => {})
+  }
+
+  closeAll(): void {
+    for (const id of [...this.connections.keys()])
+      this.close(id)
+  }
+
+  private async process(id: string, lane: string): Promise<EngineProcess> {
+    const connection = this.connections.get(id)
+    if (!connection)
+      throw new EngineFailure({ message: 'This connection is not open.', code: 'NOT_OPEN' })
+    const key = keyOf(connection.target, lane)
+    for (;; ) {
+      const current = connection.processes.get(key)
+      if (!current)
+        break
+      const process = await current.catch(() => undefined)
+      if (process && !process.ended)
+        return process
+      // Gone or never started. Whoever sees that first clears it; the others go round and share the new one.
+      if (connection.processes.get(key) === current)
+        connection.processes.delete(key)
+    }
+    const launched = this.launch(connection.target).then(({ process }) => process)
+    connection.processes.set(key, launched)
+    return launched
+  }
+
+  private async launch(target: ConnectionTarget): Promise<{ process: EngineProcess, about: OpenedConnection }> {
+    const process = new EngineProcess(this.start)
+    try {
+      return { process, about: await process.request('open', { target }) }
+    }
+    catch (error) {
+      process.end()
+      throw error
+    }
+  }
+}
+
+function keyOf(target: ConnectionTarget, lane: string): string {
+  return target.engine === 'sqlite' ? lane : 'server'
+}

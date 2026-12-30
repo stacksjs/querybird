@@ -1,0 +1,151 @@
+import type { CellKind, ConnectionTarget, EngineConnection, ResultColumn, ResultSet, Session, Value } from './types'
+import { existsSync, statSync } from 'node:fs'
+import { Database, SQLiteError } from 'bun:sqlite'
+import { EngineFailure, offsetOfByte } from './errors'
+
+/**
+ * SQLite through Bun. A query runs to its end once started, so this lives in a
+ * process of its own and is stopped by ending that process.
+ */
+export function openSqlite(target: ConnectionTarget): EngineConnection {
+  const file = target.file ?? ''
+  if (file !== ':memory:') {
+    // SQLite would create an empty database for a mistyped name.
+    if (!file || !existsSync(file))
+      throw new EngineFailure({ message: `There is no file at ${file || 'an empty path'}.`, code: 'FILE_NOT_FOUND' })
+    if (statSync(file).isDirectory())
+      throw new EngineFailure({ message: `${file} is a folder, not a database.`, code: 'NOT_A_DATABASE' })
+  }
+
+  let database: Database
+  let version: string
+  try {
+    database = new Database(file, { ...(target.readonly ? { readonly: true } : { readwrite: true }), safeIntegers: true })
+    // Wait for another program's write instead of failing at once.
+    database.run('PRAGMA busy_timeout = 5000')
+    if (target.readonly)
+      database.run('PRAGMA query_only = ON')
+    else
+      database.run('PRAGMA foreign_keys = ON')
+    // The file is first read here, so this is where one that is not a database shows.
+    database.query('SELECT count(*) FROM sqlite_master').get()
+    version = String((database.query('SELECT sqlite_version() AS version').get() as { version: string }).version)
+  }
+  catch (error) {
+    throw failure(error, '')
+  }
+
+  const session: Session = {
+    async query(sql) {
+      try {
+        return run(database, sql)
+      }
+      catch (error) {
+        throw failure(error, sql)
+      }
+    },
+    async* parts(sql, size) {
+      try {
+        yield* parts(database, sql, size)
+      }
+      catch (error) {
+        throw failure(error, sql)
+      }
+    },
+    objects: (sql, params) => database.query(sql).all(...params as string[]),
+    cancel: async () => {},
+    close: async () => {},
+  }
+  return {
+    dialect: 'sqlite',
+    version,
+    encrypted: null,
+    session: async () => session,
+    close: async () => database.close(),
+  }
+}
+
+function run(database: Database, sql: string): ResultSet {
+  // `prepare`, not `query`: a cached statement keeps the columns of a table that has changed since.
+  const statement = database.prepare(sql)
+  try {
+    if (statement.columnNames.length === 0) {
+      const { changes } = statement.run()
+      return { columns: [], rows: [], affected: changes }
+    }
+    const rows = statement.values() as unknown[][]
+    return { columns: columnsOf(statement.columnNames, statement, rows), rows: rows.map(row => row.map(valueOf)), affected: null }
+  }
+  finally {
+    statement.finalize()
+  }
+}
+
+function* parts(database: Database, sql: string, size: number): Generator<ResultSet> {
+  const names = database.prepare(sql).columnNames
+  // Bun iterates over objects, where two columns of one name would become one, so each gets a name of its own.
+  const own = names.map((_, index) => `c${index}`)
+  const statement = database.prepare(`WITH q(${own.join(', ')}) AS (\n${sql}\n) SELECT * FROM q`)
+  try {
+    let columns: ResultColumn[] | undefined
+    let rows: unknown[][] = []
+    const part = (): ResultSet => {
+      columns ??= columnsOf(names, statement, rows)
+      const values = rows.map(row => row.map(valueOf))
+      rows = []
+      return { columns, rows: values, affected: null }
+    }
+    for (const row of statement.iterate() as Iterable<Record<string, unknown>>) {
+      rows.push(own.map(name => row[name]))
+      if (rows.length === size)
+        yield part()
+    }
+    if (rows.length || !columns)
+      yield part()
+  }
+  finally {
+    statement.finalize()
+  }
+}
+
+function columnsOf(names: string[], statement: ReturnType<Database['prepare']>, rows: unknown[][]): ResultColumn[] {
+  const declared = statement.declaredTypes
+  return names.map((name, index) => {
+    const type = declared[index] ?? ''
+    return { name, type: type.toLowerCase(), kind: kindOf(type, rows, index) }
+  })
+}
+
+function valueOf(value: unknown): Value {
+  if (value === null || value === undefined)
+    return null
+  if (value instanceof Uint8Array)
+    return value
+  // Integers arrive as bigint, so a number is a REAL: 1.0 has to look different from 1.
+  if (typeof value === 'number')
+    return Number.isInteger(value) && Math.abs(value) < 1e15 ? value.toFixed(1) : String(value)
+  return String(value)
+}
+
+/** SQLite types belong to values. The declared type decides where there is one, else the first value. */
+function kindOf(declared: string, rows: unknown[][], index: number): CellKind {
+  if (/bool/i.test(declared))
+    return 'boolean'
+  if (/date|time/i.test(declared))
+    return 'date'
+  if (/json/i.test(declared))
+    return 'json'
+  if (/int|real|floa|doub|dec|num/i.test(declared))
+    return 'number'
+  if (declared)
+    return /blob/i.test(declared) ? 'binary' : 'text'
+  const value = rows.find(row => row[index] !== null)?.[index]
+  return typeof value === 'bigint' || typeof value === 'number' ? 'number' : value instanceof Uint8Array ? 'binary' : 'text'
+}
+
+function failure(error: unknown, sql: string): EngineFailure {
+  if (!(error instanceof SQLiteError))
+    return new EngineFailure({ message: error instanceof Error ? error.message : String(error) })
+  const message = error.code === 'SQLITE_NOTADB' ? 'This file is not a SQLite database, or it is encrypted.' : error.message
+  return new EngineFailure({ message, code: error.code, ...(error.byteOffset >= 0 ? { offset: offsetOfByte(sql, error.byteOffset) } : {}) })
+}
