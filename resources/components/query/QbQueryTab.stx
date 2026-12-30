@@ -3,7 +3,7 @@ import { componentApi } from '@stacksjs/components/component-api'
 import { complete } from '../../../app/QueryBird/sql/complete'
 import { formatSql } from '../../../app/QueryBird/sql/format'
 import { agent } from '../../functions/agent-client'
-import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
+import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns } from '../../functions/cell-format'
 import { copyText, haptic, notifyIfAway } from '../../functions/desktop-bridge'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
@@ -338,7 +338,7 @@ async function save(asNew = false) {
 function suggest(request) {
   if (!request.explicit && !preferencesStore.values().completion)
     return
-  const found = complete(editor().getValue(), request.to, workspaceStore.catalog(), dialect())
+  const found = complete(editor().getValue(), request.to, workspaceStore.catalog(), dialect(), workspaceStore.models())
   if (found?.items.length)
     editor().showCompletions(found.items, { from: found.from })
   else
@@ -368,10 +368,36 @@ function copyResultRowJson(row) {
     .then(ok => shellStore.say(ok ? 'Copied row as JSON.' : 'Could not copy to the clipboard.'))
 }
 
+function copyResultRowCsv(row) {
+  const cols = result()?.columns ?? []
+  const header = formatCsvRow(cols.map(c => c.name))
+  const line = formatCsvRow(cols.map((_, i) => cellText(row[i])))
+  void copyText(`${header}\n${line}`)
+    .then(ok => shellStore.say(ok ? 'Copied row as CSV.' : 'Could not copy to the clipboard.'))
+}
+
+function copyResultMarkdown() {
+  const current = result()
+  if (!current?.columns.length)
+    return
+  const md = formatMarkdownTable(current.columns, current.rows)
+  void copyText(md).then(ok => shellStore.say(ok ? `Copied ${plural(Math.min(current.rows.length, 500), 'row')} as Markdown.` : 'Could not copy to the clipboard.'))
+}
+
+function copyPlan() {
+  const text = planText()
+  if (!text)
+    return
+  void copyText(text).then(ok => shellStore.say(ok ? 'Copied query plan.' : 'Could not copy to the clipboard.'))
+}
+
 const cellMenu = ({ row, rowIndex, x, y }) => rowIndex >= 0 && shellStore.menu({ x, y }, [
   { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
   { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
   { label: 'Copy Row as JSON', run: () => copyResultRowJson(row) },
+  { label: 'Copy Row as CSV', run: () => copyResultRowCsv(row) },
+  { separator: true },
+  { label: 'Copy Result as Markdown', run: () => copyResultMarkdown() },
 ])
 const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
 </script>
@@ -409,9 +435,12 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
         </div>
         <div :if="refused()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span><span class="qb-notice-text" :text="refused()"></span></div>
         <div :if="results().length > 0 || plan() || planError()" class="qb-result-tabs" role="toolbar" aria-label="Results">
-          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="pane() === 'results' && which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pane.set('results'); pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="results().length === 1 ? 'Results' : 'Result ' + (index + 1)"></span></button>
+          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="pane() === 'results' && which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pane.set('results'); pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="(results().length === 1 ? 'Results' : 'Result ' + (index + 1)) + (entry.ms ? ' · ' + (entry.ms < 10 ? entry.ms.toFixed(1) : Math.round(entry.ms)) + ' ms' : '')"></span></button>
           <button :if="results().length > 0" type="button" class="qb-quiet" :aria-pressed="pane() === 'messages' ? 'true' : 'false'" @click="pane.set('messages')">Messages</button>
           <button :if="plan() || planError()" type="button" class="qb-quiet" :aria-pressed="pane() === 'plan' ? 'true' : 'false'" @click="pane.set('plan')">Plan</button>
+          <span class="flex-1"></span>
+          <button :if="pane() === 'plan' && plan()" type="button" class="qb-quiet" @click="copyPlan()">Copy Plan</button>
+          <button :if="pane() === 'results' && result()?.columns.length" type="button" class="qb-quiet" @click="copyResultMarkdown()">Copy Markdown</button>
         </div>
         <div :if="pane() === 'messages'" class="qb-messages" role="log" aria-label="Query messages">
           <div :for="(entry, index) in results()" :key="index" class="qb-message-row" :data-status="entry.problem ? 'error' : 'ok'">

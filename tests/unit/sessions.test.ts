@@ -1,7 +1,7 @@
 import type { CatalogTable } from 'bun-query-builder/inspect'
 import type { Agent, StreamLine } from '../../resources/functions/agent-client'
 import { describe, expect, test } from 'bun:test'
-import { cellMeta, cellText, formatCsvRow, gridColumns, sizeOf } from '../../resources/functions/cell-format'
+import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns, sizeOf } from '../../resources/functions/cell-format'
 import { QuerySession, statementAt } from '../../resources/functions/query-session'
 import { PAGE, TableSession } from '../../resources/functions/table-session'
 
@@ -190,4 +190,12 @@ test('staged overlay displays edited values and marks edited or deleted cells', 
 
 test('formatCsvRow escapes quotes, commas, newlines, and nulls per RFC 4180', () => {
   expect(formatCsvRow(['1', 'Ada, "Lovelace"', 'line1\nline2', null, 'plain'])).toBe('1,"Ada, ""Lovelace""","line1\nline2",,plain')
+})
+
+test('formatMarkdownTable aligns numbers right and escapes pipes and nulls', () => {
+  const md = formatMarkdownTable(
+    [{ name: 'id', type: 'int', kind: 'number' }, { name: 'note', type: 'text', kind: 'text' }],
+    [['1', 'a | b\nc'], ['2', null]],
+  )
+  expect(md).toBe('| id | note |\n| ---: | --- |\n| 1 | a \\| b c |\n| 2 | *NULL* |')
 })

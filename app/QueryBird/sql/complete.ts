@@ -7,6 +7,12 @@ import { functionsOf, keywordsOf, NOT_ALIASES } from './words'
 export interface Suggestion { label: string, insert?: string, detail?: string, kind: 'table' | 'view' | 'column' | 'keyword' | 'function' | 'schema' | 'join', boost?: number }
 /** What fits at the caret. `from` is where the word being typed starts. */
 export interface Completion { from: number, items: Suggestion[] }
+/** Minimal Stacks model relation metadata so SQL joins autocomplete even without DB foreign keys. */
+export interface ModelRelationHint {
+  table: string
+  primaryKey?: string
+  relationships: readonly { kind: string, target: string, targetTable: string, foreignKey?: string }[]
+}
 
 /** A table named in the statement, under the name the statement calls it. */
 interface Source { called: string, table: CatalogTable | undefined, columns: string[] }
@@ -20,6 +26,8 @@ interface CatalogIndex {
   byName: Map<string, CatalogTable[]>
   bySchema: Map<string, CatalogTable[]>
   colMaps: WeakMap<CatalogTable, Map<string, CatalogTable['columns'][number]>>
+  tableItemsByMode: Map<string, Suggestion[]>
+  customRoutines: Suggestion[]
 }
 
 const CATALOG_INDEX = new WeakMap<Catalog, CatalogIndex>()
@@ -49,7 +57,11 @@ function indexOfCatalog(catalog: Catalog | null): CatalogIndex | null {
       cols.set(col.name, col)
     colMaps.set(table, cols)
   }
-  const built: CatalogIndex = { byName, bySchema, colMaps }
+  const customRoutines = catalog.routines.length
+    ? [...new Set(catalog.routines.filter(({ kind }) => kind !== 'procedure').map(routine => routine.name))]
+        .map((label): Suggestion => ({ label, insert: `${label}(`, kind: 'function', boost: -10 }))
+    : []
+  const built: CatalogIndex = { byName, bySchema, colMaps, tableItemsByMode: new Map(), customRoutines }
   CATALOG_INDEX.set(catalog, built)
   return built
 }
@@ -73,7 +85,7 @@ function functionItemsFor(dialect: SupportedDialect): Suggestion[] {
 }
 
 /** What may come next at `offset`, or null inside a comment, a string or a number. */
-export function complete(sql: string, offset: number, catalog: Catalog | null, dialect: SupportedDialect): Completion | null {
+export function complete(sql: string, offset: number, catalog: Catalog | null, dialect: SupportedDialect, models?: readonly ModelRelationHint[]): Completion | null {
   const all = tokenize(sql, dialect)
   const inside = all.find(token => token.from < offset && offset <= token.to && token.kind !== 'symbol')
   if (inside && (inside.kind === 'number' || (inside.kind !== 'word' && inside.kind !== 'name' && offset < inside.to) || (inside.kind === 'comment' && inside.text.startsWith('--'))))
@@ -119,14 +131,23 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
 
   const clause = clauseAt(left)
   const tableItems = (): Suggestion[] => {
-    const items = tables.map(table => tableItem(table, inPath(table, catalog) ? name(table.name) : `${name(table.schema)}.${name(table.name)}`, inPath(table, catalog) ? 20 : 0))
-    return [...items, ...(catalog?.schemas ?? []).filter(schema => schema !== catalog?.schema).map((schema): Suggestion => ({ label: schema, insert: name(schema), detail: 'schema', kind: 'schema', boost: -10 }))]
+    if (!catalog || !catIdx)
+      return []
+    const modeKey = `${dialect}:${typed?.kind === 'name' ? 'q' : 'p'}`
+    let cached = catIdx.tableItemsByMode.get(modeKey)
+    if (!cached) {
+      const items = tables.map(table => tableItem(table, inPath(table, catalog) ? name(table.name) : `${name(table.schema)}.${name(table.name)}`, inPath(table, catalog) ? 20 : 0))
+      const schemas = (catalog.schemas ?? []).filter(schema => schema !== catalog.schema).map((schema): Suggestion => ({ label: schema, insert: name(schema), detail: 'schema', kind: 'schema', boost: -10 }))
+      cached = [...items, ...schemas]
+      catIdx.tableItemsByMode.set(modeKey, cached)
+    }
+    return cached
   }
   const keywords = keywordItemsFor(dialect)
 
   if (clause.expects === 'table') {
     const named = sources.filter(source => !source.table && source.columns.length).map((source): Suggestion => ({ label: source.called, insert: name(source.called), detail: 'in this query', kind: 'table', boost: 25 }))
-    return { from, items: [...(clause.word === 'JOIN' ? joinsTo(sources, tables, name) : []), ...named, ...tableItems(), ...(clause.word === 'FROM' ? keywords : [])] }
+    return { from, items: [...(clause.word === 'JOIN' ? joinsTo(sources, tables, name, models) : []), ...named, ...tableItems(), ...(clause.word === 'FROM' ? keywords : [])] }
   }
 
   const several = sources.length > 1
@@ -143,12 +164,9 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
   const columns = sources.flatMap(source => columnsOf(source).map((item): Suggestion => several && repeated.has(item.label)
     ? { ...item, label: `${source.called}.${item.label}`, insert: `${name(source.called)}.${item.insert}`, detail: item.detail?.split('  ')[0] }
     : item))
-  const conditions = clause.word === 'ON' ? conditionsBetween(sources, name) : []
+  const conditions = clause.word === 'ON' ? conditionsBetween(sources, name, models) : []
   const aliases = several ? sources.map((source): Suggestion => ({ label: source.called, insert: name(source.called), detail: source.table?.name, kind: 'table', boost: 5 })) : []
-  const customRoutines = catalog?.routines.length
-    ? [...new Set(catalog.routines.filter(({ kind }) => kind !== 'procedure').map(routine => routine.name))]
-        .map((label): Suggestion => ({ label, insert: `${label}(`, kind: 'function', boost: -10 }))
-    : []
+  const customRoutines = catIdx?.customRoutines ?? []
   const routines = customRoutines.length ? [...functionItemsFor(dialect), ...customRoutines] : functionItemsFor(dialect)
   return { from, items: [...conditions, ...columns, ...aliases, ...(clause.word ? [] : tableItems().map(item => ({ ...item, boost: -25 }))), ...routines, ...keywords] }
 }
@@ -285,26 +303,93 @@ function outputOf(tokens: Token[], start: number): string[] {
 
 type Named = (text: string) => string
 
-/** Whole joins along foreign keys, in either direction, from the tables already there. */
-function joinsTo(sources: Source[], tables: CatalogTable[], name: Named): Suggestion[] {
+/** Whole joins along foreign keys and Stacks model relations, in either direction, from the tables already there. */
+function joinsTo(sources: Source[], tables: CatalogTable[], name: Named, models?: readonly ModelRelationHint[]): Suggestion[] {
   const joins: Suggestion[] = []
+  const seen = new Set<string>()
   for (const source of sources) {
     if (!source.table)
       continue
     for (const table of tables) {
       if (sources.some(other => other.table === table))
         continue
-      const condition = keysBetween(source, { called: table.name, table, columns: [] }, name)[0]
-      if (condition)
-        joins.push({ label: `${table.name} ON ${condition}`, insert: `${name(table.name)} ON ${condition}`, kind: 'join', detail: 'foreign key', boost: 40 })
+      const targetSource: Source = { called: table.name, table, columns: [] }
+      const fkCondition = keysBetween(source, targetSource, name)[0]
+      if (fkCondition) {
+        const key = `${table.name.toLowerCase()}:${fkCondition}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          joins.push({ label: `${table.name} ON ${fkCondition}`, insert: `${name(table.name)} ON ${fkCondition}`, kind: 'join', detail: 'foreign key', boost: 40 })
+        }
+        continue
+      }
+      const modelCondition = modelKeysBetween(source, targetSource, name, models)[0]
+      if (modelCondition) {
+        const key = `${table.name.toLowerCase()}:${modelCondition}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          joins.push({ label: `${table.name} ON ${modelCondition}`, insert: `${name(table.name)} ON ${modelCondition}`, kind: 'join', detail: 'model relation', boost: 38 })
+        }
+      }
     }
   }
   return joins
 }
 
-function conditionsBetween(sources: Source[], name: Named): Suggestion[] {
+function conditionsBetween(sources: Source[], name: Named, models?: readonly ModelRelationHint[]): Suggestion[] {
   const newest = sources.at(-1)
-  return newest ? sources.slice(0, -1).flatMap(source => keysBetween(source, newest, name)).map(label => ({ label, kind: 'join', detail: 'foreign key', boost: 40 })) : []
+  if (!newest)
+    return []
+  const seen = new Set<string>()
+  const out: Suggestion[] = []
+  for (const source of sources.slice(0, -1)) {
+    for (const label of keysBetween(source, newest, name)) {
+      if (!seen.has(label)) {
+        seen.add(label)
+        out.push({ label, kind: 'join', detail: 'foreign key', boost: 40 })
+      }
+    }
+    for (const label of modelKeysBetween(source, newest, name, models)) {
+      if (!seen.has(label)) {
+        seen.add(label)
+        out.push({ label, kind: 'join', detail: 'model relation', boost: 38 })
+      }
+    }
+  }
+  return out
+}
+
+function toSnake(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+}
+
+function modelKeysBetween(one: Source, other: Source, name: Named, models?: readonly ModelRelationHint[]): string[] {
+  if (!models?.length || !one.table || !other.table)
+    return []
+  const results: string[] = []
+  for (const [child, parent] of [[one, other], [other, one]] as const) {
+    const childModel = models.find(m => same(m.table, child.table!.name))
+    const parentModel = models.find(m => same(m.table, parent.table!.name))
+    const parentPk = parentModel?.primaryKey ?? parent.table!.primaryKey[0] ?? 'id'
+    for (const rel of childModel?.relationships ?? []) {
+      if (rel.kind !== 'belongsTo' || !same(rel.targetTable, parent.table!.name))
+        continue
+      const fkCol = rel.foreignKey || `${toSnake(rel.target)}_id`
+      if (child.table!.columns.some(col => same(col.name, fkCol)))
+        results.push(`${name(child.called)}.${name(fkCol)} = ${name(parent.called)}.${name(parentPk)}`)
+    }
+    for (const rel of parentModel?.relationships ?? []) {
+      if ((rel.kind !== 'hasMany' && rel.kind !== 'hasOne') || !same(rel.targetTable, child.table!.name))
+        continue
+      const fkCol = rel.foreignKey || `${toSnake(parent.table!.name.replace(/s$/, ''))}_id`
+      if (child.table!.columns.some(col => same(col.name, fkCol))) {
+        const expr = `${name(child.called)}.${name(fkCol)} = ${name(parent.called)}.${name(parentPk)}`
+        if (!results.includes(expr))
+          results.push(expr)
+      }
+    }
+  }
+  return results
 }
 
 function keysBetween(one: Source, other: Source, name: Named): string[] {

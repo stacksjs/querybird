@@ -69,4 +69,24 @@ describe('completion', () => {
     expect(complete('SELECT na FROM customers', 9, catalog, 'postgres')?.from).toBe(7)
     expect(complete('SELECT ', 7, null, 'mysql')?.items.map(item => item.label)).toContain('FROM')
   })
+
+  test('joins along Stacks model relations even when the schema has no SQL foreign keys', () => {
+    const noFkCatalog: Catalog = {
+      dialect: 'mysql', version: '8.4', schema: 'shop', schemas: ['shop'], routines: [],
+      tables: [table('customers', ['id', 'name'], [], 'shop'), table('invoices', ['id', 'customer_id', 'total'], [], 'shop')],
+    }
+    const models = [
+      { table: 'invoices', primaryKey: 'id', relationships: [{ kind: 'belongsTo', target: 'Customer', targetTable: 'customers', foreignKey: 'customer_id' }] },
+      { table: 'customers', primaryKey: 'id', relationships: [{ kind: 'hasMany', target: 'Invoice', targetTable: 'invoices', foreignKey: 'customer_id' }] },
+    ]
+    const joinSql = 'SELECT * FROM invoices i JOIN '
+    const found = complete(joinSql, joinSql.length, noFkCatalog, 'mysql', models)
+    const top = found?.items.toSorted((a, b) => (b.boost ?? 0) - (a.boost ?? 0))[0]
+    expect(top?.insert).toBe('customers ON i.customer_id = customers.id')
+    expect(top?.detail).toBe('model relation')
+
+    const onSql = 'SELECT * FROM customers c JOIN invoices i ON '
+    const onFound = complete(onSql, onSql.length, noFkCatalog, 'mysql', models)
+    expect(onFound?.items.find(item => item.detail === 'model relation')?.label).toBe('i.customer_id = c.id')
+  })
 })

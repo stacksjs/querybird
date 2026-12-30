@@ -41,6 +41,20 @@ export function formatCsvRow(values: readonly (string | null)[]): string {
   }).join(',')
 }
 
+/** Formats columns and rows as a GitHub-flavored Markdown table. */
+export function formatMarkdownTable(columns: readonly ResultColumn[], rows: readonly Cell[][], maxRows = 500): string {
+  if (!columns.length)
+    return ''
+  const escapeCell = (text: string): string => text.replaceAll('|', '\\|').replace(/\r?\n/g, ' ')
+  const header = `| ${columns.map(col => escapeCell(col.name)).join(' | ')} |`
+  const divider = `| ${columns.map(col => col.kind === 'number' ? '---:' : '---').join(' | ')} |`
+  const body = rows.slice(0, maxRows).map(row => `| ${columns.map((_, i) => {
+    const text = cellText(row[i])
+    return text === null ? '*NULL*' : escapeCell(text)
+  }).join(' | ')} |`)
+  return [header, divider, ...body].join('\n')
+}
+
 /** Result columns for the grid. A row is a list, so a column is known by its place: two may have the same name. */
 export function gridColumns(columns: ResultColumn[], overlay?: StagedOverlay | null): GridColumn[] {
   return columns.map(({ name, kind }, index) => ({
