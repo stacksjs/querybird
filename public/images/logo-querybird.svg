@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="QueryBird logo">
+  <rect width="64" height="64" rx="16" fill="#1747C9"/>
+  <path d="M16 37.5C22.5 23.5 35.5 16.5 49 17.5C43.5 23 39.5 28.5 37 34.5C30.5 33.5 23.5 34.5 16 37.5Z" fill="#FFFFFF"/>
+  <path d="M22 47C27.5 38 35.5 34 48 34.5C42.5 41.5 34.5 46.5 22 47Z" fill="#B9D0FF"/>
+  <circle cx="43.5" cy="23.5" r="2.2" fill="#1747C9"/>
+</svg>

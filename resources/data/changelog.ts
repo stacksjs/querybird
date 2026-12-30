@@ -1,0 +1,110 @@
+export interface ChangelogEntry {
+  version: string
+  date: string
+  title: string
+  items: readonly string[]
+}
+
+export const CHANGELOG: readonly ChangelogEntry[] = [
+  {
+    version: '0.1.0-alpha.6',
+    date: '2026-12-30',
+    title: 'Marketing site, brand mark, and engine request portal',
+    items: [
+      'Built the querybird.org cinema-bento home page and inner pages in Stacks blue.',
+      'Added public /api/plans and /api/engine-requests endpoints isolated to the website database.',
+    ],
+  },
+  {
+    version: '0.1.0-alpha.5',
+    date: '2026-12-30',
+    title: 'AI Assistant, opt-in MCP server, Schema Diagram, and Pro licensing',
+    items: [
+      'Added schema-only AI Assistant right pane with explicit write approval and BYOK keychain storage.',
+      'Added opt-in local MCP JSON-RPC server with SHA-256 hashed bearer tokens and Rule 10 masking.',
+      'Added interactive Schema Diagram tab with Stacks model relations, FK connectors, and SVG export.',
+      'Added Pro ($39) and Lifetime ($149) license activation and Settings tabs.',
+    ],
+  },
+  {
+    version: '0.1.0-alpha.4',
+    date: '2026-12-30',
+    title: 'SingleStore, Vitess, Turso/libSQL, DynamoDB, and Redis',
+    items: [
+      'Added Turso/libSQL Hrana adapter with exact large integers and unsupported-PRAGMA guards.',
+      'Added Redis adapter and keyspace tab built strictly on SCAN (never KEYS).',
+      'Added DynamoDB adapter and item browser with PartiQL support and full-scan warnings.',
+      'Enabled SingleStore and Vitess (port 15306) with shard partial-apply review warnings.',
+    ],
+  },
+  {
+    version: '0.1.0-alpha.3',
+    date: '2026-12-30',
+    title: 'Deep Stacks integration and SSH tunnels',
+    items: [
+      'Added Stacks project auto-discovery, App/Traits/Framework sidebar grouping, and model metadata.',
+      'Added Rule 10 masking for hidden, sensitive, and encrypted columns across grids and MCP.',
+      'Added Raw SQL vs Through the model editing via persistent buddy tinker --serve sessions.',
+      'Added Migrations, Queue, Slow queries, and Audit project tabs plus SSH tunnel profiles.',
+    ],
+  },
+  {
+    version: '0.1.0-alpha.2',
+    date: '2026-12-30',
+    title: 'Safe transactional editing, Explain plans, Structure editor, and CSV/JSON import',
+    items: [
+      'Added staged row editing, SQL review drawer, optimistic conflict rollback, and undo.',
+      'Added Structure tab with reviewed DDL proposals, Explain query plan tab, and Server Processes/Users.',
+    ],
+  },
+  {
+    version: '0.1.0-alpha.1',
+    date: '2026-12-29',
+    title: 'Browse and query SQLite, MySQL, MariaDB, and PostgreSQL',
+    items: [
+      'Built Craft Studio shell, paged DataGrid, CodeEditor with catalog completion, server-side cancel, and CSV/JSON/SQL export.',
+    ],
+  },
+] as const
+
+export interface DownloadArtifact {
+  platform: string
+  arch: string
+  state: string
+  filename: string
+  size: string
+  checksum: string
+  icon: string
+}
+
+export const DOWNLOAD_VERSION = '0.1.0-alpha'
+
+export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
+  {
+    platform: 'macOS',
+    arch: 'Apple Silicon (arm64)',
+    state: 'Available (local build verified)',
+    filename: `QueryBird-${DOWNLOAD_VERSION}-darwin-arm64.dmg`,
+    size: '~116 MB',
+    checksum: 'Published on release',
+    icon: 'i-hugeicons-apple',
+  },
+  {
+    platform: 'Windows',
+    arch: 'x64 (64-bit)',
+    state: 'Beta',
+    filename: `QueryBird-${DOWNLOAD_VERSION}-win-x64.exe`,
+    size: '~118 MB',
+    checksum: 'Published on release',
+    icon: 'i-hugeicons-computer',
+  },
+  {
+    platform: 'Linux',
+    arch: 'x64 AppImage / deb',
+    state: 'Beta',
+    filename: `QueryBird-${DOWNLOAD_VERSION}-linux-x64.AppImage`,
+    size: '~115 MB',
+    checksum: 'Published on release',
+    icon: 'i-hugeicons-terminal',
+  },
+] as const

@@ -256,10 +256,10 @@ export const PLATFORMS = [
 ] as const
 
 export const COMPARISON_LINKS = [
-  { name: 'TablePlus', href: '#pricing' },
-  { name: 'DataGrip', href: '#pricing' },
-  { name: 'DBeaver', href: '#pricing' },
-  { name: 'Beekeeper Studio', href: '#pricing' },
+  { name: 'TablePlus', href: '/compare/tableplus' },
+  { name: 'DataGrip', href: '/compare/datagrip' },
+  { name: 'DBeaver', href: '/compare/dbeaver' },
+  { name: 'Beekeeper Studio', href: '/compare/beekeeper-studio' },
 ] as const
 
 export const PRICING_CARDS = PLANS.map(plan => ({

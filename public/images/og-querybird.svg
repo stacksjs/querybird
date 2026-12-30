@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2F5FE6"/>
+      <stop offset="52%" stop-color="#12275E"/>
+      <stop offset="100%" stop-color="#0B0F1A"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <g transform="translate(88, 92)">
+    <rect width="72" height="72" rx="18" fill="#1747C9" stroke="#7EA3FF" stroke-opacity="0.4"/>
+    <path d="M18 42C25 26 40 18 55 19.5C49 26 44 32 41 39C34 38 26 39 18 42Z" fill="#FFFFFF"/>
+    <path d="M25 53C31 43 40 38 54 39C48 47 39 52.5 25 53Z" fill="#B9D0FF"/>
+  </g>
+  <text x="180" y="142" font-family="Inter, system-ui, sans-serif" font-size="36" font-weight="650" fill="#FFFFFF">QueryBird</text>
+  <text x="88" y="276" font-family="Inter, system-ui, sans-serif" font-size="60" font-weight="650" fill="#FFFFFF">The database app that</text>
+  <text x="88" y="348" font-family="Inter, system-ui, sans-serif" font-size="60" font-weight="650" fill="#7EA3FF">knows your models.</text>
+  <text x="88" y="424" font-family="Inter, system-ui, sans-serif" font-size="26" fill="#CBD5E1">Browse, query and edit eight databases. Free for local databases.</text>
+  <rect x="88" y="486" width="320" height="52" rx="12" fill="#11151B" stroke="#303743"/>
+  <text x="112" y="519" font-family="JetBrains Mono, monospace" font-size="22" fill="#93C5FD">buddy db:open orders</text>
+</svg>
