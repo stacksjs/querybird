@@ -2,7 +2,7 @@
 import { guessEnvironment, parseConnectionUrl } from '../../../app/QueryBird/connection-url'
 import { BADGE_COLORS, startingAccessMode } from '../../../app/QueryBird/connection'
 import { agent } from '../../functions/agent-client'
-import { pickDatabaseFile } from '../../functions/desktop-bridge'
+import { haptic, pickDatabaseFile } from '../../functions/desktop-bridge'
 import { ACCESS_NAMES, DEFAULT_PORTS, ENGINE_NAMES, ENVIRONMENT_NAMES, fileName, OPENS } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -173,9 +173,16 @@ async function attempt(what, work) {
 
 const test = () => attempt('test', async () => {
   testSteps.set([])
-  const { about, steps } = await agent.post('/connections/test', form())
-  testSteps.set(steps ?? [])
-  result.set(`It works. ${ENGINE_NAMES[engine()]} ${about.version.split(/[\s-]/)[0]}${about.encrypted === null ? '' : about.encrypted ? ', encrypted' : ', not encrypted'}.`)
+  try {
+    const { about, steps } = await agent.post('/connections/test', form())
+    testSteps.set(steps ?? [])
+    haptic('success')
+    result.set(`It works. ${ENGINE_NAMES[engine()]} ${about.version.split(/[\s-]/)[0]}${about.encrypted === null ? '' : about.encrypted ? ', encrypted' : ', not encrypted'}.`)
+  }
+  catch (error) {
+    haptic('error')
+    throw error
+  }
 })
 
 const save = () => attempt('save', async () => {

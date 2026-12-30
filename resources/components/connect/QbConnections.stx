@@ -1,13 +1,14 @@
 <script client>
 import { agent } from '../../functions/agent-client'
 import { openDatabaseFile } from '../../functions/commands'
-import { hasMenuBar, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
+import { copyText, hasMenuBar, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
 import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS_SET, placeOf } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const search = state('')
+const sortBy = state('recent')
 const opening = state('')
 const openingProject = state('')
 const removing = state(null)
@@ -16,7 +17,7 @@ const loadingCloud = state('')
 
 const indexedConnections = derived(() => connectionsStore.list().map(connection => ({
   connection,
-  haystack: `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)}`.toLowerCase(),
+  haystack: `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)} ${ENVIRONMENT_NAMES[connection.environment]}`.toLowerCase(),
 })))
 
 const indexedProjects = derived(() => connectionsStore.projects().map(project => ({
@@ -29,11 +30,14 @@ const shown = derived(() => {
     return []
   const env = shellStore.environment()
   const words = search().trim().toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length && env === 'all')
-    return connectionsStore.list()
-  return indexedConnections()
-    .filter(({ connection, haystack }) => (env === 'all' || connection.environment === env) && words.every(word => haystack.includes(word)))
-    .map(({ connection }) => connection)
+  const list = (!words.length && env === 'all')
+    ? connectionsStore.list()
+    : indexedConnections()
+        .filter(({ connection, haystack }) => (env === 'all' || connection.environment === env) && words.every(word => haystack.includes(word)))
+        .map(({ connection }) => connection)
+  if (sortBy() === 'name')
+    return list.toSorted((a, b) => a.name.localeCompare(b.name))
+  return list.toSorted((a, b) => (b.last_opened_at ?? '').localeCompare(a.last_opened_at ?? '') || a.name.localeCompare(b.name))
 })
 
 const shownProjects = derived(() => {
@@ -93,10 +97,45 @@ async function open(connection) {
   opening.set('')
 }
 
+function redactedAddress(connection) {
+  if (connection.engine === 'sqlite')
+    return connection.file_path || ''
+  const auth = connection.username ? `${encodeURIComponent(connection.username)}@` : ''
+  const host = connection.host || '127.0.0.1'
+  const port = connection.port ? `:${connection.port}` : ''
+  const db = connection.database ? `/${connection.database}` : ''
+  return `${connection.engine}://${auth}${host}${port}${db}`
+}
+
+function onSearchKey(event) {
+  if (event.key === 'Escape') {
+    search.set('')
+    return
+  }
+  if (event.key !== 'Enter')
+    return
+  const topConn = shown()[0]
+  if (topConn) {
+    event.preventDefault()
+    if (event.shiftKey)
+      void openNewWindow({ uuid: topConn.uuid, name: topConn.name })
+    else
+      void open(topConn)
+    return
+  }
+  const topProject = shownProjects()[0]
+  if (topProject) {
+    event.preventDefault()
+    void openProject(topProject)
+  }
+}
+
 function menu(at, connection) {
+  const addr = redactedAddress(connection)
   shellStore.menu(at, [
     { label: 'Open', run: () => void open(connection) },
     { label: 'Open in New Window', run: () => void openNewWindow({ uuid: connection.uuid, name: connection.name }) },
+    ...(addr ? [{ label: 'Copy Address (no password)', run: () => void copyText(addr).then(ok => shellStore.say(ok ? 'Copied connection address.' : 'Could not copy to the clipboard.')) }] : []),
     ...(connection.file_path && hasMenuBar() ? [{ label: 'Reveal File in Finder', run: () => void revealInFinder(connection.file_path) }] : []),
     ...(connection.stacks_project_id ? [{ label: 'Discover Deployed Servers…', run: () => void discoverCloud(connection) }] : []),
     { label: 'Edit…', run: () => shellStore.show('connection', { connection }) },
@@ -115,7 +154,11 @@ async function remove() {
 
 <section class="qb-connections" aria-label="Connections">
   <div class="qb-connections-bar">
-    <label class="qb-field-search"><span class="i-hugeicons-search-01" aria-hidden="true"></span><input type="search" placeholder="Search connections" aria-label="Search connections" x-model="search"></label>
+    <label class="qb-field-search"><span class="i-hugeicons-search-01" aria-hidden="true"></span><input type="search" placeholder="Search connections (Enter to open)" aria-label="Search connections" x-model="search" @keydown="onSearchKey($event)"></label>
+    <span class="qb-segmented" role="group" aria-label="Sort connections">
+      <button type="button" :aria-pressed="sortBy() === 'recent' ? 'true' : 'false'" @click="sortBy.set('recent')">Recent</button>
+      <button type="button" :aria-pressed="sortBy() === 'name' ? 'true' : 'false'" @click="sortBy.set('name')">Name</button>
+    </span>
     <span class="flex-1"></span>
     <button type="button" class="qb-button" @click="shellStore.show('connection', { focusUrl: true })">Paste URL</button>
     <button type="button" class="qb-button" @click="openDatabaseFile()">Open File</button>
