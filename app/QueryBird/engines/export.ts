@@ -18,18 +18,23 @@ export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<Result
   let rows = 0
   let bytes = 0
   let columns: ResultColumn[] | undefined
+  let names: string[] | undefined
   const write = (text: string): void => { bytes += Buffer.byteLength(text); file.write(text) }
   try {
     for await (const part of parts) {
       if (!columns) {
         columns = part.columns
+        names = format === 'json' ? uniqueNames(columns) : undefined
         write(opening(columns, format))
       }
       for (const row of part.rows)
-        write(line(row, columns, rows++, dialect, format, table))
+        write(line(row, columns, names, rows++, dialect, format, table))
       await file.flush()
     }
-    write(format === 'json' ? (rows ? '\n]\n' : ']\n') : '')
+    if (!columns && format === 'json')
+      write('[]\n')
+    else
+      write(format === 'json' ? (rows ? '\n]\n' : ']\n') : '')
     await file.end()
     await rename(unfinished, path)
     return { rows, bytes }
@@ -47,13 +52,11 @@ function opening(columns: ResultColumn[], format: ExportFormat): string {
   return format === 'json' ? '[' : ''
 }
 
-function line(row: Value[], columns: ResultColumn[], index: number, dialect: SupportedDialect, format: ExportFormat, table: TableRef | undefined): string {
+function line(row: Value[], columns: ResultColumn[], names: string[] | undefined, index: number, dialect: SupportedDialect, format: ExportFormat, table: TableRef | undefined): string {
   if (format === 'csv')
     return `${row.map(value => value === null ? '' : csvField(typeof value === 'string' ? value : hex(value))).join(',')}\r\n`
-  if (format === 'json') {
-    const names = uniqueNames(columns)
-    return `${index ? ',' : ''}\n  {${row.map((value, at) => `${JSON.stringify(names[at])}: ${jsonValue(value, columns[at]!)}`).join(', ')}}`
-  }
+  if (format === 'json')
+    return `${index ? ',' : ''}\n  {${row.map((value, at) => `${JSON.stringify(names![at])}: ${jsonValue(value, columns[at]!)}`).join(', ')}}`
   const target = quoteTable(table ?? { schema: null, name: 'table_name' }, dialect)
   return `INSERT INTO ${target} (${columns.map(({ name }) => quoteName(name, dialect)).join(', ')}) VALUES (${row.map((value, at) => sqlValue(value, columns[at]!, dialect)).join(', ')});\n`
 }
@@ -92,6 +95,8 @@ function sqlValue(value: Value, { kind }: ResultColumn, dialect: SupportedDialec
     return 'NULL'
   if (typeof value !== 'string')
     return dialect === 'postgres' ? `'\\x${hex(value)}'` : `X'${hex(value)}'`
+  if (kind === 'boolean' && /^(?:true|false|0|1)$/i.test(value))
+    return dialect === 'postgres' ? (value.toLowerCase() === 'true' || value === '1' ? 'TRUE' : 'FALSE') : (value.toLowerCase() === 'true' || value === '1' ? '1' : '0')
   return kind === 'number' && JSON_NUMBER.test(value) ? value : quoteValue(value, dialect)
 }
 

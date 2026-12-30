@@ -82,7 +82,14 @@ function run(database: Database, sql: string): ResultSet {
 }
 
 function* parts(database: Database, sql: string, size: number): Generator<ResultSet> {
-  const names = database.prepare(sql).columnNames
+  const probe = database.prepare(sql)
+  let names: string[]
+  try {
+    names = probe.columnNames
+  }
+  finally {
+    probe.finalize()
+  }
   // Bun iterates over objects, where two columns of one name would become one, so each gets a name of its own.
   const own = names.map((_, index) => `c${index}`)
   const statement = database.prepare(`WITH q(${own.join(', ')}) AS (\n${sql}\n) SELECT * FROM q`)

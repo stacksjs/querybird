@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { exportTo } from '../../app/QueryBird/engines/export'
 import { testPool } from '../engine'
 
 const folder = mkdtempSync(join(tmpdir(), 'querybird-export-'))
@@ -59,4 +60,15 @@ test('a failed or stopped export leaves the old file alone and nothing behind', 
   await expect(save('DELETE FROM people', 'csv', 'kept.csv')).rejects.toThrow('Only a single query')
   expect(await read('kept.csv')).toBe('precious')
   expect(readdirSync(folder).filter(name => name.endsWith('.part'))).toEqual([])
+})
+
+test('an empty stream writes valid JSON and SQL inserts format booleans per dialect', async () => {
+  await exportTo([], 'sqlite', { format: 'json', path: join(folder, 'empty.json') })
+  expect(JSON.parse(await read('empty.json'))).toEqual([])
+
+  const part = { columns: [{ name: 'active', type: 'boolean', kind: 'boolean' as const }], rows: [['true'], ['false']], affected: null }
+  await exportTo([part], 'postgres', { format: 'sql', path: join(folder, 'pg.sql'), table: { schema: null, name: 'flags' } })
+  expect(await read('pg.sql')).toBe('INSERT INTO "flags" ("active") VALUES (TRUE);\nINSERT INTO "flags" ("active") VALUES (FALSE);\n')
+  await exportTo([part], 'mysql', { format: 'sql', path: join(folder, 'my.sql'), table: { schema: null, name: 'flags' } })
+  expect(await read('my.sql')).toBe('INSERT INTO `flags` (`active`) VALUES (1);\nINSERT INTO `flags` (`active`) VALUES (0);\n')
 })
