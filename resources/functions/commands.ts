@@ -30,7 +30,7 @@ export async function openDatabaseFile(): Promise<void> {
 
 const DATABASE_FILE = /\.(?:sqlite3?|db3?)$/i
 const SQL_FILE = /\.sql$/i
-const IMPORT_FILE = /\.(?:csv|json)$/i
+const IMPORT_FILE = /\.(?:csv|json|ndjson|jsonl)$/i
 
 /** Picks the first SQLite database file from a dropped list, if any. */
 export function droppedDatabaseFile(paths: string[]): string | undefined {

@@ -285,7 +285,7 @@ export async function pickDatabaseFile(): Promise<string | undefined> {
 }
 
 export async function pickImportFile(): Promise<string | undefined> {
-  const { canceled, filePaths } = await showOpenDialog({ title: 'Choose a CSV or JSON file to import', filters: [{ name: 'CSV and JSON', extensions: ['csv', 'json'] }] })
+  const { canceled, filePaths } = await showOpenDialog({ title: 'Choose a CSV or JSON file to import', filters: [{ name: 'CSV and JSON', extensions: ['csv', 'json', 'ndjson', 'jsonl'] }] })
   return canceled ? undefined : filePaths[0]
 }
 

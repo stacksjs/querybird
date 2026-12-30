@@ -98,28 +98,44 @@ export async function readImportFile(path: string, format: 'csv' | 'json', optio
       parsed = JSON.parse(text)
     }
     catch (error) {
-      throw new EngineFailure({ message: `The JSON file could not be read: ${(error as Error).message}`, code: 'BAD_IMPORT' })
+      // Fall back to NDJSON / JSON Lines (`{...}\n{...}`) when the file is not a single JSON array.
+      const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0)
+      if (lines.length > 0) {
+        try {
+          parsed = lines.map(line => JSON.parse(line))
+        }
+        catch {
+          throw new EngineFailure({ message: `The JSON file could not be read: ${(error as Error).message}`, code: 'BAD_IMPORT' })
+        }
+      }
+      else {
+        throw new EngineFailure({ message: `The JSON file could not be read: ${(error as Error).message}`, code: 'BAD_IMPORT' })
+      }
     }
     if (!Array.isArray(parsed))
-      throw new EngineFailure({ message: 'JSON import expects an array of row objects.', code: 'BAD_IMPORT' })
+      throw new EngineFailure({ message: 'JSON import expects an array of row objects or NDJSON lines.', code: 'BAD_IMPORT' })
     const colSet = new Set<string>()
-    for (const item of parsed) {
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i]
       if (item && typeof item === 'object' && !Array.isArray(item)) {
         for (const key of Object.keys(item))
           colSet.add(key)
       }
     }
     const columns = [...colSet]
-    const rows = parsed
-      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
-      .map((item) => {
-        const record: Record<string, StagedValue> = {}
-        for (const col of columns) {
-          const val = item[col]
-          record[col] = val === null || val === undefined ? null : typeof val === 'object' ? JSON.stringify(val) : String(val)
-        }
-        return record
-      })
+    const rows: Record<string, StagedValue>[] = []
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i] as Record<string, unknown> | null
+      if (!item || typeof item !== 'object' || Array.isArray(item))
+        continue
+      const record: Record<string, StagedValue> = {}
+      for (let c = 0; c < columns.length; c++) {
+        const col = columns[c]!
+        const val = item[col]
+        record[col] = val === null || val === undefined ? null : typeof val === 'object' ? JSON.stringify(val) : String(val)
+      }
+      rows.push(record)
+    }
     return { columns, rows }
   }
 
@@ -128,14 +144,17 @@ export async function readImportFile(path: string, format: 'csv' | 'json', optio
     return { columns: [], rows: [] }
   const headers = grid[0]!.map((name, index) => name.trim() || `column_${index + 1}`)
   const emptyAsNull = options.emptyAsNull !== false
-  const rows = grid.slice(1).map((values) => {
+  const rowCount = grid.length - 1
+  const rows: Record<string, StagedValue>[] = new Array(rowCount)
+  for (let r = 0; r < rowCount; r++) {
+    const values = grid[r + 1]!
     const record: Record<string, StagedValue> = {}
     for (let index = 0; index < headers.length; index++) {
       const raw = values[index]
       record[headers[index]!] = raw === undefined || (emptyAsNull && raw === '') ? null : raw
     }
-    return record
-  })
+    rows[r] = record
+  }
   return { columns: headers, rows }
 }
 
@@ -168,10 +187,10 @@ export async function previewImportFile(path: string, format: 'csv' | 'json', op
         const chunk = await handle.read(scanBuf, 0, scanBuf.length, pos)
         if (chunk.bytesRead <= 0)
           break
-        for (let k = 0; k < chunk.bytesRead; k++) {
-          if (scanBuf[k] === 0x0A)
-            newlines++
-        }
+        const view = chunk.bytesRead === scanBuf.length ? scanBuf : scanBuf.subarray(0, chunk.bytesRead)
+        let idx = -1
+        while ((idx = view.indexOf(0x0A, idx + 1)) !== -1)
+          newlines++
         pos += chunk.bytesRead
       }
       return { format, columns: headers, sample, totalRows: Math.max(sample.length, newlines - 1) }

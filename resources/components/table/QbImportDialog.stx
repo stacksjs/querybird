@@ -49,7 +49,7 @@ effect(() => {
     const initialPath = typeof shellStore.subject().initialPath === 'string' ? shellStore.subject().initialPath : ''
     batch(() => {
       path.set(initialPath)
-      format.set(/\.json$/i.test(initialPath) ? 'json' : 'csv')
+      format.set(/\.(?:json|ndjson|jsonl)$/i.test(initialPath) ? 'json' : 'csv')
       emptyAsNull.set(true)
       preview.set(null)
       confirmName.set('')
@@ -67,7 +67,7 @@ async function browse() {
   if (!chosen)
     return
   path.set(chosen)
-  format.set(/\.json$/i.test(chosen) ? 'json' : 'csv')
+  format.set(/\.(?:json|ndjson|jsonl)$/i.test(chosen) ? 'json' : 'csv')
   await loadPreview()
 }
 

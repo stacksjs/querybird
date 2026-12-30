@@ -133,5 +133,20 @@ describe('Section 9 safety guarantees in the engine', () => {
       ['101', 'paid', 'O\'Neil'],
       ['102', 'draft', 'from json'],
     ])
+
+    // NDJSON / JSON Lines support and fast SIMD preview on large (>256 KB) CSV files
+    const ndjsonPath = join(folder, 'stream.ndjson')
+    await Bun.write(ndjsonPath, '{"id":103,"status":"paid","total":50,"note":"line 1"}\n{"id":104,"status":"draft","total":75,"note":"line 2"}\n')
+    const ndjsonData = await readImportFile(ndjsonPath, 'json')
+    expect(ndjsonData.rows.length).toBe(2)
+    expect(ndjsonData.rows[1]!.note).toBe('line 2')
+
+    const largeCsvPath = join(folder, 'large.csv')
+    const line = '1,paid,1000,some reasonably long sample note text for padding\n'
+    await Bun.write(largeCsvPath, `id,status,total,note\n${line.repeat(6000)}`)
+    const largePreview = await previewImportFile(largeCsvPath, 'csv')
+    expect(largePreview.columns).toEqual(['id', 'status', 'total', 'note'])
+    expect(largePreview.sample.length).toBe(20)
+    expect(largePreview.totalRows).toBe(6000)
   })
 })
