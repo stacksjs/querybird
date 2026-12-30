@@ -1,0 +1,27 @@
+<script server>
+import { homeCss } from '../../data/home-css'
+import { buildHomeStructuredData } from '../../data/structuredData'
+import { siteBootScript } from '../../data/theme'
+
+const structuredJson = JSON.stringify(buildHomeStructuredData())
+</script>
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QueryBird - The database app that knows your models</title>
+    <meta name="description" content="Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.">
+    <link rel="canonical" href="https://querybird.org/">
+    <style>{!! homeCss !!}</style>
+    <script type="application/ld+json">{!! structuredJson !!}</script>
+  </head>
+  <body class="site" data-home-bento="true">
+    <a href="#main-content" class="sr-only focus:not-sr-only">Skip to content</a>
+    <SiteHeader />
+    <main id="main-content" tabindex="-1">
+      @yield('content')
+    </main>
+    <script>{!! siteBootScript !!}</script>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+<header class="site-nav" aria-label="Primary navigation">
+  <a href="/" class="site-brand">
+    <span class="i-hugeicons-database" aria-hidden="true" style="color: var(--bento-accent)"></span>
+    <span>QueryBird</span>
+  </a>
+  <nav class="site-nav-links" aria-label="Sections">
+    <a href="#explorer">Features</a>
+    <a href="#engines">Engines</a>
+    <a href="#workflow">Stacks</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <span class="site-nav-spacer"></span>
+  <button id="qb-site-theme" type="button" class="qb-cta-btn" style="height: 2rem; padding: 0 0.75rem; font-size: 12.5px" aria-label="Switch light or dark theme">
+    <span class="i-hugeicons-sun-03" aria-hidden="true"></span>
+    <span>Theme</span>
+  </button>
+  <a href="#download" class="qb-cta-btn qb-cta-btn--main" style="height: 2rem; padding: 0 0.9rem; font-size: 12.5px">Download</a>
+</header>

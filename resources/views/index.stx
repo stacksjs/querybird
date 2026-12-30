@@ -1,41 +1,331 @@
-@extends('default')
+@extends('site')
 @section('content')
 <script server>
-/**
- * The starter page `buddy new` gives every app, at `/`.
- *
- * The document around it is `layouts/default.stx`, its <head> is
- * `resources/partials/head.stx`, and each row of the list is the `NextStep`
- * component from `resources/components`. Replace this file with your own
- * homepage and keep the three beside it.
- */
-import { config } from '@stacksjs/config'
+import { ENGINE_CARDS } from '../data/engines'
+import { highlightCli, highlightSql, highlightTs } from '../data/highlight'
+import {
+  COMPARISON_LINKS,
+  EXPLORER_TABS,
+  HERO_MODEL_LINES,
+  HERO_WINDOW_CUES,
+  HOME_FAQS,
+  PILLARS,
+  PLATFORMS,
+  PRICING_CARDS,
+  WORKFLOW_STEPS,
+} from '../data/home'
 
-const appName = config.app.name || 'My App'
+const heroWindow = HERO_WINDOW_CUES.map(cue => ({
+  ...cue,
+  chars: cue.text.length,
+  durMs: cue.typed ? 560 : 280,
+  html: cue.kind === 'sql' ? highlightSql(cue.text) : highlightCli(cue.text),
+}))
 
-const nextSteps = [
-  { icon: 'i-hugeicons-file-edit', title: 'Edit this page', path: 'resources/views/index.stx' },
-  { icon: 'i-hugeicons-layout-01', title: 'Shape the document', path: 'resources/views/layouts/default.stx' },
-  { icon: 'i-hugeicons-database-01', title: 'Define a model', path: 'app/Models' },
-  { icon: 'i-hugeicons-route-01', title: 'Add an API route', path: 'routes/api.ts' },
-  { icon: 'i-hugeicons-settings-02', title: 'Configure the app', path: 'config/app.ts' },
-]
+const heroModel = HERO_MODEL_LINES.map(row => ({
+  ...row,
+  html: highlightTs(row.code),
+}))
+
+const explorer = EXPLORER_TABS.map(tab => ({
+  ...tab,
+  html: tab.codeKind === 'sql' ? highlightSql(tab.code) : tab.codeKind === 'ts' ? highlightTs(tab.code) : highlightCli(tab.code),
+}))
+
+const snippetHtml = highlightCli('buddy db:open orders')
 </script>
-<div class="flex flex-col justify-center mx-auto px-6 py-16 max-w-2xl min-h-screen">
-  <p class="font-medium text-neutral-500 text-sm dark:text-neutral-400">Your app is running</p>
-  <h1 class="mt-2 font-semibold text-4xl tracking-tight">{{ appName }}</h1>
-  <p class="mt-4 text-neutral-600 dark:text-neutral-300">
-    Start with <code class="px-1.5 py-0.5 text-sm bg-neutral-200 dark:bg-neutral-800 rounded">./buddy dev</code>, then make it yours.
-  </p>
 
-  <ul class="mt-10 border-neutral-200 border-t dark:border-neutral-800">
-    @foreach(nextSteps as step)
-      <NextStep :icon="step.icon" :title="step.title" :path="step.path" />
+<div class="home-bento">
+  {{-- Band 1: 3-column full-viewport cinema hero --}}
+  <section class="home-hero" aria-label="QueryBird overview">
+    <input type="checkbox" id="hero-pause" class="hero-pause-input" aria-label="Pause hero animation">
+
+    <div class="bento-pane hero-pitch">
+      <span class="hero-pill">
+        <span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
+        Free for local databases
+      </span>
+
+      <div class="hero-pitch-main">
+        <h1 class="hero-title">The database app that knows your models.</h1>
+        <p class="hero-lead">
+          Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.
+        </p>
+        <div class="hero-actions">
+          <a href="#download" class="qb-cta-btn qb-cta-btn--main">
+            <span>Download</span>
+            <span class="qb-cta-arrow" aria-hidden="true"><span class="i-hugeicons-arrow-right-01"></span></span>
+          </a>
+          <a href="#workflow" class="qb-cta-btn">See the Stacks features</a>
+        </div>
+        <pre class="hero-snippet"><code>{!! snippetHtml !!}</code></pre>
+        <div class="hero-platforms">
+          <span>Runs on</span>
+          @foreach(PLATFORMS as platform)
+            <span style="display: inline-flex; align-items: center; gap: 4px">
+              <span class="{{ platform.icon }}" aria-hidden="true"></span>
+              <span>{{ platform.name }}</span>
+            </span>
+          @endforeach
+        </div>
+      </div>
+    </div>
+
+    <div class="bento-pane hero-backdrop hero-desktop-card">
+      <label for="hero-pause" class="hero-pause-btn"></label>
+      <div class="demo-window" role="img" aria-label="QueryBird workspace editing shop orders with state validation and SQL review">
+        <div class="demo-chrome">
+          <span class="demo-dot"></span>
+          <span class="demo-dot"></span>
+          <span class="demo-dot"></span>
+          <span style="margin-left: 6px; color: #e3e8f1">shop / orders</span>
+          <span style="margin-left: auto">Local · Confirm writes</span>
+        </div>
+        <div class="demo-body">
+          @foreach(heroWindow as cue)
+            <div
+              class="demo-line demo-line--{{ cue.kind }} term-anim"
+              style="--delay: {{ cue.delayMs }}ms; --dur: {{ cue.durMs }}ms; --chars: {{ cue.chars }}"
+            >{!! cue.html !!}</div>
+          @endforeach
+        </div>
+        <div class="demo-status">
+          <span>1-300 of 12,431</span>
+          <span>4 ms · MySQL 8.4</span>
+          <span>0 pending changes</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bento-pane hero-backdrop hero-backdrop--right hero-model-card">
+      <div class="demo-window" role="img" aria-label="Order.ts Stacks model definition lighting up in lockstep">
+        <div class="demo-chrome">
+          <span style="color: #e3e8f1">Order.ts</span>
+          <span style="margin-left: auto">app/Models</span>
+        </div>
+        <div class="demo-body" style="gap: 4px; padding: 12px">
+          @foreach(heroModel as row)
+            <div
+              class="model-line {{ row.tone ? 'model-glow model-glow--' + row.tone : '' }}"
+              style="{{ row.highlightAtMs ? '--delay: ' + row.highlightAtMs + 'ms' : '' }}"
+            >
+              <span class="model-ln">{{ row.line }}</span>
+              <span>{!! row.html !!}</span>
+            </div>
+          @endforeach
+        </div>
+        <div class="demo-status">
+          <span>History recorded</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {{-- Band 2: Zero-JS radio explorer tabs --}}
+  <section id="explorer" class="bento-pane" aria-label="Feature explorer">
+    <div class="inline-lead-group">
+      <h2>Your data, and what it means.</h2>
+      <p class="inline-lead-muted"> Tables, queries, migrations and servers in one window.</p>
+    </div>
+
+    @foreach(explorer as tab, idx)
+      <input type="radio" name="qb-explorer" id="exp-{{ tab.id }}" class="tab-radio" {{ idx === 0 ? 'checked' : '' }}>
     @endforeach
-  </ul>
 
-  <p class="mt-10 text-neutral-500 text-sm dark:text-neutral-400">
-    <a class="underline underline-offset-4 hover:text-neutral-900 dark:hover:text-neutral-100" href="https://stacksjs.com/docs">Read the Stacks docs</a>
-  </p>
+    <div class="tab-pills" role="tablist">
+      @foreach(explorer as tab)
+        <label for="exp-{{ tab.id }}" class="tab-pill">{{ tab.label }}</label>
+      @endforeach
+    </div>
+
+    <div class="explorer-panels">
+      @foreach(explorer as tab)
+        <div class="explorer-panel" data-panel="{{ tab.id }}">
+          <div style="display: grid; gap: 0.9rem">
+            <p style="margin: 0; font-size: 16px; font-weight: 500">{{ tab.headline }}</p>
+            <ul style="margin: 0; padding-left: 1.15rem; display: grid; gap: 0.45rem; color: var(--bento-muted)">
+              @foreach(tab.facts as fact)
+                <li>{{ fact }}</li>
+              @endforeach
+            </ul>
+          </div>
+          <div class="code-card">
+            <div class="code-card-head">{{ tab.panelTitle }}</div>
+            <pre><code>{!! tab.html !!}</code></pre>
+          </div>
+        </div>
+      @endforeach
+    </div>
+  </section>
+
+  {{-- Band 3: Eight engines, each with its honest status --}}
+  <section id="engines" class="bento-pane" aria-label="Supported databases">
+    <div class="inline-lead-group">
+      <h2>Open what Stacks opens.</h2>
+      <p class="inline-lead-muted"> Eight database families, each labelled with how it is tested.</p>
+    </div>
+
+    <div class="engines-grid">
+      @foreach(ENGINE_CARDS as eng)
+        <article class="engine-card">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <strong>{{ eng.name }}</strong>
+            <span class="{{ eng.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
+          </div>
+          <span class="engine-status">{{ eng.status }}</span>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ eng.summary }}</p>
+        </article>
+      @endforeach
+    </div>
+  </section>
+
+  {{-- Band 4: 6-step interactive workflow accordion + dot-grid stage --}}
+  <section id="workflow" aria-label="Stacks workflow">
+    @foreach(WORKFLOW_STEPS as step, idx)
+      <input type="radio" name="qb-workflow" id="{{ step.id }}" class="step-radio" {{ idx === 0 ? 'checked' : '' }}>
+    @endforeach
+
+    <div class="workflow-split">
+      <div class="bento-pane">
+        <div class="inline-lead-group">
+          <h2>From a cell to a migration.</h2>
+          <p class="inline-lead-muted"> Six steps that stay connected to your app code.</p>
+        </div>
+        <div class="workflow-steps">
+          @foreach(WORKFLOW_STEPS as step, idx)
+            <label for="{{ step.id }}" class="workflow-step-label">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span style="color: var(--bento-muted); font-family: var(--bento-mono); font-size: 12px">0{{ idx + 1 }}</span>
+                <strong style="font-weight: 550">{{ step.title }}</strong>
+              </div>
+              <div class="workflow-step-cmd">{{ step.command }}</div>
+            </label>
+          @endforeach
+        </div>
+      </div>
+
+      <div class="bento-pane dot-stage">
+        @foreach(WORKFLOW_STEPS as step)
+          <div class="demo-window stage-card" data-stage="{{ step.id }}">
+            <div class="demo-chrome">
+              <span class="demo-dot"></span>
+              <span class="demo-dot"></span>
+              <span class="demo-dot"></span>
+              <span style="margin-left: 6px; color: #e3e8f1">{{ step.stageTitle }}</span>
+            </div>
+            <div class="demo-body">
+              <div class="demo-line demo-line--sql">$ {{ step.command }}</div>
+              @foreach(step.lines as line)
+                <div class="demo-line">{{ line }}</div>
+              @endforeach
+            </div>
+          </div>
+        @endforeach
+      </div>
+    </div>
+  </section>
+
+  {{-- Band 5: Platforms and Price pair --}}
+  <section id="pricing" class="pair-grid" aria-label="Platforms and pricing">
+    <div id="download" class="bento-pane">
+      <div class="inline-lead-group">
+        <h2>Native on your desk.</h2>
+        <p class="inline-lead-muted"> Mac, Windows and Linux from one Craft shell.</p>
+      </div>
+      <div style="display: grid; gap: 10px">
+        @foreach(PLATFORMS as platform)
+          <div class="engine-card" style="display: flex; align-items: center; justify-content: space-between">
+            <span style="display: inline-flex; align-items: center; gap: 8px">
+              <span class="{{ platform.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
+              <strong>{{ platform.name }}</strong>
+            </span>
+            <span class="engine-status">{{ platform.state }}</span>
+          </div>
+        @endforeach
+      </div>
+    </div>
+
+    <div class="bento-pane">
+      <div class="inline-lead-group">
+        <h2>Simple pricing.</h2>
+        <p class="inline-lead-muted"> Free for local databases forever. Pay once for Pro.</p>
+      </div>
+      <div class="pricing-grid">
+        @foreach(PRICING_CARDS as plan)
+          <article class="price-card">
+            <strong>{{ plan.name }}</strong>
+            <div class="price-amount">{{ plan.price }}</div>
+            <p style="margin: 0; font-size: 13px; color: var(--bento-muted)">{{ plan.summary }}</p>
+            <ul style="margin: 4px 0 0; padding-left: 1.1rem; font-size: 12.5px; color: var(--bento-muted); display: grid; gap: 4px">
+              @foreach(plan.features as feat)
+                <li>{{ feat }}</li>
+              @endforeach
+            </ul>
+            <span style="margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 550; color: var(--bento-accent)">{{ plan.ctaLabel }}</span>
+          </article>
+        @endforeach
+      </div>
+    </div>
+  </section>
+
+  {{-- Band 6: Eight safety and craft pillars --}}
+  <section class="bento-pane" aria-label="Safety and craft pillars">
+    <div class="inline-lead-group">
+      <h2>Safe by default.</h2>
+      <p class="inline-lead-muted"> Built so you never lose a row or leak a secret.</p>
+    </div>
+    <div class="pillars-grid">
+      @foreach(PILLARS as pillar)
+        <div class="pillar-item">
+          <span class="{{ pillar.icon }} pillar-icon" aria-hidden="true"></span>
+          <strong>{{ pillar.title }}</strong>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ pillar.summary }}</p>
+        </div>
+      @endforeach
+    </div>
+  </section>
+
+  {{-- Band 7: FAQ + Close --}}
+  <section id="faq" class="pair-grid" aria-label="Questions and download">
+    <div class="bento-pane">
+      <div class="inline-lead-group">
+        <h2>Questions, answered.</h2>
+      </div>
+      <div class="faq-list">
+        @foreach(HOME_FAQS as item)
+          <details name="qb-faq">
+            <summary>{{ item.question }}</summary>
+            <p>{{ item.answer }}</p>
+          </details>
+        @endforeach
+      </div>
+    </div>
+
+    <div class="bento-pane" style="display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem">
+      <div>
+        <div class="inline-lead-group">
+          <h2>Ready for your local databases.</h2>
+          <p class="inline-lead-muted"> Open a SQLite file, paste a DATABASE_URL, or click any Stacks project.</p>
+        </div>
+        <div class="hero-actions">
+          <a href="#download" class="qb-cta-btn qb-cta-btn--main">
+            <span>Download QueryBird</span>
+            <span class="qb-cta-arrow" aria-hidden="true"><span class="i-hugeicons-arrow-right-01"></span></span>
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <p style="margin: 0 0 8px; font-size: 12.5px; color: var(--bento-muted)">Coming from another client</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          @foreach(COMPARISON_LINKS as link)
+            <a href="{{ link.href }}" class="tab-pill" style="text-decoration: none; color: inherit">{{ link.name }}</a>
+          @endforeach
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <SiteFooter />
 </div>
 @endsection
