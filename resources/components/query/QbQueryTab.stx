@@ -31,6 +31,9 @@ const transaction = state(false)
 const result = derived(() => results()[which()])
 const writes = derived(() => asking()?.writes ?? [])
 const dialect = () => workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+const plan = state(null)
+const planError = state('')
+const pane = state('results')
 
 let startedAt = 0
 let ticker
@@ -93,7 +96,10 @@ function show(tab) {
   // Set first: the editor reports the new text at once, and it belongs to the new tab.
   shown = tab.id
   shellStore.inspected.set(null)
-  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
+  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'explain': () => explainHere(), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
+  plan.set(null)
+  planError.set('')
+  pane.set('results')
   if (!sessions.has(tab.id)) {
     const session = new QuerySession(agent, workspaceStore.connection().uuid, tab.id, (changed, what) => {
       if (changed === sessions.get(shown))
@@ -161,9 +167,44 @@ function run(sql, base) {
   if (!session || session.running)
     return
   chosen.delete(shown)
+  pane.set('results')
   editor()?.setDiagnostics([])
   void session.run(sql, base, preferencesStore.values().queryLimit || null)
 }
+
+async function explainHere() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || running())
+    return
+  const text = editor().getValue()
+  const { from, to } = editor().getSelection()
+  const sql = from !== to ? text.slice(from, to) : statementAt(text, to, dialect())?.sql ?? ''
+  if (!sql.trim())
+    return
+  planError.set('')
+  pane.set('plan')
+  try {
+    const res = await agent.post(`/connections/${id}/explain`, { tab: shown, sql })
+    plan.set(res)
+    shellStore.status.set({ rows: 'Query plan', ms: res.ms })
+  }
+  catch (error) {
+    plan.set(null)
+    planError.set(error.message)
+  }
+}
+
+const planText = derived(() => {
+  const current = plan()
+  if (!current)
+    return ''
+  if (current.format === 'table') {
+    const headers = (current.columns ?? []).map(col => col.name).join(' | ')
+    const lines = (current.rows ?? []).map(row => row.map(cell => cell === null ? 'NULL' : String(cell)).join(' | '))
+    return [headers, ...lines].filter(Boolean).join('\n')
+  }
+  return typeof current.raw === 'string' ? current.raw : JSON.stringify(current.raw, null, 2)
+})
 
 /** What is selected, or else the statement the caret is in. */
 function runHere() {
@@ -251,6 +292,7 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
     <button :show="!running()" type="button" class="qb-button" data-kind="main" title="Run the statement at the caret, or what is selected" @click="runHere()"><span class="i-hugeicons-play" aria-hidden="true"></span>Run</button>
     <button :show="running()" type="button" class="qb-button" data-kind="danger" @click="sessions.get(shown)?.stop()"><span class="i-hugeicons-stop" aria-hidden="true"></span><span :text="elapsed() ? 'Stop · ' + elapsed() : 'Stop'"></span></button>
     <button type="button" class="qb-quiet" :disabled="running()" @click="run(editor().getValue(), 0)">Run Everything</button>
+    <button type="button" class="qb-quiet" :disabled="running()" title="Show the execution plan without running writes" @click="explainHere()">Explain</button>
     <span :if="transaction()" class="qb-tag" data-kind="production" title="What it changed is not final until you run COMMIT.">Transaction open</span>
     <span class="flex-1"></span>
     <button type="button" class="qb-quiet" @click="format()">Format</button>
@@ -273,15 +315,18 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
           <button type="button" class="qb-button" data-kind="danger" @click="asking().again()">Run It</button>
         </div>
         <div :if="refused()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span><span class="qb-notice-text" :text="refused()"></span></div>
-        <div :if="results().length > 1" class="qb-result-tabs" role="toolbar" aria-label="Results">
-          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="'Result ' + (index + 1)"></span></button>
+        <div :if="results().length > 1 || plan() || planError()" class="qb-result-tabs" role="toolbar" aria-label="Results">
+          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="pane() === 'results' && which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pane.set('results'); pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="'Result ' + (index + 1)"></span></button>
+          <button :if="plan() || planError()" type="button" class="qb-quiet" :aria-pressed="pane() === 'plan' ? 'true' : 'false'" @click="pane.set('plan')">Plan</button>
         </div>
-        <div :if="result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
-        <div :show="result()?.columns.length" class="qb-grid">
+        <div :if="pane() === 'plan' && planError()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="planError()"></span></div>
+        <pre :if="pane() === 'plan' && plan()" class="qb-plan" :text="planText()"></pre>
+        <div :if="pane() === 'results' && result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
+        <div :show="pane() === 'results' && result()?.columns.length" class="qb-grid">
           <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.values().rowHeight" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @context="cellMenu($event)" />
         </div>
-        <div :if="!result() && !asking() && !refused()" class="qb-empty"><p class="qb-muted" :text="running() ? 'Running…' : 'Results appear here.'"></p></div>
-        <div :if="result() && !result().problem && !result().columns.length && !running()" class="qb-empty"><strong :text="result().affected === null ? 'Done' : plural(result().affected, 'row') + ' changed'"></strong></div>
+        <div :if="pane() === 'results' && !result() && !asking() && !refused()" class="qb-empty"><p class="qb-muted" :text="running() ? 'Running…' : 'Results appear here.'"></p></div>
+        <div :if="pane() === 'results' && result() && !result().problem && !result().columns.length && !running()" class="qb-empty"><strong :text="result().affected === null ? 'Done' : plural(result().affected, 'row') + ' changed'"></strong></div>
       </div>
     </SplitPane>
   </div>

@@ -82,6 +82,7 @@ export function shellCommands(): Command[] {
 
     { id: 'query.run', title: 'Run Statement', menu: 'Query', hint: 'Mod+Enter', when: inQuery, run: act('run') },
     { id: 'query.all', title: 'Run Everything', menu: 'Query', hint: 'Shift+Mod+Enter', when: inQuery, run: act('run-all') },
+    { id: 'query.explain', title: 'Explain Statement', menu: 'Query', when: inQuery, run: act('explain') },
     { id: 'query.stop', title: 'Stop', menu: 'Query', shortcut: 'cmd+.', when: inTab, run: act('stop') },
     { id: 'query.format', title: 'Format', menu: 'Query', shortcut: 'cmd+shift+f', when: inQuery, run: act('format') },
     { id: 'query.save', title: 'Save Query or Review Changes', menu: 'Query', shortcut: 'cmd+s', when: inTab, run: () => inQuery() ? shellStore.act('save') : shellStore.act('review') },

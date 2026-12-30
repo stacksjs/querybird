@@ -208,6 +208,7 @@ function pin(id, pinned) {
       .qb-insert-fields label { display: grid; gap: 3px; font-size: 11px; color: var(--qb-muted); }
       .qb-dialog-wide { width: min(44rem, calc(100vw - 48px)); }
       .qb-sql-preview { margin: 0; max-height: 18rem; overflow: auto; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--qb-border); background: var(--qb-surface-muted); font-family: var(--qb-mono); font-size: 12px; white-space: pre-wrap; user-select: text; cursor: text; }
+      .qb-plan { flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; border-top: 1px solid var(--qb-border); font-family: var(--qb-mono); font-size: 12px; white-space: pre-wrap; user-select: text; cursor: text; }
       .qb-type { opacity: .75; }
       .qb-inspector dd { margin: 2px 0 0; max-height: 18rem; overflow-y: auto; font-family: var(--qb-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
       .qb-inspector dd[data-empty="true"] { font-style: italic; color: var(--qb-muted); }
