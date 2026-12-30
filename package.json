@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.0.0",
   "private": true,
-  "description": "Querybird",
+  "description": "A database app for Mac, Windows and Linux that understands your Stacks models.",
   "engines": {
     "bun": "1.4.4"
   },
@@ -25,6 +25,10 @@
     "format": "./buddy format",
     "format:check": "./buddy format:check",
     "serve": "./buddy serve",
+    "desktop:dev": "bun scripts/desktop.ts dev:desktop",
+    "desktop:build": "bun scripts/desktop.ts build:desktop",
+    "desktop:migrations": "bun scripts/desktop.ts generate:migrations",
+    "desktop:migrate": "bun scripts/desktop.ts migrate",
     "make": "./buddy make",
     "make:component": "./buddy make:component",
     "make:function": "./buddy make:function",

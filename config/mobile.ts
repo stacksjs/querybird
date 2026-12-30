@@ -3,10 +3,10 @@ import { env } from '@stacksjs/env'
 
 export default {
   ios: {
-    appName: env.APP_NAME ?? 'Querybird',
+    appName: env.APP_NAME ?? 'QueryBird',
     // A placeholder the App Store rejects on purpose: replace it with your own
     // reverse-DNS id before the first build you mean to ship.
-    bundleId: 'com.example.querybird',
+    bundleId: 'org.querybird.app',
     version: '1.0.0',
     buildNumber: '1',
     deploymentTarget: '16.0',
@@ -23,9 +23,9 @@ export default {
     },
   },
   android: {
-    appName: env.APP_NAME ?? 'Querybird',
+    appName: env.APP_NAME ?? 'QueryBird',
     // Replace with your own reverse-DNS package name before releasing to Google Play.
-    packageName: 'com.example.querybird',
+    packageName: 'org.querybird.app',
     version: '1.0.0',
     versionCode: 1,
     url: env.APP_URL,

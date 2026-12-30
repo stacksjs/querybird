@@ -21,10 +21,10 @@ const config: BunPressOptions = {
   nav: [],
 
   markdown: {
-    title: `${env.APP_NAME || 'Querybird'} Documentation`,
+    title: `${env.APP_NAME || 'QueryBird'} Documentation`,
     meta: {
       description: '',
-      author: env.APP_NAME || 'Querybird',
+      author: env.APP_NAME || 'QueryBird',
     },
     syntaxHighlightTheme: 'github-dark',
     toc: {

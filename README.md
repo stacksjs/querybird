@@ -1,4 +1,4 @@
-# Querybird
+# QueryBird
 
 A [Stacks](https://stacksjs.com) application.
 

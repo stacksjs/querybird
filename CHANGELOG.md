@@ -1,1 +1,1 @@
-# Querybird Changelog
+# QueryBird Changelog

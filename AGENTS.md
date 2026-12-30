@@ -56,6 +56,32 @@ Requires Bun >= 1.3.0 and SQLite >= 3.47.2. TypeScript throughout.
 
 ---
 
+## QueryBird rules
+
+Read `docs/plan.md` before non-trivial work. It holds the decisions, the models, the
+screens and the phases.
+
+- **Two databases, never mixed.** The app's own tables are in `app/Models/Desktop`, the
+  website's in `app/Models/Site`. Add every new model to `config/schema.ts`. Commands for
+  the app's database go through `bun run desktop:migrations`, `desktop:migrate`,
+  `desktop:dev` and `desktop:build`; plain `./buddy` is the website.
+- **User databases are not QueryBird's.** They are opened by the engine code in
+  `app/QueryBird/engines` with explicit connections, never through the ORM.
+- **Safety is not optional** (plan, section 9): edits are reviewed as SQL, matched on key
+  and original values, applied in one transaction, and production starts read-only. A
+  password is never stored in a table, a log or a URL.
+- **Values from a database are shown as text**, never as HTML.
+- **Improve the source.** Something missing or broken in Stacks, stx, Craft or
+  bun-query-builder is fixed in that repo, with a test, pushed to its `origin/main` and
+  released with `bun run release:patch` once its CI is green. Never patch `node_modules`,
+  vendor a copy or work around it here.
+- **Never cut a 1.0 or a major version** without Chris's approval. Publishing this
+  repository, deploying, releasing the app and opening the checkout each need a separate
+  go-ahead.
+- **One heavy build at a time**, one database engine at a time, and stop what you started.
+
+---
+
 ## Repository map
 
 | Path | What lives here |

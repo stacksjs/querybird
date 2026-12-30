@@ -1,5 +1,7 @@
 import type { DatabaseConfig } from '@stacksjs/types'
 import { env } from '@stacksjs/env'
+import { schema, schemaModels } from './schema'
+
 /**
  * **Database Configuration**
  *
@@ -25,7 +27,7 @@ export default {
   connections: {
     sqlite: {
       // SQLite requires a file path, not a database name
-      database: env.DB_DATABASE_PATH || 'database/stacks.sqlite',
+      database: env.DB_DATABASE_PATH || 'database/querybird.sqlite',
       prefix: '',
     },
 
@@ -166,6 +168,9 @@ export default {
      * Override for one run with `STACKS_INCLUDE_FRAMEWORK_MODELS=1`.
      */
     includeFrameworkDefaults: false,
+
+    // The desktop app and the site each have their own tables (config/schema.ts).
+    include: schemaModels[schema],
   },
 
   /**

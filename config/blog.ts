@@ -48,14 +48,14 @@ const siteUrl = appUrl && !/^https?:\/\//.test(appUrl) ? `https://${appUrl}` : a
 
 const config: BlogConfig = {
   subdomain: 'blog',
-  title: `${env.APP_NAME || 'Querybird'} Blog`,
+  title: `${env.APP_NAME || 'QueryBird'} Blog`,
   description: '',
   postsPerPage: 10,
   enableComments: false,
   enableRss: true,
   enableSitemap: true,
   enableSearch: false,
-  author: env.APP_NAME || 'Querybird',
+  author: env.APP_NAME || 'QueryBird',
   ...(siteUrl && { url: siteUrl }),
   nav: [
     { text: 'Home', link: '/' },

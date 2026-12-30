@@ -44,6 +44,7 @@ dist*
 # so it showed as untracked after every run.
 **/database/stacks_testing.sqlite
 **/database/stacks.sqlite
+**/database/querybird*.sqlite
 **/database/*.sqlite-wal
 **/database/*.sqlite-shm
 # The fast test reset (`truncateSqliteFast`) keeps a migrated copy beside the

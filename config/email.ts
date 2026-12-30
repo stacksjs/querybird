@@ -3,7 +3,7 @@ import { env } from '@stacksjs/env'
 
 export default {
   from: {
-    name: env.MAIL_FROM_NAME || 'Querybird',
+    name: env.MAIL_FROM_NAME || 'QueryBird',
     address: env.MAIL_FROM_ADDRESS || 'hello@example.com',
   },
 
