@@ -72,7 +72,7 @@ async function chooseTls(target: ConnectionTarget): Promise<boolean> {
   catch (error) {
     // A wrong password is the answer, not a reason to send it again unprotected.
     if (!/tls|ssl/i.test(`${(error as { code?: string }).code} ${(error as Error).message}`))
-      throw failure(error, '')
+      throw unreachable(error, target)
     return false
   }
   finally {
@@ -110,7 +110,7 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
   }
   catch (error) {
     await sql.close({ timeout: 0 }).catch(() => {})
-    throw failure(error, '')
+    throw unreachable(error, target)
   }
 
   let running: { cancel: () => unknown } | undefined
@@ -285,6 +285,14 @@ function textOrBytes(value: Uint8Array): Value {
   catch {
     return value
   }
+}
+
+/** Nobody at the address and nobody by that name look the same to the client, so this names what to check. */
+function unreachable(error: unknown, target: ConnectionTarget): EngineFailure {
+  if (!/CONNECTION_REFUSED$/.test((error as { code?: string }).code ?? ''))
+    return failure(error, '')
+  const place = `${target.host || 'localhost'}:${target.port || (target.engine === 'postgres' ? 5432 : 3306)}`
+  return new EngineFailure({ message: `Nothing answers at ${place}. Check that the server is running and the address is right.`, code: 'UNREACHABLE' })
 }
 
 function failure(error: unknown, sql: string): EngineFailure {

@@ -123,7 +123,7 @@ for (const { name, url } of servers) {
 
     test.each([
       ['a user it does not know', { username: 'nobody', password: 'wrong' }, /nobody/],
-      ['a port nothing listens on', { port: 1 }, /connect/i],
+      ['a port nothing listens on', { port: 1 }, /Nothing answers at 127\.0\.0\.1:1\./],
       ['a database that is not there', { database: 'qb_missing' }, /qb_missing/],
     ])('says plainly why it cannot connect: %s', async (_, change, reason) => {
       await expect(pool.test({ ...target, ...change })).rejects.toThrow(reason)

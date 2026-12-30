@@ -1,0 +1,59 @@
+import type { ConnectionRow } from './connections'
+import type { ConnectionTarget } from './engines/types'
+import Connection from '../Models/Desktop/Connection'
+import { ACCESS_MODES, ENGINES, environmentOf, startingAccessMode, TLS_MODES } from './connection'
+import { findConnection, secretName, targetOf } from './connections'
+import { runtime } from './runtime'
+
+/** What the form sends. The password is only here on its way to the keychain. */
+interface ConnectionForm extends Record<string, unknown> { id?: string, password?: string }
+
+const text = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
+
+/** The form as columns, keeping only the fields its engine uses. */
+export function columnsOf(form: ConnectionForm) {
+  const file = form.engine === 'sqlite'
+  const environment = environmentOf(form.environment)
+  return {
+    name: text(form.name) ?? '',
+    engine: ENGINES.find(engine => engine === form.engine) ?? String(form.engine) as never,
+    file_path: file ? text(form.filePath) : null,
+    host: file ? null : text(form.host),
+    port: file ? null : Number(form.port) || null,
+    username: file ? null : text(form.username),
+    database: file ? null : text(form.database),
+    tls_mode: TLS_MODES.find(mode => mode === form.tlsMode) ?? 'prefer',
+    environment,
+    access_mode: ACCESS_MODES.find(mode => mode === form.accessMode) ?? startingAccessMode(environment),
+    color: text(form.color),
+  }
+}
+
+export async function saveConnection(form: ConnectionForm, existing?: ConnectionRow): Promise<object> {
+  const columns = columnsOf(form)
+  if (existing)
+    existing.update(columns as never)
+  const connection = existing ?? Connection.create({ ...columns, position: Connection.count() } as never) as unknown as ConnectionRow
+  const uuid = connection.uuid!
+
+  // An empty field is a password that was not typed. `null` is one that was removed.
+  if (form.password || form.password === null) {
+    const name = secretName(uuid)
+    if (form.password)
+      await runtime.secrets.set(name, form.password)
+    else
+      await runtime.secrets.delete(name)
+    Connection.where('id', connection.id).update({ secret_ref: form.password ? name : null } as never)
+  }
+  // What is open was opened with the old settings.
+  if (existing)
+    runtime.pool.close(uuid)
+  return findConnection(uuid).toJSON()
+}
+
+/** What to connect to for a test: the form, with the saved password when none was typed. */
+export async function targetOfForm(form: ConnectionForm): Promise<ConnectionTarget> {
+  const typed = await targetOf({ ...columnsOf(form), secret_ref: null } as unknown as ConnectionRow)
+  const saved = form.id && !form.password ? await targetOf(findConnection(form.id)) : undefined
+  return { ...typed, password: form.password || saved?.password }
+}

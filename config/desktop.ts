@@ -25,6 +25,8 @@ export default {
     },
     agent: {
       entry: 'app/Desktop/Agent.ts',
+      // Every open database runs outside the app, so a query can be stopped and cannot take the window with it.
+      processes: { engine: 'app/Desktop/Engine.ts' },
       views: 'resources/desktop',
       // The library first: the framework's dashboard has components with the same names.
       components: ['resources/components', 'node_modules/@stacksjs/components/src/ui'],

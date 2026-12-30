@@ -1,12 +1,15 @@
 import type { WebviewAgentModule } from '@stacksjs/desktop-build'
+import { runtime } from '../QueryBird/runtime'
 
 /**
  * QueryBird inside the framework's desktop launcher, which owns the port, the
- * single instance, the session cookie and the migrations. Engine workers,
- * tunnels and project sessions start from here.
+ * single instance, the session cookie and the migrations.
  */
 export default {
   start({ origin }) {
     console.error(`[querybird] agent ready at ${origin}`)
+  },
+  stop() {
+    runtime.pool.closeAll()
   },
 } satisfies WebviewAgentModule

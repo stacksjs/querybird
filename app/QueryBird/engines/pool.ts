@@ -64,7 +64,13 @@ class EngineProcess {
 }
 
 export type OpenedConnection = EngineRequests['open']['result']
-interface OpenConnection { target: ConnectionTarget, about: OpenedConnection, processes: Map<string, Promise<EngineProcess>> }
+interface OpenConnection {
+  target: ConnectionTarget
+  about: OpenedConnection
+  processes: Map<string, Promise<EngineProcess>>
+  /** SQLite only: started ahead, so the first query of a new tab does not wait for a process. */
+  spare?: Promise<EngineProcess>
+}
 
 /**
  * Every database that is open, by connection id. A server connection has one
@@ -79,7 +85,9 @@ export class EnginePool {
   async open(id: string, target: ConnectionTarget): Promise<OpenedConnection> {
     this.close(id)
     const { process, about } = await this.launch(target)
-    this.connections.set(id, { target, about, processes: new Map([[keyOf(target, BROWSE), Promise.resolve(process)]]) })
+    const connection: OpenConnection = { target, about, processes: new Map([[keyOf(target, BROWSE), Promise.resolve(process)]]) }
+    this.connections.set(id, connection)
+    this.prepare(id, connection)
     return about
   }
 
@@ -136,7 +144,7 @@ export class EnginePool {
   close(id: string): void {
     const connection = this.connections.get(id)
     this.connections.delete(id)
-    for (const process of connection?.processes.values() ?? [])
+    for (const process of [...connection?.processes.values() ?? [], ...connection?.spare ? [connection.spare] : []])
       void process.then(running => running.end(new EngineFailure({ message: 'This connection was closed.', code: 'CLOSED' })), () => {})
   }
 
@@ -161,9 +169,27 @@ export class EnginePool {
       if (connection.processes.get(key) === current)
         connection.processes.delete(key)
     }
-    const launched = this.launch(connection.target).then(({ process }) => process)
+    const launched = this.next(id, connection)
     connection.processes.set(key, launched)
     return launched
+  }
+
+  /** The spare process if it is still good, or else a new one. */
+  private async next(id: string, connection: OpenConnection): Promise<EngineProcess> {
+    const spare = connection.spare
+    connection.spare = undefined
+    const ready = await spare?.catch(() => undefined)
+    const process = ready && !ready.ended ? ready : (await this.launch(connection.target)).process
+    this.prepare(id, connection)
+    return process
+  }
+
+  private prepare(id: string, connection: OpenConnection): void {
+    if (connection.target.engine !== 'sqlite' || connection.spare || this.connections.get(id) !== connection)
+      return
+    connection.spare = this.launch(connection.target).then(({ process }) => process)
+    // A failure shows when the process is needed and started again.
+    connection.spare.catch(() => {})
   }
 
   private async launch(target: ConnectionTarget): Promise<{ process: EngineProcess, about: OpenedConnection }> {
