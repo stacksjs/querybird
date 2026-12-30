@@ -7,7 +7,10 @@ import { route } from '@stacksjs/router'
 route.get('/connections', 'Actions/Desktop/Connections/IndexAction')
 route.post('/connections', 'Actions/Desktop/Connections/StoreAction')
 route.post('/connections/test', 'Actions/Desktop/Connections/TestAction')
+route.post('/connections/reorder', 'Actions/Desktop/Connections/ReorderAction')
+route.post('/groups', 'Actions/Desktop/Connections/GroupsAction')
 route.patch('/connections/{id}', 'Actions/Desktop/Connections/UpdateAction')
+route.patch('/connections/{id}/access-mode', 'Actions/Desktop/Connections/AccessModeAction')
 route.delete('/connections/{id}', 'Actions/Desktop/Connections/DestroyAction')
 route.post('/connections/{id}/open', 'Actions/Desktop/Connections/OpenAction')
 route.post('/connections/{id}/close', 'Actions/Desktop/Connections/CloseAction')
@@ -18,6 +21,7 @@ route.put('/connections/{id}/workspace', 'Actions/Desktop/Workspaces/SaveAction'
 route.put('/connections/{id}/view', 'Actions/Desktop/Workspaces/SaveViewAction')
 
 route.post('/connections/{id}/rows', 'Actions/Desktop/Rows/PageAction')
+route.post('/connections/{id}/rows/related', 'Actions/Desktop/Rows/RelatedAction')
 route.post('/connections/{id}/count', 'Actions/Desktop/Rows/CountAction')
 route.get('/connections/{id}/value', 'Actions/Desktop/Rows/ValueAction')
 
@@ -35,6 +39,7 @@ route.post('/connections/{id}/changes/{changeSetId}/undo', 'Actions/Desktop/Chan
 route.post('/connections/{id}/structure/propose', 'Actions/Desktop/Structure/ProposeAction')
 route.post('/connections/{id}/structure/apply', 'Actions/Desktop/Structure/ApplyAction')
 
+route.get('/connections/{id}/transfers', 'Actions/Desktop/Transfers/IndexAction')
 route.post('/connections/{id}/import/preview', 'Actions/Desktop/Transfers/PreviewAction')
 route.post('/connections/{id}/import', 'Actions/Desktop/Transfers/ImportAction')
 
@@ -44,6 +49,7 @@ route.get('/connections/{id}/users', 'Actions/Desktop/Server/UsersAction')
 
 route.get('/queries', 'Actions/Desktop/Library/IndexAction')
 route.post('/queries', 'Actions/Desktop/Library/StoreAction')
+route.post('/queries/folders', 'Actions/Desktop/Library/FoldersAction')
 route.delete('/queries/{id}', 'Actions/Desktop/Library/DestroyAction')
 
 route.get('/ssh', 'Actions/Desktop/Ssh/IndexAction')
@@ -62,6 +68,7 @@ route.post('/connections/{id}/structure/migration', 'Actions/Desktop/Projects/Cr
 route.post('/connections/{id}/models/open-file', 'Actions/Desktop/Projects/OpenModelFileAction')
 route.get('/connections/{id}/cloud-targets', 'Actions/Desktop/Projects/CloudTargetsAction')
 route.get('/connections/{id}/framework/{kind}', 'Actions/Desktop/Projects/FrameworkViewAction')
+route.post('/connections/{id}/framework/queue/retry', 'Actions/Desktop/Projects/QueueRetryAction')
 route.post('/connections/{id}/to-stacks', 'Actions/Desktop/Projects/ToStacksAction')
 
 route.post('/connections/{id}/redis/scan', 'Actions/Desktop/Engines/RedisScanAction')

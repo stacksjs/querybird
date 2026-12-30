@@ -57,11 +57,21 @@ export default new Action({
       } as never)
 
       const startedAt = new Date().toISOString()
+      const BATCH_SIZE = 500
+      let insertedTotal = 0
+      let elapsedMs = 0
       try {
-        const result = await runtime.pool.request(id, 'import', 'importRows', { lane: 'import', table, columns, rows: mappedRows })
-        Transfer.where('id', transfer.id).update({ status: 'completed', progress: 100, rows_done: result.inserted } as never)
-        QueryRun.create({ body: `IMPORT ${format.toUpperCase()} (${result.inserted} rows) INTO ${table.name}`, status: 'ok', source: 'import', durationMs: Math.round(result.ms), affectedRows: result.inserted, startedAt, connection_id: connection.id } as never)
-        return { transfer: Transfer.find(transfer.id)!.toJSON(), ...result }
+        for (let from = 0; from < mappedRows.length; from += BATCH_SIZE) {
+          const slice = mappedRows.slice(from, from + BATCH_SIZE)
+          const res = await runtime.pool.request(id, 'import', 'importRows', { lane: 'import', table, columns, rows: slice })
+          insertedTotal += res.inserted
+          elapsedMs += res.ms
+          const progress = mappedRows.length ? Math.min(100, Math.round((insertedTotal / mappedRows.length) * 100)) : 100
+          Transfer.where('id', transfer.id).update({ progress, rows_done: insertedTotal } as never)
+        }
+        Transfer.where('id', transfer.id).update({ status: 'completed', progress: 100, rows_done: insertedTotal } as never)
+        QueryRun.create({ body: `IMPORT ${format.toUpperCase()} (${insertedTotal} rows) INTO ${table.name}`, status: 'ok', source: 'import', durationMs: Math.round(elapsedMs), affectedRows: insertedTotal, startedAt, connection_id: connection.id } as never)
+        return { transfer: Transfer.find(transfer.id)!.toJSON(), inserted: insertedTotal, ms: Math.round(elapsedMs * 10) / 10 }
       }
       catch (error) {
         const detail = detailOf(error)

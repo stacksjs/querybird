@@ -43,8 +43,9 @@ export default new Action({
       if (kind === 'queue') {
         const jobs = await safeQueryRows(id, 'SELECT * FROM jobs ORDER BY id DESC LIMIT 100')
         const failed = await safeQueryRows(id, 'SELECT * FROM failed_jobs ORDER BY id DESC LIMIT 100')
-        const batches = await safeQueryRows(id, 'SELECT * FROM job_batches ORDER BY id DESC LIMIT 50')
-        return { kind, jobs: jobs.rows, failedJobs: failed.rows, batches: batches.rows, available: jobs.exists || failed.exists }
+        const batches = await safeQueryRows(id, 'SELECT * FROM job_batches ORDER BY created_at DESC LIMIT 50')
+        const batchesFallback = batches.exists ? batches : await safeQueryRows(id, 'SELECT * FROM job_batches LIMIT 50')
+        return { kind, jobs: jobs.rows, failedJobs: failed.rows, batches: batchesFallback.rows, available: jobs.exists || failed.exists || batchesFallback.exists }
       }
 
       if (kind === 'slow-queries') {
