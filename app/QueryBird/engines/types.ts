@@ -31,7 +31,36 @@ export interface EngineError {
   code?: string
   /** Where in the statement the database found the mistake, counted in characters from 0. */
   offset?: number
+  /** Which staged operation failed during `applyChanges` (0-based). */
+  operationIndex?: number
   cancelled?: boolean
+}
+
+export interface ProcessInfo {
+  id: string
+  user: string
+  database: string
+  state: string
+  query: string
+  host: string
+  time: string
+}
+
+export interface DatabaseUser {
+  name: string
+  host?: string
+  superuser?: boolean
+  canLogin?: boolean
+  locked?: boolean
+  detail?: string
+}
+
+export interface ExplainResult {
+  format: 'json' | 'table'
+  raw: unknown
+  columns?: ResultColumn[]
+  rows?: Cell[][]
+  ms: number
 }
 
 export interface ResultSet {

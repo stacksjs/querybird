@@ -2,7 +2,9 @@ import type { EngineRequest, EngineRequests } from './protocol'
 import type { ConnectionTarget, EngineConnection, RunEvent, Session } from './types'
 import { Buffer } from 'node:buffer'
 import { readCatalog, scanStatements } from 'bun-query-builder/inspect'
+import { changeScript, sqlLiteral } from '../sql/changes'
 import { reviewScript } from '../sql/policy'
+import { quoteName, quoteTable } from '../sql/select'
 import { cellOf, keptValue } from './cells'
 import { detailOf, EngineFailure } from './errors'
 import { exportTo } from './export'
@@ -106,6 +108,180 @@ export function createWorker() {
     async value({ ref }: EngineRequests['value']['args']): Promise<EngineRequests['value']['result']> {
       const value = keptValue(ref)
       return value === undefined ? null : typeof value === 'string' ? { text: value } : { base64: Buffer.from(value).toString('base64') }
+    },
+    async applyChanges({ lane: name, operations }: EngineRequests['applyChanges']['args']): Promise<EngineRequests['applyChanges']['result']> {
+      const { dialect } = opened()
+      if (target!.readonly)
+        throw new EngineFailure({ message: 'This connection is read-only, so changes cannot be applied.', code: 'READ_ONLY' })
+      if (!operations.length)
+        return { applied: 0, sql: '', ms: 0 }
+      const plan = changeScript(operations, dialect)
+      const { session } = await lane(name)
+      const started = performance.now()
+      await session.query('BEGIN')
+      try {
+        for (let index = 0; index < plan.statements.length; index++) {
+          const op = operations[index]!
+          let res
+          try {
+            res = await session.query(plan.statements[index]!)
+          }
+          catch (error) {
+            const detail = detailOf(error)
+            throw new EngineFailure({ ...detail, operationIndex: index })
+          }
+          if ((op.kind === 'update' || op.kind === 'delete') && res.affected !== 1) {
+            throw new EngineFailure({
+              message: res.affected === 0
+                ? `Row ${index + 1} in ${op.table.name} was changed or deleted by someone else. Refresh to see the current row; no changes were applied.`
+                : `Statement ${index + 1} in ${op.table.name} matched ${res.affected} rows instead of 1. Rolled back so nothing unexpected changed.`,
+              code: 'CONFLICT',
+              operationIndex: index,
+            })
+          }
+        }
+        await session.query('COMMIT')
+        return { applied: plan.statements.length, sql: plan.sql, ms: Math.round((performance.now() - started) * 10) / 10 }
+      }
+      catch (error) {
+        await session.query('ROLLBACK').catch(() => {})
+        throw error
+      }
+    },
+    async explain({ lane: name, sql }: EngineRequests['explain']['args']): Promise<EngineRequests['explain']['result']> {
+      const { dialect } = opened()
+      const statements = scanStatements(sql, dialect)
+      if (statements.length !== 1)
+        throw new EngineFailure({ message: 'Select a single statement to explain.', code: 'SINGLE_STATEMENT' })
+      const statement = statements[0]!
+      const { session } = await lane(name)
+      const started = performance.now()
+      const ms = (): number => Math.round((performance.now() - started) * 10) / 10
+      if (dialect === 'sqlite') {
+        const res = await session.query(`EXPLAIN QUERY PLAN\n${statement.sql}`)
+        return { format: 'table', columns: res.columns, rows: res.rows.map(row => row.map(cellOf)), raw: res.rows, ms: ms() }
+      }
+      const query = dialect === 'postgres' ? `EXPLAIN (FORMAT JSON)\n${statement.sql}` : `EXPLAIN FORMAT=JSON\n${statement.sql}`
+      const res = await session.query(query)
+      const first = res.rows[0]?.[0]
+      const text = typeof first === 'string' ? first : ''
+      let raw: unknown = text
+      try {
+        raw = JSON.parse(text)
+      }
+      catch { /* keep text */ }
+      return { format: 'json', raw, ms: ms() }
+    },
+    async importRows({ lane: name, table, columns, rows }: EngineRequests['importRows']['args']): Promise<EngineRequests['importRows']['result']> {
+      const { dialect } = opened()
+      if (target!.readonly)
+        throw new EngineFailure({ message: 'This connection is read-only, so rows cannot be imported.', code: 'READ_ONLY' })
+      if (!rows.length || !columns.length)
+        return { inserted: 0, ms: 0 }
+      const { session } = await lane(name)
+      const targetTable = quoteTable(table, dialect)
+      const colNames = columns.map(col => quoteName(col.name, dialect)).join(', ')
+      const started = performance.now()
+      const chunk = 200
+      await session.query('BEGIN')
+      try {
+        for (let from = 0; from < rows.length; from += chunk) {
+          const slice = rows.slice(from, from + chunk)
+          const tuples = slice.map(row => `(${columns.map(col => sqlLiteral(row[col.name] ?? null, col.kind, dialect)).join(', ')})`).join(',\n')
+          await session.query(`INSERT INTO ${targetTable} (${colNames}) VALUES\n${tuples}`)
+        }
+        await session.query('COMMIT')
+        return { inserted: rows.length, ms: Math.round((performance.now() - started) * 10) / 10 }
+      }
+      catch (error) {
+        await session.query('ROLLBACK').catch(() => {})
+        throw error
+      }
+    },
+    async processes(): Promise<EngineRequests['processes']['result']> {
+      const { dialect } = opened()
+      if (dialect === 'sqlite')
+        return { supported: false, processes: [] }
+      const { session } = await lane(BROWSE)
+      if (dialect === 'postgres') {
+        const rows = await session.objects(
+          `SELECT pid::text AS id, COALESCE(usename, '') AS "user", COALESCE(datname, '') AS database, COALESCE(state, '') AS state, COALESCE(query, '') AS query, COALESCE(client_addr::text, 'local') AS host, COALESCE(EXTRACT(EPOCH FROM (now() - query_start))::int::text || ' s', '') AS time FROM pg_stat_activity WHERE pid <> pg_backend_pid() ORDER BY query_start DESC NULLS LAST`,
+          [],
+        ) as Record<string, unknown>[]
+        return { supported: true, processes: rows.map(r => ({ id: String(r.id ?? ''), user: String(r.user ?? ''), database: String(r.database ?? ''), state: String(r.state ?? ''), query: String(r.query ?? ''), host: String(r.host ?? ''), time: String(r.time ?? '') })) }
+      }
+      const rows = await session.objects('SHOW FULL PROCESSLIST', []) as Record<string, unknown>[]
+      return {
+        supported: true,
+        processes: rows.map(r => ({
+          id: String(r.Id ?? r.id ?? ''),
+          user: String(r.User ?? r.user ?? ''),
+          database: String(r.db ?? r.Db ?? ''),
+          state: String(r.State ?? r.Command ?? ''),
+          query: String(r.Info ?? ''),
+          host: String(r.Host ?? ''),
+          time: r.Time !== undefined && r.Time !== null ? `${r.Time} s` : '',
+        })),
+      }
+    },
+    async killProcess({ pid }: EngineRequests['killProcess']['args']): Promise<EngineRequests['killProcess']['result']> {
+      const { dialect } = opened()
+      if (target!.readonly)
+        throw new EngineFailure({ message: 'This connection is read-only, so server queries cannot be stopped from here.', code: 'READ_ONLY' })
+      if (!/^\d+$/.test(pid))
+        throw new EngineFailure({ message: 'Process ID must be a number.', code: 'INVALID_PID' })
+      if (dialect === 'sqlite')
+        return { killed: false }
+      const { session } = await lane(BROWSE)
+      if (dialect === 'postgres') {
+        const res = await session.query(`SELECT pg_cancel_backend(${pid})`)
+        return { killed: res.rows[0]?.[0] === 'true' }
+      }
+      await session.query(`KILL QUERY ${pid}`)
+      return { killed: true }
+    },
+    async users(): Promise<EngineRequests['users']['result']> {
+      const { dialect } = opened()
+      if (dialect === 'sqlite')
+        return { supported: false, users: [] }
+      const { session } = await lane(BROWSE)
+      if (dialect === 'postgres') {
+        const rows = await session.objects(
+          `SELECT rolname AS name, rolsuper AS superuser, rolcanlogin AS can_login, rolcreatedb AS create_db, rolcreaterole AS create_role FROM pg_roles ORDER BY rolname`,
+          [],
+        ) as Record<string, unknown>[]
+        return {
+          supported: true,
+          users: rows.map(r => ({
+            name: String(r.name ?? ''),
+            superuser: r.superuser === true || r.superuser === 't' || r.superuser === 'true',
+            canLogin: r.can_login === true || r.can_login === 't' || r.can_login === 'true',
+            detail: [
+              (r.superuser === true || r.superuser === 't' || r.superuser === 'true') ? 'superuser' : '',
+              (r.create_db === true || r.create_db === 't' || r.create_db === 'true') ? 'createdb' : '',
+              (r.create_role === true || r.create_role === 't' || r.create_role === 'true') ? 'createrole' : '',
+            ].filter(Boolean).join(', '),
+          })),
+        }
+      }
+      try {
+        const rows = await session.objects(`SELECT User AS name, Host AS host, account_locked AS locked FROM mysql.user ORDER BY User, Host`, []) as Record<string, unknown>[]
+        return {
+          supported: true,
+          users: rows.map(r => ({
+            name: String(r.name ?? ''),
+            host: String(r.host ?? ''),
+            locked: String(r.locked ?? '').toUpperCase() === 'Y',
+          })),
+        }
+      }
+      catch {
+        const rows = await session.objects(`SELECT CURRENT_USER() AS name`, []) as Record<string, unknown>[]
+        return {
+          supported: true,
+          users: rows.map(r => ({ name: String(r.name ?? ''), detail: 'Limited privileges (showing current user)' })),
+        }
+      }
     },
     close: async () => connection?.close(),
   }

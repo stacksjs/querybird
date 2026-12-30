@@ -1,5 +1,6 @@
+import type { ColumnMeta, StagedOperation, StagedValue } from '../sql/changes'
 import type { TableRef } from '../sql/select'
-import type { Catalog, ConnectionTarget, EngineError, RunEvent } from './types'
+import type { Catalog, ConnectionTarget, DatabaseUser, EngineError, ExplainResult, ProcessInfo, RunEvent } from './types'
 
 /** What the agent asks an engine process, and what comes back. */
 export interface EngineRequests {
@@ -12,6 +13,18 @@ export interface EngineRequests {
   /** Writes a query's whole result to a file. `table` is the one SQL inserts go into. */
   export: { args: { lane: string, sql: string, ordered: boolean, format: ExportFormat, path: string, table?: TableRef }, result: { rows: number, bytes: number } }
   value: { args: { ref: string }, result: { text: string } | { base64: string } | null }
+  /** Applies staged row edits in one transaction; rolls back completely on conflict or error. */
+  applyChanges: { args: { lane: string, operations: StagedOperation[] }, result: { applied: number, sql: string, ms: number } }
+  /** Explains a single statement without running writes. */
+  explain: { args: { lane: string, sql: string }, result: ExplainResult }
+  /** Inserts imported rows in a single transaction. */
+  importRows: { args: { lane: string, table: TableRef, columns: ColumnMeta[], rows: Record<string, StagedValue>[] }, result: { inserted: number, ms: number } }
+  /** Lists active server processes/sessions. */
+  processes: { args: Record<string, never>, result: { supported: boolean, processes: ProcessInfo[] } }
+  /** Cancels or terminates a running process on the server. */
+  killProcess: { args: { pid: string }, result: { killed: boolean } }
+  /** Lists database users/roles. */
+  users: { args: Record<string, never>, result: { supported: boolean, users: DatabaseUser[] } }
 }
 export const EXPORT_FORMATS = ['csv', 'json', 'sql'] as const
 export type ExportFormat = typeof EXPORT_FORMATS[number]
