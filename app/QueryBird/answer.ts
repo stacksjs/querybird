@@ -2,9 +2,9 @@ import { response } from '@stacksjs/router'
 import { detailOf, EngineFailure } from './engines/errors'
 
 /** A database's complaint is an answer with its message and position, not a broken app. */
-export async function answer(work: () => unknown): Promise<Response> {
+export async function answer(work: () => unknown, status: 200 | 201 = 200): Promise<Response> {
   try {
-    return response.json(await work() ?? {})
+    return response.json(await work() ?? {}, status)
   }
   catch (error) {
     if (error instanceof EngineFailure)

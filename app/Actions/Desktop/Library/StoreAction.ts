@@ -12,7 +12,11 @@ export default new Action({
   handle(request) {
     return answer(() => {
       const uuid = request.get<string | undefined>('id')
-      const columns = { title: String(request.get('title') ?? '').trim(), body: String(request.get('body') ?? ''), favorite: Boolean(request.get('favorite')) }
+      const title = String(request.get('title') ?? '').trim()
+      if (!title)
+        throw new EngineFailure({ message: 'Give the query a name.', code: 'INCOMPLETE' })
+      const favorite = request.get<boolean | undefined>('favorite')
+      const columns = { title, body: String(request.get('body') ?? ''), ...(favorite === undefined ? {} : { favorite: Boolean(favorite) }) }
       if (uuid) {
         const query = SavedQuery.where('uuid', uuid).first()
         if (!query)
@@ -21,7 +25,7 @@ export default new Action({
         return { query: SavedQuery.find(query.id)!.toJSON() }
       }
       const connection = request.get('connection') ? findConnection(String(request.get('connection'))) : undefined
-      return { query: SavedQuery.create({ ...columns, ...(connection ? { connection_id: connection.id, engine: connection.engine } : {}) } as never).toJSON() }
+      return { query: SavedQuery.create({ ...columns, favorite: Boolean(favorite), ...(connection ? { connection_id: connection.id, engine: connection.engine } : {}) } as never).toJSON() }
     })
   },
 })

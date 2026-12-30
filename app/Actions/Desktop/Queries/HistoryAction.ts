@@ -14,7 +14,9 @@ export default new Action({
       const runs = QueryRun.where('connection_id', findConnection(request.getParam('id')).id)
       if (search)
         runs.where('body', 'like', `%${search}%`)
-      return { runs: runs.orderByDesc('id').limit(200).get().map(row => row.toJSON()) }
+      const found = runs.orderByDesc('id').limit(200).get().map(row => row.toJSON())
+      const needle = search.toLowerCase()
+      return { runs: /[%_]/.test(search) ? found.filter(row => String(row.body ?? '').toLowerCase().includes(needle)) : found }
     })
   },
 })
