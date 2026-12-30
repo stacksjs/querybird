@@ -16,7 +16,7 @@ import WorkspaceTab from '../Models/Desktop/WorkspaceTab'
 import { EngineFailure } from './engines/errors'
 import { defaultPortOf } from './engines/server'
 import { runtime } from './runtime'
-import { readProjectModels } from './stacks/models'
+import { readProjectModels, SENSITIVE_COLUMN_NAMES } from './stacks/models'
 
 const byUuid = (uuid: string) => Connection.where('uuid', uuid).first()
 /** A saved connection with its model's methods. */
@@ -39,24 +39,27 @@ export function projectOf(connection: ConnectionRow): ReturnType<typeof StacksPr
 }
 
 export function maskedColumnsForTable(connection: ConnectionRow, tableName: string): Set<string> {
+  const masked = new Set<string>(SENSITIVE_COLUMN_NAMES)
   const project = projectOf(connection)
   if (!project?.path)
-    return new Set()
+    return masked
   const models = readProjectModels(project.path)
   const model = models.find(m => m.table.toLowerCase() === tableName.toLowerCase())
-  if (!model)
-    return new Set()
-  return new Set(model.maskedColumns.map(c => c.toLowerCase()))
+  if (model) {
+    for (const col of model.maskedColumns)
+      masked.add(col.toLowerCase())
+  }
+  return masked
 }
 
-/** Collects every hidden/sensitive/encrypted column across models referenced in a SQL query (or the whole project when unspecified). */
+/** Collects every hidden/sensitive/encrypted column across models referenced in a SQL query plus well-known credential columns. */
 export function maskedColumnsForSql(connection: ConnectionRow, sql: string): Set<string> {
+  const masked = new Set<string>(SENSITIVE_COLUMN_NAMES)
   const project = projectOf(connection)
   if (!project?.path)
-    return new Set()
+    return masked
   const models = readProjectModels(project.path)
   const lowerSql = sql.toLowerCase()
-  const masked = new Set<string>()
   for (const model of models) {
     if (!model.maskedColumns.length)
       continue

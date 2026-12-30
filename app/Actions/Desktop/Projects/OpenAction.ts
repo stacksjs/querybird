@@ -42,10 +42,10 @@ export default new Action({
         project = StacksProject.create({
           path: absPath,
           name: info.name,
-          registry_id: info.registryId ?? null,
-          stacks_version: info.stacksVersion ?? null,
+          registryId: info.registryId ?? null,
+          stacksVersion: info.stacksVersion ?? null,
           capabilities: JSON.stringify(info.capabilities),
-          last_seen_at: now,
+          lastSeenAt: now,
         } as never)
       }
 

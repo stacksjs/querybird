@@ -110,9 +110,9 @@ export default new Action({
         assistant_thread_id: thread.id,
         role: 'assistant',
         body: reply.body,
-        tool_calls: JSON.stringify(reply.proposals),
-        input_tokens: reply.inputTokens ?? null,
-        output_tokens: reply.outputTokens ?? null,
+        toolCalls: JSON.stringify(reply.proposals),
+        inputTokens: reply.inputTokens ?? null,
+        outputTokens: reply.outputTokens ?? null,
       } as never)
 
       return {

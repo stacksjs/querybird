@@ -21,9 +21,9 @@ export default new Action({
 
       const record = McpToken.create({
         name,
-        token_hash: tokenHash,
+        tokenHash,
         permission,
-        connection_ids: Array.isArray(connectionIds) ? JSON.stringify(connectionIds.map(String)) : null,
+        connectionIds: Array.isArray(connectionIds) ? JSON.stringify(connectionIds.map(String)) : null,
       } as never)
 
       return {

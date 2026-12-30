@@ -1,5 +1,5 @@
 <script client>
-import { legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/models'
+import { isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/models'
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
 import { changesStore } from '../../stores/changes'
@@ -49,7 +49,7 @@ function isColumnRevealed(about, colName) {
 function isMaskedField(about, colName, cell) {
   const model = currentModel()
   const attr = model?.attributes.find(a => a.column === colName || a.name === colName)
-  const isSensitive = Boolean(attr && (attr.hidden || attr.sensitive || attr.encrypted))
+  const isSensitive = Boolean((attr && (attr.hidden || attr.sensitive || attr.encrypted)) || isSensitiveColumnName(colName))
   return isSensitive && !isColumnRevealed(about, colName) && cellText(cell) === MASKED_PLACEHOLDER
 }
 
@@ -127,7 +127,7 @@ const fields = derived(() => {
     const attr = model?.attributes.find(a => a.column === name || a.name === name)
     const stateChoices = legalNextStates(model, name, typeof text === 'string' ? text : null)
     const choices = stateChoices ?? attr?.enumValues ?? null
-    const sensitive = Boolean(attr && (attr.hidden || attr.sensitive || attr.encrypted))
+    const sensitive = Boolean((attr && (attr.hidden || attr.sensitive || attr.encrypted)) || isSensitiveColumnName(name))
     const revealed = isColumnRevealed(about, name)
     const maskedLocked = sensitive && !revealed && text === MASKED_PLACEHOLDER
     return {

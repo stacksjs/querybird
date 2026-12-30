@@ -352,7 +352,7 @@ async function executeMcpTool(token: McpTokenRow, name: string, args: Record<str
       body: sanitizeSqlForHistory(sql),
       status: 'running',
       source: 'mcp',
-      started_at: startedAt,
+      startedAt,
     } as never)
 
     const limit = Math.min(Math.max(1, Number(args.limit) || 100), 500)

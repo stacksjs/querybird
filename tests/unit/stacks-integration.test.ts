@@ -9,7 +9,7 @@ import { sanitizeSqlForHistory } from '../../app/QueryBird/history'
 import { sqlToStacksCode } from '../../app/QueryBird/sql/to-stacks'
 import { buildSshArgs } from '../../app/QueryBird/ssh'
 import { discoverStacksProjects } from '../../app/QueryBird/stacks/discover'
-import { classifyTable, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, parseModelSource, pluralizeSnake, readProjectModels } from '../../app/QueryBird/stacks/models'
+import { classifyTable, isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, parseModelSource, pluralizeSnake, readProjectModels } from '../../app/QueryBird/stacks/models'
 import { inspectMigrations, parseQueryBirdUri, previewModelColumnAddition } from '../../app/QueryBird/stacks/project-ops'
 
 describe('Stacks project integration core', () => {
@@ -254,6 +254,12 @@ export default defineModel({
 
     expect(sanitizeSqlForHistory(`UPDATE users SET password = 'hunter2', email = 'a@b.co' WHERE id = 1`))
       .toBe(`UPDATE users SET password = '••••••••', email = 'a@b.co' WHERE id = 1`)
+
+    // Standalone credential columns are recognized for Rule 10 masking even without a Stacks model
+    expect(isSensitiveColumnName('password_hash')).toBe(true)
+    expect(isSensitiveColumnName('API_KEY')).toBe(true)
+    expect(isSensitiveColumnName('payment_token')).toBe(true)
+    expect(isSensitiveColumnName('email')).toBe(false)
 
     // Centralized write guard enforces readonly, confirm, and production confirmation
     expect(() => assertWriteAllowed({ access_mode: 'readonly', environment: 'local', name: 'Local' } as never, {}, 'test')).toThrow(/read-only/)

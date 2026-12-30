@@ -40,8 +40,8 @@ export default new Action({
         options: JSON.stringify({ includeMasked, table: page?.table?.name ?? null }),
         status: 'running',
         progress: 0,
-        rows_done: 0,
-        rows_failed: 0,
+        rowsDone: 0,
+        rowsFailed: 0,
       } as never)
 
       try {
@@ -55,7 +55,7 @@ export default new Action({
           ...(maskedSet.size ? { maskedColumns: [...maskedSet] } : {}),
         })
         Transfer.where('id', transfer.id).update({
-          status: 'done',
+          status: 'completed',
           progress: 100,
           rows_done: result.rows,
         } as never)

@@ -485,6 +485,37 @@ export function readProjectModels(projectRoot: string): ProjectModelMeta[] {
 /** Rule 10 (Section 9): mask hidden/sensitive/encrypted columns until explicitly revealed. */
 export const MASKED_PLACEHOLDER = '••••••••'
 
+/** Well-known credential and secret column names masked by default even on standalone databases without Stacks models. */
+export const SENSITIVE_COLUMN_NAMES: readonly string[] = [
+  'password',
+  'password_hash',
+  'passwd',
+  'secret',
+  'secret_key',
+  'client_secret',
+  'private_key',
+  'api_key',
+  'api_secret',
+  'access_token',
+  'refresh_token',
+  'payment_token',
+  'remember_token',
+  'token_hash',
+  'secret_ref',
+  'two_factor_secret',
+  'recovery_codes',
+  'ssn',
+  'credit_card',
+  'card_number',
+  'cvv',
+]
+
+const SENSITIVE_COLUMN_SET = new Set<string>(SENSITIVE_COLUMN_NAMES)
+
+export function isSensitiveColumnName(column: string): boolean {
+  return SENSITIVE_COLUMN_SET.has(column.toLowerCase())
+}
+
 export function maskRowCells(
   columns: ResultColumn[],
   rows: Cell[][],
