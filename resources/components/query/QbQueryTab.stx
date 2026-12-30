@@ -217,6 +217,25 @@ function runHere() {
     run(statement.sql, statement.start)
 }
 
+async function copyAsStacks() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  const text = editor().getValue()
+  const { from, to } = editor().getSelection()
+  const sql = from !== to ? text.slice(from, to) : statementAt(text, to, dialect())?.sql ?? text
+  if (!sql.trim())
+    return
+  try {
+    const res = await agent.post(`/connections/${id}/to-stacks`, { sql })
+    await navigator.clipboard.writeText(res.code)
+    shellStore.say(res.note ? `Copied Stacks code. ${res.note}` : 'Copied as Stacks code.')
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
 function format() {
   const text = editor().getValue()
   const { from, to } = editor().getSelection()
@@ -295,6 +314,7 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
     <button type="button" class="qb-quiet" :disabled="running()" title="Show the execution plan without running writes" @click="explainHere()">Explain</button>
     <span :if="transaction()" class="qb-tag" data-kind="production" title="What it changed is not final until you run COMMIT.">Transaction open</span>
     <span class="flex-1"></span>
+    <button type="button" class="qb-quiet" title="Copy this query as Stacks Model or db code" @click="copyAsStacks()">Copy as Stacks</button>
     <button type="button" class="qb-quiet" @click="format()">Format</button>
     <button type="button" class="qb-quiet" @click="componentApi('qb-history')?.open()"><span class="i-hugeicons-clock-01" aria-hidden="true"></span>History</button>
     <button type="button" class="qb-quiet" @click="save()"><span class="i-hugeicons-bookmark-02" aria-hidden="true"></span>Save</button>

@@ -1,4 +1,5 @@
 <script client>
+import { legalNextStates } from '../../../app/QueryBird/stacks/models'
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
 import { changesStore } from '../../stores/changes'
@@ -10,10 +11,18 @@ const inspected = derived(() => shellStore.inspected())
 const whole = state({})
 const editingIndex = state(-1)
 const draftValue = state('')
+const modelError = state('')
+const savingModel = state(false)
 effect(() => {
   inspected()
   whole.set({})
   editingIndex.set(-1)
+  modelError.set('')
+})
+
+const currentModel = derived(() => {
+  const tableName = inspected()?.editable?.table?.name
+  return tableName ? workspaceStore.modelOf(tableName) : undefined
 })
 
 const canEdit = derived(() => {
@@ -65,12 +74,19 @@ const fields = derived(() => {
     const staged = stagedValueFor(about, name)
     const changed = staged !== undefined
     const text = changed ? staged : (full ?? cellText(cell))
+    const model = currentModel()
+    const attr = model?.attributes.find(a => a.column === name || a.name === name)
+    const stateChoices = legalNextStates(model, name, typeof text === 'string' ? text : null)
+    const choices = stateChoices ?? attr?.enumValues ?? null
+    const masked = Boolean(attr && (attr.hidden || attr.sensitive || attr.encrypted))
     return {
       id: `${index}:${name}`, index, name, type, kind, changed, short: !changed && short && full === undefined,
       size: !short ? '' : 'text' in cell ? `${cell.length.toLocaleString('en-US')} characters` : sizeOf(cell.bytes),
       empty: text === null || text === '',
       text: text === null ? 'NULL' : text === '' ? 'empty' : kind === 'json' && !(short && full === undefined) ? pretty(text) : text,
       link: cell !== null && about.links.has(String(index)) && about.follow ? about.links.get(String(index)) : '',
+      choices,
+      masked,
     }
   })
 })
@@ -85,15 +101,52 @@ function startEdit(field) {
   editingIndex.set(field.index)
 }
 
-function commitEdit(field, asNull = false) {
+async function commitEdit(field, asNull = false) {
   const about = inspected()
   const ed = about?.editable
   if (!ed)
     return
+  modelError.set('')
+  const nextVal = asNull ? null : draftValue()
+  const model = currentModel()
+  if (model && workspaceStore.editMode() === 'model') {
+    const id = workspaceStore.connection()?.uuid
+    const before = rowRecord(about)
+    const pk = model.primaryKey || ed.keyColumns[0] || 'id'
+    savingModel.set(true)
+    try {
+      const res = await agent.post(`/connections/${id}/model-update`, {
+        modelName: model.name,
+        primaryKey: pk,
+        recordId: before[pk],
+        changes: { [field.name]: nextVal },
+      })
+      if (!res.ok) {
+        modelError.set(res.error || 'The model refused this value.')
+        savingModel.set(false)
+        return
+      }
+      editingIndex.set(-1)
+      shellStore.say(`Updated via ${model.name}.update().`)
+      shellStore.actions.refresh?.()
+    }
+    catch (error) {
+      modelError.set(error.message)
+    }
+    savingModel.set(false)
+    return
+  }
   const before = rowRecord(about)
   const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
-  changesStore.stageUpdate(ed.table, ed.keyColumns, cols, before, field.name, asNull ? null : draftValue())
+  changesStore.stageUpdate(ed.table, ed.keyColumns, cols, before, field.name, nextVal)
   editingIndex.set(-1)
+}
+
+function openModelFile() {
+  const id = workspaceStore.connection()?.uuid
+  const model = currentModel()
+  if (id && model)
+    void agent.post(`/connections/${id}/models/open-file`, { model: model.name }).catch(error => shellStore.say(error.message))
 }
 
 function toggleDeleteRow() {
@@ -187,12 +240,20 @@ async function fetchWhole(index) {
     <h2 :text="inspected()?.title ?? 'Row'"></h2>
     <button :if="canEdit()" type="button" class="qb-quiet" :data-kind="isRowDeleted() ? 'danger' : ''" @click="toggleDeleteRow()" :text="isRowDeleted() ? 'Keep Row' : 'Delete Row'"></button>
   </div>
+  <div :if="currentModel()" class="qb-field-head" style="margin-bottom: 8px">
+    <button type="button" class="qb-link" @click="openModelFile()" :text="currentModel().name + '.ts'"></button>
+    <span :if="canEdit()" class="qb-field-actions">
+      <button type="button" class="qb-quiet" :aria-pressed="workspaceStore.editMode() === 'raw' ? 'true' : 'false'" @click="workspaceStore.editMode.set('raw')">Raw SQL</button>
+      <button type="button" class="qb-quiet" :aria-pressed="workspaceStore.editMode() === 'model' ? 'true' : 'false'" @click="workspaceStore.editMode.set('model')">Model</button>
+    </span>
+  </div>
+  <p :if="modelError()" class="qb-problem" role="alert" :text="modelError()"></p>
   <p :if="inspected()?.editable?.readonlyReason" class="qb-hint" :text="inspected().editable.readonlyReason"></p>
   <p :if="!inspected()" class="qb-muted">Select a cell to see its whole row.</p>
   <dl>
     <div :for="field in fields()" :key="field.id" :data-changed="field.changed ? 'true' : 'false'">
       <dt class="qb-field-head">
-        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span></span>
+        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span> <span :if="field.masked" class="qb-tag">Masked</span></span>
         <span class="qb-field-actions">
           <button :if="canEdit() && !field.short && field.kind !== 'binary' && editingIndex() !== field.index" type="button" class="qb-copy" :aria-label="'Edit ' + field.name" title="Edit value" @click="startEdit(field)"><span class="i-hugeicons-pencil-edit-01" aria-hidden="true"></span></button>
           <button type="button" class="qb-copy" :aria-label="'Copy ' + field.name" title="Copy value" @click="copyValue(field.index)"><span class="i-hugeicons-copy-01" aria-hidden="true"></span></button>
@@ -200,11 +261,14 @@ async function fetchWhole(index) {
       </dt>
       <dd :if="editingIndex() !== field.index" :data-empty="field.empty ? 'true' : 'false'" :data-changed="field.changed ? 'true' : 'false'" @dblclick="startEdit(field)"><span :text="field.text"></span></dd>
       <form :if="editingIndex() === field.index" class="qb-inline-edit" @submit.prevent="commitEdit(field, false)" @keydown.escape="editingIndex.set(-1)">
-        <input type="text" x-model="draftValue" autocomplete="off" spellcheck="false">
+        <select :if="field.choices" x-model="draftValue">
+          <option :for="choice in field.choices" :key="choice" :value="choice" :selected="choice === draftValue()">{{ choice }}</option>
+        </select>
+        <input :if="!field.choices" type="text" x-model="draftValue" autocomplete="off" spellcheck="false">
         <span class="qb-inline-edit-buttons">
-          <button type="submit" class="qb-button" data-kind="main">Stage</button>
-          <button type="button" class="qb-button" @click="commitEdit(field, true)">Set NULL</button>
-          <button type="button" class="qb-button" @click="editingIndex.set(-1)">Cancel</button>
+          <button type="submit" class="qb-button" data-kind="main" :disabled="savingModel()" :text="workspaceStore.editMode() === 'model' && currentModel() ? (savingModel() ? 'Saving…' : 'Update Model') : 'Stage'"></button>
+          <button type="button" class="qb-button" :disabled="savingModel()" @click="commitEdit(field, true)">Set NULL</button>
+          <button type="button" class="qb-button" @click="editingIndex.set(-1); modelError.set('')">Cancel</button>
         </span>
       </form>
       <button :if="field.short" type="button" class="qb-link" @click="fetchWhole(field.index)">Show all, <span :text="field.size"></span></button>

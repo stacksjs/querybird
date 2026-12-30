@@ -7,7 +7,9 @@ const table = derived(() => {
   const tab = workspaceStore.activeTab()
   return tab?.kind === 'structure' ? workspaceStore.tableOf(tab.target) : undefined
 })
+const tableModel = derived(() => table() ? workspaceStore.modelOf(table().name) : undefined)
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+const modelMigration = state(null)
 
 const colName = state('')
 const colType = state('TEXT')
@@ -26,9 +28,44 @@ const problem = state('')
 effect(() => {
   workspaceStore.active()
   pending.set(null)
+  modelMigration.set(null)
   problem.set('')
   confirmName.set('')
 })
+
+async function previewModelMigration(apply = false) {
+  const id = workspaceStore.connection()?.uuid
+  const current = table()
+  if (!id || !current || !colName().trim())
+    return
+  problem.set('')
+  applying.set(apply)
+  try {
+    const res = await agent.post(`/connections/${id}/structure/migration`, {
+      table: current.name,
+      column: {
+        name: colName().trim(),
+        type: colType().trim() || 'TEXT',
+        nullable: colNullable(),
+        defaultValue: colDefault().trim() || undefined,
+      },
+      apply,
+    })
+    if (apply) {
+      modelMigration.set(null)
+      colName.set('')
+      colDefault.set('')
+      shellStore.say(res.generated?.ok ? 'Updated model and generated migration.' : 'Updated model file.')
+    }
+    else {
+      modelMigration.set(res)
+    }
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  applying.set(false)
+}
 
 async function propose(proposal) {
   const id = workspaceStore.connection()?.uuid
@@ -126,6 +163,19 @@ function dropIndex(name) {
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
 
+    <div :if="modelMigration()" class="qb-review-card">
+      <strong :text="'Create migration for ' + modelMigration().modelName + ' (' + modelMigration().modelFile + ')'"></strong>
+      <p class="qb-hint">Model attribute to add:</p>
+      <pre class="qb-sql-preview" :text="modelMigration().modelSnippet"></pre>
+      <p class="qb-hint">Expected DDL:</p>
+      <pre class="qb-sql-preview" :text="modelMigration().ddl"></pre>
+      <div class="qb-dialog-buttons">
+        <span class="flex-1"></span>
+        <button type="button" class="qb-button" :disabled="applying()" @click="modelMigration.set(null)">Cancel</button>
+        <button type="button" class="qb-button" data-kind="main" :disabled="applying()" @click="previewModelMigration(true)" :text="applying() ? 'Generating…' : 'Update Model & Generate Migration'"></button>
+      </div>
+    </div>
+
     <form :if="pending()" class="qb-review-card" @submit.prevent="applyProposal()">
       <strong>Review structure SQL</strong>
       <pre class="qb-sql-preview" :text="pending().sql"></pre>
@@ -162,7 +212,8 @@ function dropIndex(name) {
       <input type="text" placeholder="Type (e.g. TEXT, INTEGER)" aria-label="Column type" x-model="colType" autocomplete="off" spellcheck="false">
       <input type="text" placeholder="Default (optional)" aria-label="Default value" x-model="colDefault" autocomplete="off" spellcheck="false">
       <label class="qb-check-inline"><input type="checkbox" :checked="colNullable()" @change="colNullable.set($event.target.checked)"> Nullable</label>
-      <button type="submit" class="qb-button">Add Column…</button>
+      <button :if="tableModel()" type="button" class="qb-button" data-kind="main" @click="previewModelMigration(false)">Create Migration…</button>
+      <button type="submit" class="qb-button">Review SQL…</button>
     </form>
 
     <h3>Indexes</h3>
