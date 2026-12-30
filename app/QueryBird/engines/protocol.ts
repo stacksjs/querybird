@@ -1,5 +1,7 @@
 import type { ColumnMeta, StagedOperation, StagedValue } from '../sql/changes'
 import type { TableRef } from '../sql/select'
+import type { DynamoQueryRequest, DynamoQueryResponse } from './dynamodb'
+import type { RedisKeyDetail, RedisKeyEntry } from './redis'
 import type { Catalog, ConnectionTarget, DatabaseUser, EngineError, ExplainResult, ProcessInfo, RunEvent } from './types'
 
 /** What the agent asks an engine process, and what comes back. */
@@ -25,6 +27,15 @@ export interface EngineRequests {
   killProcess: { args: { pid: string }, result: { killed: boolean } }
   /** Lists database users/roles. */
   users: { args: Record<string, never>, result: { supported: boolean, users: DatabaseUser[] } }
+  /** Redis key tree operations (SCAN-only, never KEYS). */
+  redisScan: { args: { pattern?: string, cursor?: string, count?: number }, result: { cursor: string, keys: RedisKeyEntry[] } }
+  redisGet: { args: { key: string }, result: RedisKeyDetail }
+  redisSet: { args: { key: string, type: string, value: unknown, ttl?: number | null }, result: { ok: true } }
+  redisDel: { args: { key: string }, result: { deleted: number } }
+  /** DynamoDB item browser operations. */
+  dynamoQuery: { args: DynamoQueryRequest, result: DynamoQueryResponse }
+  dynamoPut: { args: { table: string, item: Record<string, unknown> }, result: { ok: true } }
+  dynamoDelete: { args: { table: string, key: Record<string, unknown> }, result: { ok: true } }
 }
 export const EXPORT_FORMATS = ['csv', 'json', 'sql'] as const
 export type ExportFormat = typeof EXPORT_FORMATS[number]

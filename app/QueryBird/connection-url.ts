@@ -14,7 +14,14 @@ export interface ConnectionFields {
 }
 
 const SCHEMES: Record<string, Engine> = {
-  postgres: 'postgres', postgresql: 'postgres', pgsql: 'postgres', mysql: 'mysql', mysql2: 'mysql', mariadb: 'mariadb', sqlite: 'sqlite', sqlite3: 'sqlite', file: 'sqlite',
+  postgres: 'postgres', postgresql: 'postgres', pgsql: 'postgres',
+  mysql: 'mysql', mysql2: 'mysql', mariadb: 'mariadb',
+  singlestore: 'singlestore', memsql: 'singlestore',
+  vitess: 'vitess',
+  libsql: 'turso', turso: 'turso',
+  dynamodb: 'dynamodb',
+  redis: 'redis', rediss: 'redis', valkey: 'redis',
+  sqlite: 'sqlite', sqlite3: 'sqlite', file: 'sqlite',
 }
 
 const TLS: Record<string, ConnectionFields['tlsMode']> = {
@@ -54,6 +61,9 @@ export function parseConnectionUrl(text: string): ConnectionFields | null {
   const host = url.hostname.replace(/^\[|\]$/g, '')
   const database = decode(url.pathname.slice(1))
   const tls = url.searchParams.get('sslmode') ?? url.searchParams.get('ssl-mode')
+  const tlsMode = tls && TLS[tls.toLowerCase()]
+    ? TLS[tls.toLowerCase()]
+    : (scheme === 'rediss' || scheme === 'libsql' || scheme === 'turso' ? 'require' : undefined)
   // `new URL` drops port 80, the default of the scheme borrowed above.
   const port = Number(url.port || /@?[^/@]*:80(?=[/?]|$)/.test(address) && 80) || undefined
   return {
@@ -64,7 +74,7 @@ export function parseConnectionUrl(text: string): ConnectionFields | null {
     ...(url.username ? { username: decode(url.username) } : {}),
     ...(url.password ? { password: decode(url.password) } : {}),
     ...(database ? { database } : {}),
-    ...(tls && TLS[tls.toLowerCase()] ? { tlsMode: TLS[tls.toLowerCase()] } : {}),
+    ...(tlsMode ? { tlsMode } : {}),
     environment: guessEnvironment(host, database),
   }
 }
@@ -87,7 +97,7 @@ function parseEnvBlock(text: string): ConnectionFields | null {
     if (value)
       values.set(match[1]!, value)
   }
-  for (const key of ['DATABASE_URL', 'DB_URL', 'POSTGRES_URL', 'MYSQL_URL']) {
+  for (const key of ['DATABASE_URL', 'DB_URL', 'POSTGRES_URL', 'MYSQL_URL', 'REDIS_URL', 'TURSO_DATABASE_URL', 'LIBSQL_URL']) {
     const url = values.get(key)
     if (url) {
       const parsed = parseConnectionUrl(url)

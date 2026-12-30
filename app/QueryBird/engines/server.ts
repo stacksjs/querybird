@@ -33,13 +33,21 @@ export async function openServer(target: ConnectionTarget): Promise<EngineConnec
   }
 }
 
+function defaultPortOf(engine: ConnectionTarget['engine']): number {
+  if (engine === 'postgres')
+    return 5432
+  if (engine === 'vitess')
+    return 15306
+  return 3306
+}
+
 function client(target: ConnectionTarget, encrypted: boolean): SQL {
   const postgres = target.engine === 'postgres'
   return new SQL({
     adapter: postgres ? 'postgres' : 'mysql',
     // Everything is named, so nothing is taken from DATABASE_URL or PGUSER in the environment.
     hostname: target.host || '127.0.0.1',
-    port: target.port || (postgres ? 5432 : 3306),
+    port: target.port || defaultPortOf(target.engine),
     username: target.username || (postgres ? 'postgres' : 'root'),
     password: target.password ?? '',
     database: target.database || (postgres ? 'postgres' : ''),
@@ -103,9 +111,13 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
       await loadTypes()
     }
     else {
-      thread = String((await rows('SELECT CONNECTION_ID() AS id'))[0]!.id)
+      thread = String((await rows('SELECT CONNECTION_ID() AS id'))[0]?.id ?? '')
       // Bun sets UTC. Times should read as they do in every other client of this server.
-      await sql.unsafe('SET time_zone = DEFAULT')
+      // SingleStore and Vitess proxies may refuse SET time_zone = DEFAULT; ignore gently there.
+      if (target.engine === 'singlestore' || target.engine === 'vitess')
+        await sql.unsafe('SET time_zone = DEFAULT').catch(() => {})
+      else
+        await sql.unsafe('SET time_zone = DEFAULT')
     }
   }
   catch (error) {
@@ -123,8 +135,13 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
       stopped = false
     try {
       // Said again before every statement: a function can turn it off, and a dropped connection forgets it.
-      if (target.readonly)
-        await sql.unsafe(postgres ? 'SET default_transaction_read_only = on' : 'SET SESSION TRANSACTION READ ONLY')
+      if (target.readonly) {
+        const roSql = postgres ? 'SET default_transaction_read_only = on' : 'SET SESSION TRANSACTION READ ONLY'
+        if (target.engine === 'singlestore' || target.engine === 'vitess')
+          await sql.unsafe(roSql).catch(() => {})
+        else
+          await sql.unsafe(roSql)
+      }
       const asked = sql.unsafe(text).raw()
       running = asked as unknown as { cancel: () => unknown }
       const answer = await asked as RawResult | RawResult[]

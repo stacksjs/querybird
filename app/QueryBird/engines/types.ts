@@ -1,5 +1,7 @@
 import type { Catalog, CatalogRunner, SupportedDialect } from 'bun-query-builder/inspect'
 import type { Engine } from '../connection'
+import type { DynamoApi } from './dynamodb'
+import type { RedisApi } from './redis'
 
 /** What an engine process needs to open a database. The password travels only over the pipe to that process. */
 export interface ConnectionTarget {
@@ -100,6 +102,10 @@ export interface EngineConnection {
   version: string
   /** Whether the connection is encrypted, or null where there is no network. */
   encrypted: boolean | null
+  /** Optional engine-specific catalog reader (used by Redis and DynamoDB). */
+  customCatalog?: () => Promise<Catalog>
+  redis?: RedisApi
+  dynamo?: DynamoApi
   session: () => Promise<Session>
   close: () => Promise<void>
 }

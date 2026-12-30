@@ -14,8 +14,17 @@ export const ENGINE_NAMES: Record<Engine, string> = {
   redis: 'Redis',
 }
 /** The engines this version opens. */
-export const OPENS: Engine[] = ['sqlite', 'mysql', 'mariadb', 'postgres']
-export const DEFAULT_PORTS: Partial<Record<Engine, number>> = { mysql: 3306, mariadb: 3306, postgres: 5432 }
+export const OPENS: Engine[] = ['sqlite', 'mysql', 'mariadb', 'postgres', 'singlestore', 'vitess', 'turso', 'dynamodb', 'redis']
+export const DEFAULT_PORTS: Partial<Record<Engine, number>> = {
+  mysql: 3306,
+  mariadb: 3306,
+  postgres: 5432,
+  singlestore: 3306,
+  vitess: 15306,
+  turso: 8080,
+  dynamodb: 8000,
+  redis: 6379,
+}
 
 export const ENVIRONMENT_NAMES: Record<Environment, string> = { local: 'Local', staging: 'Staging', production: 'Production', unknown: 'Other' }
 export const ENVIRONMENT_ICONS: Record<Environment, string> = { local: 'i-hugeicons-computer', staging: 'i-hugeicons-test-tube-01', production: 'i-hugeicons-square-lock-02', unknown: 'i-hugeicons-database' }

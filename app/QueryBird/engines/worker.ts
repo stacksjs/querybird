@@ -82,8 +82,11 @@ export function createWorker() {
       return { dialect: connection.dialect, version: connection.version, encrypted: connection.encrypted }
     },
     async catalog({ schemas }: EngineRequests['catalog']['args']): Promise<EngineRequests['catalog']['result']> {
+      const conn = opened()
+      if (conn.customCatalog)
+        return conn.customCatalog()
       const { session } = await lane(BROWSE)
-      return readCatalog(session.objects, opened().dialect, schemas ? { schemas } : {})
+      return readCatalog(session.objects, conn.dialect, schemas ? { schemas } : {})
     },
     run,
     async export({ lane: name, sql, ordered, ...options }: EngineRequests['export']['args']): Promise<EngineRequests['export']['result']> {
@@ -282,6 +285,48 @@ export function createWorker() {
           users: rows.map(r => ({ name: String(r.name ?? ''), detail: 'Limited privileges (showing current user)' })),
         }
       }
+    },
+    async redisScan({ pattern, cursor, count }: EngineRequests['redisScan']['args']): Promise<EngineRequests['redisScan']['result']> {
+      const api = opened().redis
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a Redis server.', code: 'NOT_REDIS' })
+      return api.scan(pattern ?? '*', cursor ?? '0', count ?? 100)
+    },
+    async redisGet({ key }: EngineRequests['redisGet']['args']): Promise<EngineRequests['redisGet']['result']> {
+      const api = opened().redis
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a Redis server.', code: 'NOT_REDIS' })
+      return api.getKey(key)
+    },
+    async redisSet(args: EngineRequests['redisSet']['args']): Promise<EngineRequests['redisSet']['result']> {
+      const api = opened().redis
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a Redis server.', code: 'NOT_REDIS' })
+      return api.setKey(args)
+    },
+    async redisDel({ key }: EngineRequests['redisDel']['args']): Promise<EngineRequests['redisDel']['result']> {
+      const api = opened().redis
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a Redis server.', code: 'NOT_REDIS' })
+      return api.deleteKey(key)
+    },
+    async dynamoQuery(args: EngineRequests['dynamoQuery']['args']): Promise<EngineRequests['dynamoQuery']['result']> {
+      const api = opened().dynamo
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a DynamoDB connection.', code: 'NOT_DYNAMODB' })
+      return api.queryItems(args)
+    },
+    async dynamoPut({ table, item }: EngineRequests['dynamoPut']['args']): Promise<EngineRequests['dynamoPut']['result']> {
+      const api = opened().dynamo
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a DynamoDB connection.', code: 'NOT_DYNAMODB' })
+      return api.putItem(table, item)
+    },
+    async dynamoDelete({ table, key }: EngineRequests['dynamoDelete']['args']): Promise<EngineRequests['dynamoDelete']['result']> {
+      const api = opened().dynamo
+      if (!api)
+        throw new EngineFailure({ message: 'This connection is not a DynamoDB connection.', code: 'NOT_DYNAMODB' })
+      return api.deleteItem(table, key)
     },
     close: async () => connection?.close(),
   }

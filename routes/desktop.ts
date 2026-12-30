@@ -64,5 +64,12 @@ route.get('/connections/{id}/cloud-targets', 'Actions/Desktop/Projects/CloudTarg
 route.get('/connections/{id}/framework/{kind}', 'Actions/Desktop/Projects/FrameworkViewAction')
 route.post('/connections/{id}/to-stacks', 'Actions/Desktop/Projects/ToStacksAction')
 
+route.post('/connections/{id}/redis/scan', 'Actions/Desktop/Engines/RedisScanAction')
+route.post('/connections/{id}/redis/get', 'Actions/Desktop/Engines/RedisGetAction')
+route.post('/connections/{id}/redis/write', 'Actions/Desktop/Engines/RedisWriteAction')
+
+route.post('/connections/{id}/dynamo/query', 'Actions/Desktop/Engines/DynamoQueryAction')
+route.post('/connections/{id}/dynamo/write', 'Actions/Desktop/Engines/DynamoWriteAction')
+
 route.get('/preferences', 'Actions/Desktop/Preferences/ShowAction')
 route.patch('/preferences', 'Actions/Desktop/Preferences/UpdateAction')
