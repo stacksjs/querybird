@@ -99,21 +99,35 @@ export function formatNativeShortcut(shortcut?: string): string | undefined {
   if (!shortcut)
     return undefined
   const parts = shortcut.split('+').map(part => part.trim().toLowerCase()).filter(Boolean)
-  const mods: string[] = []
+  let hasCmd = false
+  let hasCtrl = false
+  let hasAlt = false
+  let hasShift = false
   let key = ''
   for (const part of parts) {
     if (part === 'mod' || part === 'cmd' || part === 'meta')
-      mods.push('cmd')
-    else if (part === 'shift')
-      mods.push('shift')
-    else if (part === 'alt' || part === 'option')
-      mods.push('alt')
+      hasCmd = true
     else if (part === 'ctrl' || part === 'control')
-      mods.push('ctrl')
+      hasCtrl = true
+    else if (part === 'alt' || part === 'option')
+      hasAlt = true
+    else if (part === 'shift')
+      hasShift = true
     else
       key = part
   }
-  return key ? [...mods, key].join('+') : undefined
+  if (!key)
+    return undefined
+  const mods: string[] = []
+  if (hasCmd)
+    mods.push('cmd')
+  if (hasCtrl)
+    mods.push('ctrl')
+  if (hasAlt)
+    mods.push('alt')
+  if (hasShift)
+    mods.push('shift')
+  return [...mods, key].join('+')
 }
 
 /** Shows a real OS context menu via Craft when available; returns false so web fallback renders in a browser. */
