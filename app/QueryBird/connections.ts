@@ -17,11 +17,21 @@ import { clearCatalogCache } from './catalog'
 import { EngineFailure } from './engines/errors'
 import { defaultPortOf } from './engines/server'
 import { runtime } from './runtime'
-import { readProjectModels, SENSITIVE_COLUMN_NAMES } from './stacks/models'
+import { getProjectMaskedByTable, SENSITIVE_COLUMN_NAMES } from './stacks/models'
 
 const byUuid = (uuid: string) => Connection.where('uuid', uuid).first()
 /** A saved connection with its model's methods. */
 export type ConnectionRow = NonNullable<ReturnType<typeof byUuid>>
+
+const PROJECT_PATH_CACHE = new Map<number, { path: string | null, at: number }>()
+const PROJECT_PATH_TTL_MS = 30_000
+
+export function invalidateProjectPathCache(projectId?: number): void {
+  if (projectId !== undefined)
+    PROJECT_PATH_CACHE.delete(projectId)
+  else
+    PROJECT_PATH_CACHE.clear()
+}
 
 export function findConnection(uuid: string): ConnectionRow {
   const connection = byUuid(uuid)
@@ -39,16 +49,29 @@ export function projectOf(connection: ConnectionRow): ReturnType<typeof StacksPr
   return StacksProject.find(projectId) ?? null
 }
 
+function projectPathOf(connection: ConnectionRow): string | null {
+  const projectId = (connection as unknown as { stacks_project_id?: number | null }).stacks_project_id
+  if (!projectId)
+    return null
+  const now = Date.now()
+  const cached = PROJECT_PATH_CACHE.get(projectId)
+  if (cached && (now - cached.at) < PROJECT_PATH_TTL_MS)
+    return cached.path
+  const project = StacksProject.find(projectId)
+  const path = project?.path ?? null
+  PROJECT_PATH_CACHE.set(projectId, { path, at: now })
+  return path
+}
+
 export function maskedColumnsForTable(connection: ConnectionRow, tableName: string): Set<string> {
   const masked = new Set<string>(SENSITIVE_COLUMN_NAMES)
-  const project = projectOf(connection)
-  if (!project?.path)
+  const projectPath = projectPathOf(connection)
+  if (!projectPath)
     return masked
-  const models = readProjectModels(project.path)
-  const model = models.find(m => m.table.toLowerCase() === tableName.toLowerCase())
-  if (model) {
-    for (const col of model.maskedColumns)
-      masked.add(col.toLowerCase())
+  const cols = getProjectMaskedByTable(projectPath).get(tableName.toLowerCase())
+  if (cols) {
+    for (const col of cols)
+      masked.add(col)
   }
   return masked
 }
@@ -56,17 +79,17 @@ export function maskedColumnsForTable(connection: ConnectionRow, tableName: stri
 /** Collects every hidden/sensitive/encrypted column across models referenced in a SQL query plus well-known credential columns. */
 export function maskedColumnsForSql(connection: ConnectionRow, sql: string): Set<string> {
   const masked = new Set<string>(SENSITIVE_COLUMN_NAMES)
-  const project = projectOf(connection)
-  if (!project?.path)
+  const projectPath = projectPathOf(connection)
+  if (!projectPath)
     return masked
-  const models = readProjectModels(project.path)
+  const maskedByTable = getProjectMaskedByTable(projectPath)
+  if (!maskedByTable.size)
+    return masked
   const lowerSql = sql.toLowerCase()
-  for (const model of models) {
-    if (!model.maskedColumns.length)
-      continue
-    if (lowerSql.includes(model.table.toLowerCase())) {
-      for (const col of model.maskedColumns)
-        masked.add(col.toLowerCase())
+  for (const [tableLower, cols] of maskedByTable) {
+    if (lowerSql.includes(tableLower)) {
+      for (const col of cols)
+        masked.add(col)
     }
   }
   return masked
@@ -79,27 +102,31 @@ export async function targetOf(connection: ConnectionRow, options?: { tunnelId?:
   let remoteHost: string | undefined
 
   const sshProfileId = (connection as unknown as { ssh_profile_id?: number | null }).ssh_profile_id
-  if (sshProfileId && connection.engine !== 'sqlite') {
-    const profile = SshProfile.find(sshProfileId)
-    if (profile) {
-      const secret = profile.secret_ref ? (await runtime.secrets.get(profile.secret_ref)) ?? undefined : undefined
-      const tunnel = await runtime.ssh.open({
-        id: options?.tunnelId ?? connection.uuid ?? `ephemeral:${crypto.randomUUID()}`,
-        host: profile.host,
-        port: Number(profile.port ?? 22),
-        user: profile.user,
-        auth: profile.auth,
-        identityFile: profile.identity_file ?? undefined,
-        jumpHost: profile.jump_host ?? undefined,
-        hostKeyFingerprint: profile.host_key_fingerprint ?? undefined,
-        secret,
-        remoteHost: originalHost || '127.0.0.1',
-        remotePort: Number(port || defaultPortOf(connection.engine)),
-      })
-      remoteHost = originalHost || '127.0.0.1'
-      host = tunnel.localHost
-      port = tunnel.localPort
-    }
+  const profile = (sshProfileId && connection.engine !== 'sqlite') ? SshProfile.find(sshProfileId) : null
+
+  // Fetch SSH and DB keychain secrets in parallel to avoid two serial keychain round-trips.
+  const [sshSecret, dbPassword] = await Promise.all([
+    profile?.secret_ref ? runtime.secrets.get(profile.secret_ref) : Promise.resolve(null),
+    connection.secret_ref ? runtime.secrets.get(connection.secret_ref) : Promise.resolve(null),
+  ])
+
+  if (profile) {
+    const tunnel = await runtime.ssh.open({
+      id: options?.tunnelId ?? connection.uuid ?? `ephemeral:${crypto.randomUUID()}`,
+      host: profile.host,
+      port: Number(profile.port ?? 22),
+      user: profile.user,
+      auth: profile.auth,
+      identityFile: profile.identity_file ?? undefined,
+      jumpHost: profile.jump_host ?? undefined,
+      hostKeyFingerprint: profile.host_key_fingerprint ?? undefined,
+      secret: sshSecret ?? undefined,
+      remoteHost: originalHost || '127.0.0.1',
+      remotePort: Number(port || defaultPortOf(connection.engine)),
+    })
+    remoteHost = originalHost || '127.0.0.1'
+    host = tunnel.localHost
+    port = tunnel.localPort
   }
 
   return {
@@ -112,7 +139,7 @@ export async function targetOf(connection: ConnectionRow, options?: { tunnelId?:
     database: connection.database ?? undefined,
     tls: connection.tls_mode,
     readonly: connection.access_mode === 'readonly',
-    ...(connection.secret_ref ? { password: await runtime.secrets.get(connection.secret_ref) ?? undefined } : {}),
+    ...(dbPassword ? { password: dbPassword } : {}),
   }
 }
 

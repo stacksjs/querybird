@@ -12,6 +12,7 @@ export default defineModel({
 
   indexes: [
     { name: 'query_runs_connection_id_started_at_index', columns: ['connection_id', 'started_at'] },
+    { name: 'query_runs_connection_id_index', columns: ['connection_id'] },
   ],
 
   traits: {

@@ -34,7 +34,7 @@ export async function readCatalogNow(connection: ConnectionRow): Promise<Catalog
   await ensureOpen(connection)
   const catalog = await runtime.pool.request(connection.uuid!, BROWSE, 'catalog', {})
   CATALOG_CACHE.set(connection.id, catalog)
-  const last = CatalogSnapshot.where('connection_id', connection.id).orderByDesc('id').first()
+  const last = CatalogSnapshot.where('connection_id', connection.id).select('id', 'hash').orderByDesc('id').first()
   const hash = structureHash(catalog)
   const payload = JSON.stringify(catalog)
   // Row estimates change all the time. They are refreshed in place, so only a real change adds a snapshot.
@@ -43,8 +43,9 @@ export async function readCatalogNow(connection: ConnectionRow): Promise<Catalog
     return catalog
   }
   CatalogSnapshot.create({ hash, payload, takenAt: new Date().toISOString(), connection_id: connection.id } as never)
-  for (const old of CatalogSnapshot.where('connection_id', connection.id).orderByDesc('id').get().slice(KEPT_SNAPSHOTS))
-    CatalogSnapshot.where('id', old.id).delete()
+  const cutoff = CatalogSnapshot.where('connection_id', connection.id).select('id').orderByDesc('id').skip(KEPT_SNAPSHOTS).first()
+  if (cutoff)
+    CatalogSnapshot.where('connection_id', connection.id).where('id', '<=', cutoff.id).delete()
   return catalog
 }
 

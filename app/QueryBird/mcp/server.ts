@@ -4,15 +4,33 @@ import ChangeSet from '../../Models/Desktop/ChangeSet'
 import Connection from '../../Models/Desktop/Connection'
 import McpToken from '../../Models/Desktop/McpToken'
 import QueryRun from '../../Models/Desktop/QueryRun'
-import { ensureOpen, findConnection, maskedColumnsForSql, maskedColumnsForTable, projectOf } from '../connections'
+import { readCatalogNow, rememberedCatalog } from '../catalog'
+import { ensureOpen, findConnection, projectOf } from '../connections'
 import { EngineFailure } from '../engines/errors'
-import { BROWSE } from '../engines/protocol'
 import { sanitizeSqlForHistory } from '../history'
 import { runtime } from '../runtime'
 import { reviewScript } from '../sql/policy'
-import { maskRowCells, readProjectModels } from '../stacks/models'
+import { maskRowCells, readProjectModels, SENSITIVE_COLUMN_NAMES } from '../stacks/models'
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
+const TOKEN_LAST_USED_TOUCH = new Map<number, number>()
+const TOKEN_TOUCH_THROTTLE_MS = 60_000
+
+const SELECT_PROJECTION_RE = /\bSELECT\b([\s\S]*?)\bFROM\b/i
+const MASKED_COL_REGEX_CACHE = new Map<string, { aliasRe: RegExp, fnRe: RegExp }>()
+
+function regexesForMaskedCol(col: string): { aliasRe: RegExp, fnRe: RegExp } {
+  let entry = MASKED_COL_REGEX_CACHE.get(col)
+  if (!entry) {
+    const escaped = col.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    entry = {
+      aliasRe: new RegExp(`(?:^|[,\\s.(])["\`]?${escaped}["\`]?\\s+(?:AS\\s+)?["\`]?([a-z_]\\w*)["\`]?`, 'i'),
+      fnRe: new RegExp(`\\b[a-z_][a-z0-9_]*\\s*\\([^)]*["\`]?${escaped}["\`]?`, 'i'),
+    }
+    MASKED_COL_REGEX_CACHE.set(col, entry)
+  }
+  return entry
+}
 
 export function hashMcpToken(plaintext: string): string {
   return createHash('sha256').update(plaintext).digest('hex')
@@ -33,7 +51,12 @@ export function authenticateMcpBearer(authHeader: string | null | undefined): Mc
   const token = byHash(hashMcpToken(match[1].trim()))
   if (!token || token.revoked_at)
     throw new EngineFailure({ message: 'Invalid or revoked MCP token.', code: 'UNAUTHORIZED' })
-  McpToken.where('id', token.id).update({ last_used_at: new Date().toISOString() } as never)
+  const now = Date.now()
+  const lastTouch = TOKEN_LAST_USED_TOUCH.get(token.id) ?? 0
+  if (now - lastTouch >= TOKEN_TOUCH_THROTTLE_MS) {
+    TOKEN_LAST_USED_TOUCH.set(token.id, now)
+    McpToken.where('id', token.id).update({ last_used_at: new Date(now).toISOString() } as never)
+  }
   return token
 }
 
@@ -74,18 +97,22 @@ function assertConnectionAllowed(token: McpTokenRow, uuid: string, requireWrite:
 export function detectsMaskedColumnAlias(sql: string, maskedColumns: Set<string>): string | null {
   if (!maskedColumns.size)
     return null
-  const selectMatch = /\bSELECT\b([\s\S]*?)\bFROM\b/i.exec(sql)
+  const selectMatch = SELECT_PROJECTION_RE.exec(sql)
   if (!selectMatch)
     return null
-  const projection = selectMatch[1]!
+  const projection = selectMatch[1]!.trim()
+  if (projection === '*')
+    return null
+  const lowerProjection = projection.toLowerCase()
   for (const col of maskedColumns) {
-    const escaped = col.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const aliasRe = new RegExp(`(?:^|[,\\s.(])["\`]?${escaped}["\`]?\\s+(?:AS\\s+)?["\`]?([a-z_]\\w*)["\`]?`, 'i')
+    const lowerCol = col.toLowerCase()
+    if (!lowerProjection.includes(lowerCol))
+      continue
+    const { aliasRe, fnRe } = regexesForMaskedCol(lowerCol)
     const m = aliasRe.exec(projection)
-    if (m?.[1] && m[1].toLowerCase() !== col.toLowerCase())
+    if (m?.[1] && m[1].toLowerCase() !== lowerCol)
       return col
     // Also catch expressions wrapping masked columns (e.g. SUBSTR(payment_token, 1, 10))
-    const fnRe = new RegExp(`\\b[a-z_][a-z0-9_]*\\s*\\([^)]*["\`]?${escaped}["\`]?`, 'i')
     if (fnRe.test(projection))
       return col
   }
@@ -246,8 +273,7 @@ export async function handleMcpRpc(token: McpTokenRow, rpc: JsonRpcRequest): Pro
 
 async function describeSchemaPayload(token: McpTokenRow, connectionId: string) {
   const conn = assertConnectionAllowed(token, connectionId, false)
-  await ensureOpen(conn)
-  const catalog = await runtime.pool.request(connectionId, BROWSE, 'catalog', {})
+  const catalog = rememberedCatalog(conn) ?? await readCatalogNow(conn)
   const project = projectOf(conn)
   const models = project?.path ? readProjectModels(project.path) : []
   return {
@@ -322,19 +348,14 @@ async function executeMcpTool(token: McpTokenRow, name: string, args: Record<str
       }
     }
 
-    // Gather all masked columns across the project so sensitive columns are never leaked over MCP (Rule 10).
-    const allMasked = new Set<string>(maskedColumnsForSql(conn, sql))
+    // Gather all masked columns across the project once so sensitive columns are never leaked over MCP (Rule 10).
+    const allMasked = new Set<string>(SENSITIVE_COLUMN_NAMES)
     const project = projectOf(conn)
     if (project?.path) {
       for (const m of readProjectModels(project.path)) {
         for (const col of m.maskedColumns)
           allMasked.add(col.toLowerCase())
       }
-    }
-    const tableHint = /\bFROM\s+[`"]?(\w+)[`"]?/i.exec(sql)?.[1]
-    if (tableHint) {
-      for (const col of maskedColumnsForTable(conn, tableHint))
-        allMasked.add(col)
     }
 
     const aliasedSecret = detectsMaskedColumnAlias(sql, allMasked)
@@ -346,15 +367,6 @@ async function executeMcpTool(token: McpTokenRow, name: string, args: Record<str
     }
 
     const startedAt = new Date().toISOString()
-    const run = QueryRun.create({
-      connection_id: conn.id,
-      mcp_token_id: token.id,
-      body: sanitizeSqlForHistory(sql),
-      status: 'running',
-      source: 'mcp',
-      startedAt,
-    } as never)
-
     const limit = Math.min(Math.max(1, Number(args.limit) || 100), 500)
     const mcpLane = `mcp:${token.uuid ?? token.id}`
     let columns: ResultColumn[] = []
@@ -380,12 +392,17 @@ async function executeMcpTool(token: McpTokenRow, name: string, args: Record<str
       }
     })
 
-    QueryRun.where('id', run.id).update({
+    QueryRun.create({
+      connection_id: conn.id,
+      mcp_token_id: token.id,
+      body: sanitizeSqlForHistory(sql),
       status: errorMsg ? 'failed' : 'ok',
-      duration_ms: Math.round(ms),
-      row_count: rows.length,
-      affected_rows: affected,
-      ...(errorMsg ? { error_message: errorMsg } : {}),
+      source: 'mcp',
+      durationMs: Math.round(ms),
+      rowCount: rows.length,
+      ...(affected !== null ? { affectedRows: affected } : {}),
+      ...(errorMsg ? { errorMessage: errorMsg } : {}),
+      startedAt,
     } as never)
 
     if (errorMsg)

@@ -12,6 +12,7 @@ export default defineModel({
 
   indexes: [
     { name: 'change_sets_connection_id_status_index', columns: ['connection_id', 'status'] },
+    { name: 'change_sets_status_applied_at_index', columns: ['status', 'applied_at'] },
   ],
 
   traits: {

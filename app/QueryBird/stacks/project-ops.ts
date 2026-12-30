@@ -68,7 +68,10 @@ export async function runBuddyCommand(
   }
 }
 
-export async function inspectMigrations(projectRoot: string, appliedFiles?: Set<string>): Promise<MigrationStatusReport> {
+export async function inspectMigrations(
+  projectRoot: string,
+  appliedFiles?: Set<string> | (() => Promise<Set<string>>),
+): Promise<MigrationStatusReport> {
   const root = resolve(projectRoot)
   const res = await runBuddyCommand(root, ['migrate:status', '--json'], 15_000)
   if (res.ok && res.stdout.trim()) {
@@ -99,7 +102,8 @@ export async function inspectMigrations(projectRoot: string, appliedFiles?: Set<
   const pending: MigrationItem[] = []
   const attention: MigrationItem[] = []
 
-  const known = appliedFiles ?? new Set<string>()
+  const known = typeof appliedFiles === 'function' ? await appliedFiles() : (appliedFiles ?? new Set<string>())
+  const fileSet = new Set(files)
   for (const file of files) {
     if (known.has(file))
       applied.push({ file, name: file.replace(/\.sql$/, ''), status: 'applied' })
@@ -107,7 +111,7 @@ export async function inspectMigrations(projectRoot: string, appliedFiles?: Set<
       pending.push({ file, name: file.replace(/\.sql$/, ''), status: 'pending' })
   }
   for (const ledgerFile of known) {
-    if (!files.includes(ledgerFile))
+    if (!fileSet.has(ledgerFile))
       attention.push({ file: ledgerFile, name: ledgerFile.replace(/\.sql$/, ''), status: 'attention', detail: 'Recorded in migrations table, but file is missing on disk.' })
   }
 
@@ -132,10 +136,21 @@ function toMigrationItems(raw: unknown, status: MigrationItem['status'], default
   })
 }
 
+const CLOUD_TARGETS_CACHE = new Map<string, { at: number, targets: CloudTargetInfo[] }>()
+const CLOUD_TARGETS_TTL_MS = 15_000
+
 export async function discoverCloudTargets(projectRoot: string): Promise<CloudTargetInfo[]> {
-  const res = await runBuddyCommand(projectRoot, ['cloud:targets', '--json'], 12_000)
-  if (!res.ok || !res.stdout.trim())
+  const root = resolve(projectRoot)
+  const now = Date.now()
+  const cached = CLOUD_TARGETS_CACHE.get(root)
+  if (cached && (now - cached.at) < CLOUD_TARGETS_TTL_MS)
+    return cached.targets
+
+  const res = await runBuddyCommand(root, ['cloud:targets', '--json'], 12_000)
+  if (!res.ok || !res.stdout.trim()) {
+    CLOUD_TARGETS_CACHE.set(root, { at: now, targets: [] })
     return []
+  }
   try {
     const start = Math.min(
       res.stdout.indexOf('[') >= 0 ? res.stdout.indexOf('[') : Number.POSITIVE_INFINITY,
@@ -145,7 +160,7 @@ export async function discoverCloudTargets(projectRoot: string): Promise<CloudTa
       return []
     const parsed = JSON.parse(res.stdout.slice(start)) as unknown
     const list = Array.isArray(parsed) ? parsed : ((parsed as { targets?: unknown[] }).targets ?? [])
-    return list
+    const targets = list
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
       .map((item) => {
         const envRaw = String(item.environment ?? item.env ?? 'production').toLowerCase()
@@ -167,6 +182,8 @@ export async function discoverCloudTargets(projectRoot: string): Promise<CloudTa
         }
       })
       .filter(t => Boolean(t.host))
+    CLOUD_TARGETS_CACHE.set(root, { at: now, targets })
+    return targets
   }
   catch {
     return []

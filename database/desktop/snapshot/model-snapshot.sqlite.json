@@ -452,6 +452,13 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "catalog_snapshots_connection_id_index",
+            "columns": [
+              "connection_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -686,6 +693,13 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "query_runs_connection_id_index",
+            "columns": [
+              "connection_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -800,6 +814,13 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "saved_queries_connection_id_index",
+            "columns": [
+              "connection_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1408,6 +1429,14 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "change_sets_status_applied_at_index",
+            "columns": [
+              "status",
+              "applied_at"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1906,6 +1935,13 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "assistant_messages_thread_id_index",
+            "columns": [
+              "assistant_thread_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -1998,6 +2034,13 @@
               "uuid"
             ],
             "type": "unique"
+          },
+          {
+            "name": "assistant_threads_connection_id_index",
+            "columns": [
+              "connection_id"
+            ],
+            "type": "index"
           }
         ]
       },
@@ -2112,7 +2155,7 @@
       }
     ]
   },
-  "hash": "194b2ff9e45cb30fdc63141079a621e21db815dbaac8f9eb190412152abd9cd0",
+  "hash": "0ad79d75f56ece391e2a396bd9c2f5f9c274ad0bd8c03f4521b302987676ceb2",
   "dialect": "sqlite",
-  "updatedAt": "2026-12-30T09:53:03.637Z"
+  "updatedAt": "2026-12-30T21:03:18.211Z"
 }

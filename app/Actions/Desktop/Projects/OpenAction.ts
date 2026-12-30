@@ -7,8 +7,9 @@ import StacksProject from '../../../Models/Desktop/StacksProject'
 import { answer } from '../../../QueryBird/answer'
 import { startingAccessMode } from '../../../QueryBird/connection'
 import { saveConnection } from '../../../QueryBird/connection-form'
+import { invalidateProjectPathCache } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
-import { inspectStacksProject } from '../../../QueryBird/stacks/discover'
+import { inspectStacksProject, invalidateDiscoveryCache } from '../../../QueryBird/stacks/discover'
 import { readProjectModels } from '../../../QueryBird/stacks/models'
 
 export default new Action({
@@ -48,6 +49,8 @@ export default new Action({
           lastSeenAt: now,
         } as never)
       }
+      invalidateDiscoveryCache()
+      invalidateProjectPathCache(project.id)
 
       const cloudTarget = request.get('cloudTarget') as CloudTargetInfo | undefined
       if (cloudTarget?.host) {

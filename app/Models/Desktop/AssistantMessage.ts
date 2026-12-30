@@ -11,6 +11,10 @@ export default defineModel({
   autoIncrement: true,
   ownership: false,
 
+  indexes: [
+    { name: 'assistant_messages_thread_id_index', columns: ['assistant_thread_id'] },
+  ],
+
   traits: {
     useUuid: true,
     useTimestamps: true,

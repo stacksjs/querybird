@@ -70,8 +70,25 @@ class TinkerWorker {
       }
 
       const reader = this.proc.stdout.getReader()
+      const stderrReader = this.proc.stderr.getReader()
       const decoder = new TextDecoder()
       let settled = false
+
+      // Continuously drain stderr so a chatty Tinker process never deadlocks on a full 64 KB pipe buffer.
+      void (async () => {
+        try {
+          while (true) {
+            const { done } = await stderrReader.read()
+            if (done)
+              break
+          }
+        }
+        catch { /* stream closed */ }
+        finally {
+          try { stderrReader.releaseLock() }
+          catch { /* ignore */ }
+        }
+      })()
 
       const pump = async (): Promise<void> => {
         try {

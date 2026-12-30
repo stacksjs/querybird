@@ -5,13 +5,14 @@ import AssistantMessage from '../../../Models/Desktop/AssistantMessage'
 import AssistantThread, { AI_PROVIDERS } from '../../../Models/Desktop/AssistantThread'
 import { aiKeySecretName, askAssistant } from '../../../QueryBird/ai/assistant'
 import { answer } from '../../../QueryBird/answer'
-import { ensureOpen, findConnection, maskedColumnsForTable, projectOf } from '../../../QueryBird/connections'
+import { readCatalogNow, rememberedCatalog } from '../../../QueryBird/catalog'
+import { ensureOpen, findConnection, projectOf } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
 import { BROWSE } from '../../../QueryBird/engines/protocol'
 import { normalizeOllamaUrl, readPreferences } from '../../../QueryBird/preferences'
 import { runtime } from '../../../QueryBird/runtime'
 import { quoteName, quoteTable } from '../../../QueryBird/sql/select'
-import { readProjectModels } from '../../../QueryBird/stacks/models'
+import { readProjectModels, SENSITIVE_COLUMN_NAMES } from '../../../QueryBird/stacks/models'
 
 export default new Action({
   name: 'Send assistant message',
@@ -44,18 +45,22 @@ export default new Action({
         } as never)
       }
 
-      const prior = AssistantMessage.where('assistant_thread_id', thread.id).orderBy('id', 'asc').get()
+      const prior = AssistantMessage.where('assistant_thread_id', thread.id).orderBy('id', 'desc').limit(10).get()
+        .reverse()
         .filter(m => m.role === 'user' || m.role === 'assistant')
+        .slice(-8)
         .map(m => ({ role: m.role as 'user' | 'assistant', body: m.body }))
 
-      await ensureOpen(connection)
+      const [, apiKey] = await Promise.all([
+        ensureOpen(connection),
+        provider === 'anthropic' || provider === 'openai'
+          ? runtime.secrets.get(aiKeySecretName(provider))
+          : Promise.resolve(null),
+      ])
       const about = runtime.pool.about(id)!
-      const catalog = await runtime.pool.request(id, BROWSE, 'catalog', {})
+      const catalog = rememberedCatalog(connection) ?? await readCatalogNow(connection)
       const project = projectOf(connection)
       const models = project?.path ? readProjectModels(project.path) : []
-      const apiKey = provider === 'anthropic' || provider === 'openai'
-        ? await runtime.secrets.get(aiKeySecretName(provider))
-        : null
 
       // When the user explicitly opted into `ai_access === 'rows'`, sample up to 5 rows from up to 3 relevant tables,
       // strictly omitting every Rule 10 masked column so secrets never leave the machine.
@@ -64,8 +69,15 @@ export default new Action({
         const lowerPrompt = prompt.toLowerCase()
         const mentioned = catalog.tables.filter(t => lowerPrompt.includes(t.name.toLowerCase()))
         const targetTables = (mentioned.length ? mentioned : catalog.tables).slice(0, 3)
+        const maskedByTable = new Map<string, readonly string[]>()
+        for (const m of models) {
+          if (m.maskedColumns.length)
+            maskedByTable.set(m.table.toLowerCase(), m.maskedColumns.map(c => c.toLowerCase()))
+        }
         for (const tbl of targetTables) {
-          const masked = maskedColumnsForTable(connection, tbl.name)
+          const masked = new Set<string>(SENSITIVE_COLUMN_NAMES)
+          for (const col of maskedByTable.get(tbl.name.toLowerCase()) ?? [])
+            masked.add(col)
           const safeCols = tbl.columns.filter(c => !masked.has(c.name.toLowerCase())).slice(0, 12)
           if (!safeCols.length)
             continue
@@ -73,7 +85,7 @@ export default new Action({
           const sql = `SELECT ${colList} FROM ${quoteTable({ schema: tbl.schema ?? null, name: tbl.name }, about.dialect)} LIMIT 5`
           const rows: Array<Array<string | null>> = []
           try {
-            await runtime.pool.run(id, { lane: 'assistant:sample', sql, limit: 5 }, (ev: RunEvent) => {
+            await runtime.pool.run(id, { lane: BROWSE, sql, limit: 5 }, (ev: RunEvent) => {
               if (ev.t === 'rows') {
                 for (const r of ev.rows) {
                   rows.push(r.map(cell => cell === null ? null : (typeof cell === 'string' ? cell.slice(0, 120) : ('text' in cell ? cell.text.slice(0, 120) : `[${cell.bytes}B]`))))

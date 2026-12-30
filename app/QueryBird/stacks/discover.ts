@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { parseConnectionUrl } from '../connection-url'
-import { readProjectModels } from './models'
+import { countProjectModelFiles } from './models'
 
 export interface ProjectCapabilities {
   hasBuddy: boolean
@@ -248,7 +248,7 @@ export function inspectStacksProject(projectRoot: string, registry?: { id?: stri
     return null
 
   const snapshotPaths = findSnapshotFiles(root)
-  const models = readProjectModels(root)
+  const modelCount = countProjectModelFiles(root)
   const connections = discoverProjectConnections(root)
   const name = registry?.name || (typeof pkg.name === 'string' && pkg.name ? pkg.name : basename(root))
 
@@ -259,15 +259,22 @@ export function inspectStacksProject(projectRoot: string, registry?: { id?: stri
     ...(stacksVersion ? { stacksVersion } : {}),
     capabilities: {
       hasBuddy,
-      hasModels: models.length > 0,
+      hasModels: modelCount > 0,
       hasSnapshot: snapshotPaths.length > 0,
       hasMigrations: existsSync(join(root, 'database/migrations')) || existsSync(join(root, 'database/desktop')),
       hasTinker: hasBuddy,
       snapshotPaths,
     },
     connections,
-    modelCount: models.length,
+    modelCount,
   }
+}
+
+const DISCOVER_CACHE = new Map<string, { at: number, results: DiscoveredStacksProject[] }>()
+const DISCOVER_TTL_MS = 15_000
+
+export function invalidateDiscoveryCache(): void {
+  DISCOVER_CACHE.clear()
 }
 
 /**
@@ -275,6 +282,12 @@ export function inspectStacksProject(projectRoot: string, registry?: { id?: stri
  * plus any extra paths provided by the caller.
  */
 export function discoverStacksProjects(options: { homeDir?: string, extraPaths?: string[] } = {}): DiscoveredStacksProject[] {
+  const cacheKey = `${options.homeDir ?? ''}\0${(options.extraPaths ?? []).join('\0')}`
+  const now = Date.now()
+  const cached = DISCOVER_CACHE.get(cacheKey)
+  if (cached && (now - cached.at) < DISCOVER_TTL_MS)
+    return cached.results
+
   const seen = new Set<string>()
   const results: DiscoveredStacksProject[] = []
 
@@ -295,5 +308,7 @@ export function discoverStacksProjects(options: { homeDir?: string, extraPaths?:
   for (const extra of options.extraPaths ?? [])
     add(extra)
 
-  return results.sort((a, b) => a.name.localeCompare(b.name))
+  const sorted = results.sort((a, b) => a.name.localeCompare(b.name))
+  DISCOVER_CACHE.set(cacheKey, { at: now, results: sorted })
+  return sorted
 }

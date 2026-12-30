@@ -6,7 +6,8 @@ import { EngineFailure } from '../../../QueryBird/engines/errors'
 import { assertLocalProjectConnection, assertWriteAllowed } from '../../../QueryBird/guard'
 import { runtime } from '../../../QueryBird/runtime'
 import { structureSql } from '../../../QueryBird/sql/structure'
-import { readProjectModels } from '../../../QueryBird/stacks/models'
+import { invalidateDiscoveryCache } from '../../../QueryBird/stacks/discover'
+import { invalidateProjectModelsCache, readProjectModels } from '../../../QueryBird/stacks/models'
 import { previewModelColumnAddition, runBuddyCommand } from '../../../QueryBird/stacks/project-ops'
 
 export default new Action({
@@ -55,6 +56,8 @@ export default new Action({
       }, `modifying model ${model.name} and generating a migration`)
 
       writeFileSync(model.absoluteFile, preview.after, 'utf8')
+      invalidateProjectModelsCache(project.path)
+      invalidateDiscoveryCache()
       const gen = await runBuddyCommand(project.path, ['generate:migrations'], 45_000)
       return {
         modelFile: model.file,

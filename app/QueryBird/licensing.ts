@@ -46,19 +46,41 @@ export function validateLicenseKeyFormat(rawKey: string): { plan: 'standard' | '
   }
 }
 
+const LICENSE_CACHE = new WeakMap<Secrets, { key: string, status: LicenseStatus, expiresAt: number }>()
+const LICENSE_CACHE_TTL_MS = 5 * 60_000
+
 export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Promise<LicenseStatus> {
+  const useCache = secrets === runtime.secrets
+  const pubKey = process.env.QUERYBIRD_LICENSE_PUBLIC_KEY?.trim() ?? ''
+  const now = Date.now()
+  if (useCache) {
+    const cached = LICENSE_CACHE.get(secrets)
+    if (cached && cached.key === pubKey && cached.expiresAt > now)
+      return cached.status
+  }
+
   const deviceName = hostname()
   const deviceHash = currentDeviceHash()
-  const key = await secrets.get(LICENSE_SECRET)
+  const [key, rawMeta, token] = await Promise.all([
+    secrets.get(LICENSE_SECRET),
+    secrets.get(LICENSE_META_SECRET),
+    secrets.get(LICENSE_TOKEN_SECRET),
+  ])
+
+  const remember = (status: LicenseStatus): LicenseStatus => {
+    if (useCache)
+      LICENSE_CACHE.set(secrets, { key: pubKey, status, expiresAt: now + LICENSE_CACHE_TTL_MS })
+    return status
+  }
+
   if (!key)
-    return { active: false, plan: 'free', deviceName, deviceHash, offlineGrace: false }
+    return remember({ active: false, plan: 'free', deviceName, deviceHash, offlineGrace: false })
 
   const parsed = validateLicenseKeyFormat(key)
   if (!parsed)
-    return { active: false, plan: 'free', deviceName, deviceHash, offlineGrace: false }
+    return remember({ active: false, plan: 'free', deviceName, deviceHash, offlineGrace: false })
 
   let meta: { expiresAt?: string | null, checkedAt?: string } = {}
-  const rawMeta = await secrets.get(LICENSE_META_SECRET)
   if (rawMeta) {
     try { meta = JSON.parse(rawMeta) as typeof meta }
     catch { /* ignore */ }
@@ -66,7 +88,6 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
 
   // Verify signed Ed25519 token when public keys & token are present.
   let verifiedSignature = false
-  const token = await secrets.get(LICENSE_TOKEN_SECRET)
   const publicKeys = configuredPublicKeys()
   if (token && Object.keys(publicKeys).length > 0) {
     try {
@@ -76,7 +97,7 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
         meta.expiresAt = payload.expiresAt
     }
     catch {
-      return {
+      return remember({
         active: false,
         plan: 'free',
         keyPreview: `${parsed.normalized.slice(0, 11)}••••`,
@@ -86,11 +107,10 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
         checkedAt: meta.checkedAt,
         offlineGrace: false,
         verifiedSignature: false,
-      }
+      })
     }
   }
 
-  const now = Date.now()
   const checkedMs = meta.checkedAt ? new Date(meta.checkedAt).getTime() : 0
   const ageMs = checkedMs > 0 ? Math.max(0, now - checkedMs) : Number.POSITIVE_INFINITY
   const graceExpired = checkedMs > 0 && ageMs > OFFLINE_GRACE_DAYS * DAY_MS
@@ -98,7 +118,7 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
   const expired = Boolean(meta.expiresAt && new Date(meta.expiresAt).getTime() < now)
   const active = !expired && !graceExpired
 
-  return {
+  return remember({
     active,
     plan: active ? parsed.plan : 'free',
     keyPreview: `${parsed.normalized.slice(0, 11)}••••`,
@@ -110,7 +130,7 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
     graceExpired,
     needsRecheck,
     verifiedSignature,
-  }
+  })
 }
 
 /** Allowed license verification endpoint derived strictly from config/address.ts (never client-controlled). */
@@ -171,22 +191,25 @@ export async function activateLicenseKey(
     }
   }
 
-  await secrets.set(LICENSE_SECRET, parsed.normalized)
-  await secrets.set(LICENSE_META_SECRET, JSON.stringify({
-    expiresAt,
-    checkedAt: new Date().toISOString(),
-  }))
-  if (signedToken)
-    await secrets.set(LICENSE_TOKEN_SECRET, signedToken)
-  else
-    await secrets.delete(LICENSE_TOKEN_SECRET)
+  await Promise.all([
+    secrets.set(LICENSE_SECRET, parsed.normalized),
+    secrets.set(LICENSE_META_SECRET, JSON.stringify({
+      expiresAt,
+      checkedAt: new Date().toISOString(),
+    })),
+    signedToken ? secrets.set(LICENSE_TOKEN_SECRET, signedToken) : secrets.delete(LICENSE_TOKEN_SECRET),
+  ])
+  LICENSE_CACHE.delete(secrets)
   return getLicenseStatus(secrets)
 }
 
 export async function deactivateLicenseKey(secrets: Secrets = runtime.secrets): Promise<LicenseStatus> {
-  await secrets.delete(LICENSE_SECRET)
-  await secrets.delete(LICENSE_META_SECRET)
-  await secrets.delete(LICENSE_TOKEN_SECRET)
+  await Promise.all([
+    secrets.delete(LICENSE_SECRET),
+    secrets.delete(LICENSE_META_SECRET),
+    secrets.delete(LICENSE_TOKEN_SECRET),
+  ])
+  LICENSE_CACHE.delete(secrets)
   return getLicenseStatus(secrets)
 }
 

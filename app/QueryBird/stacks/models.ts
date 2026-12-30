@@ -1,156 +1,18 @@
-import type { Cell, ResultColumn } from '../engines/types'
+import type { ModelAttributeMeta, ModelRelationMeta, ModelStateMachine, ModelTraitsMeta, ProjectModelMeta } from './model-rules'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
+import { classifyTable, pluralizeSnake, toSnakeCase } from './model-rules'
 
-export type TableCategory = 'app' | 'trait' | 'framework'
+export * from './model-rules'
 
-export interface ModelAttributeMeta {
-  name: string
-  column: string
-  type: string
-  nullable: boolean
-  unique: boolean
-  hidden: boolean
-  sensitive: boolean
-  personal: boolean
-  encrypted: boolean
-  cast: string | null
-  default: string | null
-  enumValues?: string[]
-  dashboardFormat?: string | null
-}
-
-export interface ModelRelationMeta {
-  kind: string
-  target: string
-  targetTable: string
-  foreignKey?: string
-  pivotTable?: string
-  through?: string
-  morphName?: string
-}
-
-export interface ModelStateMachine {
-  initial?: string
-  transitions: Record<string, string[]>
-}
-
-export interface ModelTraitsMeta {
-  softDeletes: boolean
-  auditable: boolean
-  activityLog: boolean
-  uuid: boolean
-  timestamps: boolean
-  optimisticLocking: boolean
-  prunable: boolean
-  taggable: boolean
-  categorizable: boolean
-  commentable: boolean
-  likeable: boolean
-  belongsToTenant: boolean
-}
-
-export interface ProjectModelMeta {
-  name: string
-  table: string
-  primaryKey: string
-  file: string
-  absoluteFile: string
-  source: 'app' | 'default'
-  category: TableCategory
-  attributes: ModelAttributeMeta[]
-  maskedColumns: string[]
-  relationships: ModelRelationMeta[]
-  scopes: string[]
-  states: Record<string, ModelStateMachine>
-  traits: ModelTraitsMeta
-}
-
-export const FRAMEWORK_TABLES = new Set([
-  'migrations',
-  'query_logs',
-  'jobs',
-  'failed_jobs',
-  'job_batches',
-  'dead_letter_jobs',
-  'model_audits',
-  'activities',
-  'audit_chains',
-  'security_events',
-  'notifications',
-  'notification_deliveries',
-  'outbox_messages',
-  'webhook_deliveries',
-  'app_settings',
-  'feature_flags',
-  'cache_entries',
-  'roles',
-  'permissions',
-  'role_permissions',
-  'user_roles',
-  'model_has_roles',
-  'model_has_permissions',
-  'workflow_executions',
-  'workflow_steps',
-  'personal_access_tokens',
-  'magic_link_tokens',
-  'oauth_access_tokens',
-  'oauth_clients',
-  'oauth_refresh_tokens',
-  'sessions',
-  'password_resets',
-  'errors',
-  'releases',
-  'social_accounts',
-  'passkeys',
-])
-
-export const TRAIT_TABLES = new Set([
-  'tags',
-  'taggables',
-  'categories',
-  'categorizables',
-  'comments',
-  'commentables',
-  'likes',
-  'likeables',
-  'attachments',
-  'media',
-  'notes',
-])
-
-export function toSnakeCase(name: string): string {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-    .replace(/[-\s]+/g, '_')
-    .toLowerCase()
-}
-
-export function pluralizeSnake(name: string): string {
-  const snake = toSnakeCase(name)
-  if (!snake)
-    return snake
-  // Already-plural common endings (e.g. "users", "orders") vs singular -ss/-us/-is/-x/-z/-ch/-sh ("address" -> "addresses", "status" -> "statuses")
-  if (/(?:ss|us|is|x|z|ch|sh)$/.test(snake))
-    return `${snake}es`
-  if (snake.endsWith('s'))
-    return snake
-  if (snake.endsWith('y') && !/[aeiou]y$/.test(snake))
-    return `${snake.slice(0, -1)}ies`
-  return `${snake}s`
-}
-
-export function classifyTable(tableName: string, model?: Pick<ProjectModelMeta, 'source'>): TableCategory {
-  const lower = tableName.toLowerCase()
-  if (TRAIT_TABLES.has(lower) || lower.endsWith('_taggables') || lower.endsWith('_categorizables'))
-    return 'trait'
-  if (FRAMEWORK_TABLES.has(lower))
-    return 'framework'
-  if (model?.source === 'default')
-    return 'framework'
-  return 'app'
-}
+const HEADER_SECTION_RE = /\b(?:attributes|traits|relationships|scopes|states)\s*:\s*\{/
+const NAME_RE = /\bname\s*:\s*['"`]([^'"`]+)['"`]/
+const TABLE_RE = /\btable\s*:\s*['"`]([^'"`]+)['"`]/
+const PK_RE = /\bprimaryKey\s*:\s*['"`]([^'"`]+)['"`]/
+const TRAITS_BLOCK_RE = /\btraits\s*:\s*\{/
+const ATTRS_BLOCK_RE = /\battributes\s*:\s*\{/
+const SCOPES_BLOCK_RE = /\bscopes\s*:\s*\{/
+const STATES_BLOCK_RE = /\bstates\s*:\s*\{/
 
 /**
  * Parse a Stacks `defineModel({ ... })` file statically without executing
@@ -162,21 +24,22 @@ export function parseModelSource(
   meta: { name: string, file: string, absoluteFile: string, source: 'app' | 'default' },
 ): ProjectModelMeta {
   // Match top-level model properties before attributes/traits blocks so nested attribute keys never shadow them.
-  const headerSlice = sourceText.slice(0, sourceText.search(/\b(?:attributes|traits|relationships|scopes|states)\s*:\s*\{/) >>> 0 || sourceText.length)
-  const nameMatch = headerSlice.match(/\bname\s*:\s*['"`]([^'"`]+)['"`]/)
-  const tableMatch = headerSlice.match(/\btable\s*:\s*['"`]([^'"`]+)['"`]/)
-  const pkMatch = headerSlice.match(/\bprimaryKey\s*:\s*['"`]([^'"`]+)['"`]/)
+  const sectionIdx = sourceText.search(HEADER_SECTION_RE)
+  const headerSlice = sectionIdx >= 0 ? sourceText.slice(0, sectionIdx) : sourceText
+  const nameMatch = headerSlice.match(NAME_RE)
+  const tableMatch = headerSlice.match(TABLE_RE)
+  const pkMatch = headerSlice.match(PK_RE)
 
   const name = nameMatch?.[1] ?? meta.name
   const table = tableMatch?.[1] ?? pluralizeSnake(name)
   const primaryKey = pkMatch?.[1] ?? 'id'
 
-  const traitsBlock = extractBalancedBlock(sourceText, /\btraits\s*:\s*\{/)
+  const traitsBlock = extractBalancedBlock(sourceText, TRAITS_BLOCK_RE)
   const traits = parseTraits(traitsBlock, sourceText)
-  const attributes = parseAttributes(extractBalancedBlock(sourceText, /\battributes\s*:\s*\{/))
+  const attributes = parseAttributes(extractBalancedBlock(sourceText, ATTRS_BLOCK_RE))
   const relationships = parseRelationships(sourceText)
-  const scopes = parseTopLevelKeys(extractBalancedBlock(sourceText, /\bscopes\s*:\s*\{/))
-  const states = parseStates(extractBalancedBlock(sourceText, /\bstates\s*:\s*\{/))
+  const scopes = parseTopLevelKeys(extractBalancedBlock(sourceText, SCOPES_BLOCK_RE))
+  const states = parseStates(extractBalancedBlock(sourceText, STATES_BLOCK_RE))
 
   const maskedColumns = attributes
     .filter(a => a.hidden || a.sensitive || a.encrypted)
@@ -362,21 +225,43 @@ function parseAttributes(block: string): ModelAttributeMeta[] {
   })
 }
 
+const TRAIT_RES = {
+  useSoftDeletes: /\buseSoftDeletes\s*:\s*(?!false\b)/,
+  useAudit: /\buseAudit\s*:\s*(?!false\b)/,
+  useActivityLog: /\buseActivityLog\s*:\s*(?!false\b)/,
+  useUuid: /\buseUuid\s*:\s*(?!false\b)/,
+  useTimestamps: /\buseTimestamps\s*:\s*(?!false\b)/,
+  optimisticLocking: /\boptimisticLocking\s*:\s*(?!false\b)/,
+  usePrunable: /\busePrunable\s*:\s*(?!false\b)/,
+  taggable: /\btaggable\s*:\s*(?!false\b)/,
+  useTaggable: /\buseTaggable\s*:\s*(?!false\b)/,
+  categorizable: /\bcategorizable\s*:\s*(?!false\b)/,
+  useCategorizable: /\buseCategorizable\s*:\s*(?!false\b)/,
+  commentable: /\bcommentable\s*:\s*(?!false\b)/,
+  useCommentable: /\buseCommentable\s*:\s*(?!false\b)/,
+  likeable: /\blikeable\s*:\s*(?!false\b)/,
+  useLikeable: /\buseLikeable\s*:\s*(?!false\b)/,
+  belongsToTenant: /\bbelongsToTenant\s*:\s*(?!false\b)/,
+} as const
+
+const OPTIMISTIC_LOCKING_TRUE_RE = /\boptimisticLocking\s*:\s*true\b/
+const PRUNING_RE = /\bpruning\s*(?:\(|:)/
+const TENANT_TRUE_RE = /\bbelongsToTenant\s*:\s*true\b/
+
 function parseTraits(block: string, fullSource: string): ModelTraitsMeta {
-  const has = (name: string): boolean => new RegExp(`\\b${name}\\s*:\\s*(?!false\\b)`).test(block)
   return {
-    softDeletes: has('useSoftDeletes'),
-    auditable: has('useAudit'),
-    activityLog: has('useActivityLog'),
-    uuid: has('useUuid'),
-    timestamps: has('useTimestamps'),
-    optimisticLocking: has('optimisticLocking') || /\boptimisticLocking\s*:\s*true\b/.test(fullSource),
-    prunable: /\bpruning\s*(?:\(|:)/.test(fullSource) || has('usePrunable'),
-    taggable: has('taggable') || has('useTaggable'),
-    categorizable: has('categorizable') || has('useCategorizable'),
-    commentable: has('commentable') || has('useCommentable'),
-    likeable: has('likeable') || has('useLikeable'),
-    belongsToTenant: has('belongsToTenant') || /\bbelongsToTenant\s*:\s*true\b/.test(fullSource),
+    softDeletes: TRAIT_RES.useSoftDeletes.test(block),
+    auditable: TRAIT_RES.useAudit.test(block),
+    activityLog: TRAIT_RES.useActivityLog.test(block),
+    uuid: TRAIT_RES.useUuid.test(block),
+    timestamps: TRAIT_RES.useTimestamps.test(block),
+    optimisticLocking: TRAIT_RES.optimisticLocking.test(block) || OPTIMISTIC_LOCKING_TRUE_RE.test(fullSource),
+    prunable: PRUNING_RE.test(fullSource) || TRAIT_RES.usePrunable.test(block),
+    taggable: TRAIT_RES.taggable.test(block) || TRAIT_RES.useTaggable.test(block),
+    categorizable: TRAIT_RES.categorizable.test(block) || TRAIT_RES.useCategorizable.test(block),
+    commentable: TRAIT_RES.commentable.test(block) || TRAIT_RES.useCommentable.test(block),
+    likeable: TRAIT_RES.likeable.test(block) || TRAIT_RES.useLikeable.test(block),
+    belongsToTenant: TRAIT_RES.belongsToTenant.test(block) || TENANT_TRUE_RE.test(fullSource),
   }
 }
 
@@ -400,23 +285,29 @@ function parseStates(block: string): Record<string, ModelStateMachine> {
 }
 
 const REL_KINDS = ['belongsTo', 'hasMany', 'hasOne', 'belongsToMany', 'hasOneThrough', 'hasManyThrough', 'morphOne', 'morphMany', 'morphTo'] as const
+const REL_PATTERNS = REL_KINDS.map(kind => ({
+  kind,
+  arrayRe: new RegExp(`\\b${kind}\\s*:\\s*\\[([^\\]]+)\\]`),
+  singleRe: new RegExp(`\\b${kind}\\s*:\\s*['"\`]([^'"\`]+)['"\`]`),
+  objRe: new RegExp(`\\b${kind}\\s*:\\s*\\{`),
+}))
 
 function parseRelationships(source: string): ModelRelationMeta[] {
   const out: ModelRelationMeta[] = []
-  for (const kind of REL_KINDS) {
-    const arrayMatch = new RegExp(`\\b${kind}\\s*:\\s*\\[([^\\]]+)\\]`).exec(source)
+  for (const { kind, arrayRe, singleRe, objRe } of REL_PATTERNS) {
+    const arrayMatch = arrayRe.exec(source)
     if (arrayMatch) {
       for (const target of parseStringArray(arrayMatch[1]!)) {
         out.push({ kind, target, targetTable: pluralizeSnake(target) })
       }
       continue
     }
-    const singleMatch = new RegExp(`\\b${kind}\\s*:\\s*['"\`]([^'"\`]+)['"\`]`).exec(source)
+    const singleMatch = singleRe.exec(source)
     if (singleMatch?.[1]) {
       out.push({ kind, target: singleMatch[1], targetTable: pluralizeSnake(singleMatch[1]) })
       continue
     }
-    const objBlock = extractBalancedBlock(source, new RegExp(`\\b${kind}\\s*:\\s*\\{`))
+    const objBlock = extractBalancedBlock(source, objRe)
     if (objBlock) {
       for (const entry of parseTopLevelEntries(objBlock)) {
         const targetMatch = /\bmodel\s*:\s*['"`]([^'"`]+)['"`]/.exec(entry.body)
@@ -451,14 +342,29 @@ function walkModelFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
+/** Fast count of unique model filenames without reading or parsing their contents. */
+export function countProjectModelFiles(projectRoot: string): number {
+  const root = resolve(projectRoot)
+  const cached = MODEL_CACHE.get(root)
+  if (cached && (Date.now() - cached.checkedAt) < MODEL_CACHE_TTL_MS)
+    return cached.models.length
+  const names = new Set<string>()
+  for (const dir of [join(root, 'app/Models'), join(root, 'storage/framework/defaults/app/Models')]) {
+    for (const filePath of walkModelFiles(dir))
+      names.add(basename(filePath, extname(filePath)).toLowerCase())
+  }
+  return names.size
+}
+
 interface CachedProjectModels {
   fingerprint: string
   checkedAt: number
   models: ProjectModelMeta[]
+  maskedByTable: Map<string, readonly string[]>
 }
 
 const MODEL_CACHE = new Map<string, CachedProjectModels>()
-const MODEL_CACHE_TTL_MS = 3000
+const MODEL_CACHE_TTL_MS = 30_000
 
 export function invalidateProjectModelsCache(projectRoot?: string): void {
   if (projectRoot)
@@ -485,13 +391,12 @@ function modelFilesFingerprint(dirs: Array<[string, 'app' | 'default']>): { fing
   return { fingerprint: parts.join('|'), files }
 }
 
-/** Read all models in a Stacks project fast from `app/Models` (and optional framework defaults), cached by file mtimes. */
-export function readProjectModels(projectRoot: string): ProjectModelMeta[] {
+function loadProjectModelsEntry(projectRoot: string): CachedProjectModels {
   const root = resolve(projectRoot)
   const now = Date.now()
   const cached = MODEL_CACHE.get(root)
   if (cached && (now - cached.checkedAt) < MODEL_CACHE_TTL_MS)
-    return cached.models
+    return cached
 
   const dirs: Array<[string, 'app' | 'default']> = [
     [join(root, 'app/Models'), 'app'],
@@ -500,7 +405,7 @@ export function readProjectModels(projectRoot: string): ProjectModelMeta[] {
   const { fingerprint, files } = modelFilesFingerprint(dirs)
   if (cached && cached.fingerprint === fingerprint) {
     cached.checkedAt = now
-    return cached.models
+    return cached
   }
 
   const seen = new Map<string, ProjectModelMeta>()
@@ -523,78 +428,22 @@ export function readProjectModels(projectRoot: string): ProjectModelMeta[] {
     catch { /* skip unreadable model file */ }
   }
   const models = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
-  MODEL_CACHE.set(root, { fingerprint, checkedAt: now, models })
-  return models
+  const maskedByTable = new Map<string, readonly string[]>()
+  for (const m of models) {
+    if (m.maskedColumns.length)
+      maskedByTable.set(m.table.toLowerCase(), m.maskedColumns.map(c => c.toLowerCase()))
+  }
+  const entry: CachedProjectModels = { fingerprint, checkedAt: now, models, maskedByTable }
+  MODEL_CACHE.set(root, entry)
+  return entry
 }
 
-/** Rule 10 (Section 9): mask hidden/sensitive/encrypted columns until explicitly revealed. */
-export const MASKED_PLACEHOLDER = '••••••••'
-
-/** Well-known credential and secret column names masked by default even on standalone databases without Stacks models. */
-export const SENSITIVE_COLUMN_NAMES: readonly string[] = [
-  'password',
-  'password_hash',
-  'passwd',
-  'secret',
-  'secret_key',
-  'client_secret',
-  'private_key',
-  'api_key',
-  'api_secret',
-  'access_token',
-  'refresh_token',
-  'payment_token',
-  'remember_token',
-  'token_hash',
-  'secret_ref',
-  'two_factor_secret',
-  'recovery_codes',
-  'ssn',
-  'credit_card',
-  'card_number',
-  'cvv',
-]
-
-const SENSITIVE_COLUMN_SET = new Set<string>(SENSITIVE_COLUMN_NAMES)
-
-export function isSensitiveColumnName(column: string): boolean {
-  return SENSITIVE_COLUMN_SET.has(column.toLowerCase())
+/** Read all models in a Stacks project fast from `app/Models` (and optional framework defaults), cached by file mtimes. */
+export function readProjectModels(projectRoot: string): ProjectModelMeta[] {
+  return loadProjectModelsEntry(projectRoot).models
 }
 
-export function maskRowCells(
-  columns: ResultColumn[],
-  rows: Cell[][],
-  maskedColumns: ReadonlySet<string>,
-  revealedColumns: ReadonlySet<string> = new Set(),
-): { rows: Cell[][], maskedIndexes: number[] } {
-  if (!maskedColumns.size)
-    return { rows, maskedIndexes: [] }
-  const maskedIndexes: number[] = []
-  columns.forEach((col, index) => {
-    const lower = col.name.toLowerCase()
-    if (maskedColumns.has(lower) && !revealedColumns.has(lower))
-      maskedIndexes.push(index)
-  })
-  if (!maskedIndexes.length)
-    return { rows, maskedIndexes: [] }
-  const idxSet = new Set(maskedIndexes)
-  const maskedRows = rows.map(row => row.map((cell, index) => {
-    if (!idxSet.has(index) || cell === null)
-      return cell
-    return MASKED_PLACEHOLDER
-  }))
-  return { rows: maskedRows, maskedIndexes }
-}
-
-/** Returns legal next states for a given column value from a model's `states` machine. */
-export function legalNextStates(model: ProjectModelMeta | undefined, column: string, current: string | null): string[] | null {
-  if (!model)
-    return null
-  const machine = model.states[column] ?? model.states[toSnakeCase(column)]
-  if (!machine)
-    return null
-  if (!current)
-    return machine.initial ? [machine.initial] : Object.keys(machine.transitions)
-  const next = machine.transitions[current] ?? []
-  return [current, ...next.filter(v => v !== current)]
+/** Cached O(1) lookup map from lowercase table name to lowercase masked column names. */
+export function getProjectMaskedByTable(projectRoot: string): ReadonlyMap<string, readonly string[]> {
+  return loadProjectModelsEntry(projectRoot).maskedByTable
 }

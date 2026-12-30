@@ -79,6 +79,10 @@ export default new Action({
         QueryRun.create({ body: `IMPORT ${format.toUpperCase()} INTO ${table.name}`, status: 'failed', source: 'import', durationMs: 0, errorMessage: detail.message.slice(0, 4000), startedAt, connection_id: connection.id } as never)
         throw error
       }
+      finally {
+        // Release ephemeral import SQLite worker so idle processes don't accumulate after imports.
+        void runtime.pool.closeLane(id, 'import').catch(() => {})
+      }
     })
   },
 })

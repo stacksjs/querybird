@@ -68,6 +68,10 @@ export default new Action({
         } as never)
         throw error
       }
+      finally {
+        // Release ephemeral export SQLite worker so idle processes don't accumulate after exports.
+        void runtime.pool.closeLane(id, 'export').catch(() => {})
+      }
     })
   },
 })

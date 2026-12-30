@@ -9,6 +9,10 @@ export default defineModel({
   autoIncrement: true,
   ownership: false,
 
+  indexes: [
+    { name: 'saved_queries_connection_id_index', columns: ['connection_id'] },
+  ],
+
   traits: {
     useUuid: true,
     useTimestamps: true,

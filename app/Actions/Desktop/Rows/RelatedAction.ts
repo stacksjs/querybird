@@ -1,12 +1,12 @@
 import type { ResultColumn, RunEvent } from '../../../QueryBird/engines/types'
 import { Action } from '@stacksjs/actions'
 import { answer } from '../../../QueryBird/answer'
-import { rememberedCatalog } from '../../../QueryBird/catalog'
-import { ensureOpen, findConnection, maskedColumnsForTable, projectOf } from '../../../QueryBird/connections'
+import { readCatalogNow, rememberedCatalog } from '../../../QueryBird/catalog'
+import { ensureOpen, findConnection, projectOf } from '../../../QueryBird/connections'
 import { BROWSE } from '../../../QueryBird/engines/protocol'
 import { runtime } from '../../../QueryBird/runtime'
 import { quoteName, quoteTable, quoteValue } from '../../../QueryBird/sql/select'
-import { maskRowCells, readProjectModels } from '../../../QueryBird/stacks/models'
+import { maskRowCells, readProjectModels, SENSITIVE_COLUMN_NAMES } from '../../../QueryBird/stacks/models'
 
 export interface RelatedGroup {
   label: string
@@ -40,11 +40,14 @@ export default new Action({
       if (!tableName)
         return { groups: [] }
 
-      const catalog = rememberedCatalog(connection) ?? await runtime.pool.request(id, BROWSE, 'catalog', {})
-      const table = catalog.tables.find(t => t.name.toLowerCase() === tableName.toLowerCase() && (!schemaName || t.schema === schemaName))
+      const catalog = rememberedCatalog(connection) ?? await readCatalogNow(connection)
+      const lowerTarget = tableName.toLowerCase()
+      const table = catalog.tables.find(t => t.name.toLowerCase() === lowerTarget && (!schemaName || t.schema === schemaName))
+      const existingTables = new Set(catalog.tables.map(t => t.name.toLowerCase()))
       const project = projectOf(connection)
       const models = project?.path ? readProjectModels(project.path) : []
-      const model = models.find(m => m.table.toLowerCase() === tableName.toLowerCase())
+      const modelsByTable = new Map(models.map(m => [m.table.toLowerCase(), m]))
+      const model = modelsByTable.get(lowerTarget)
 
       const queries: Array<{ label: string, kind: RelatedGroup['kind'], targetTable: string, targetSchema: string | null, targetColumn: string, value: string }> = []
       const seen = new Set<string>()
@@ -127,8 +130,8 @@ export default new Action({
 
       const groups: RelatedGroup[] = []
       for (const q of queries.slice(0, 8)) {
-        const targetExists = catalog.tables.some(t => t.name.toLowerCase() === q.targetTable.toLowerCase())
-        if (!targetExists)
+        const lowerRelTable = q.targetTable.toLowerCase()
+        if (!existingTables.has(lowerRelTable))
           continue
         const ref = quoteTable({ schema: q.targetSchema, name: q.targetTable }, about.dialect)
         const col = quoteName(q.targetColumn, about.dialect)
@@ -137,7 +140,12 @@ export default new Action({
 
         let columns: ResultColumn[] = []
         const rows: unknown[][] = []
-        const masked = maskedColumnsForTable(connection, q.targetTable)
+        const masked = new Set<string>(SENSITIVE_COLUMN_NAMES)
+        const relModel = modelsByTable.get(lowerRelTable)
+        if (relModel) {
+          for (const mc of relModel.maskedColumns)
+            masked.add(mc.toLowerCase())
+        }
         try {
           await runtime.pool.run(id, { lane: BROWSE, sql, limit: 20 }, (ev: RunEvent) => {
             if (ev.t === 'columns')

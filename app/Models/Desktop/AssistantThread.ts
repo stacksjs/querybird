@@ -11,6 +11,10 @@ export default defineModel({
   autoIncrement: true,
   ownership: false,
 
+  indexes: [
+    { name: 'assistant_threads_connection_id_index', columns: ['connection_id'] },
+  ],
+
   traits: {
     useUuid: true,
     useTimestamps: true,

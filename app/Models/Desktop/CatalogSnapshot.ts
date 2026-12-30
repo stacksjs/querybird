@@ -11,6 +11,7 @@ export default defineModel({
 
   indexes: [
     { name: 'catalog_snapshots_connection_id_taken_at_index', columns: ['connection_id', 'taken_at'] },
+    { name: 'catalog_snapshots_connection_id_index', columns: ['connection_id'] },
   ],
 
   traits: {

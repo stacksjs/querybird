@@ -10,13 +10,18 @@ const HOUSEKEEPING_INTERVAL_MS = 15 * 60_000
 /** Keep undo payloads for 24 hours after a ChangeSet is applied, then clear encrypted row snapshots (Section 5). */
 const UNDO_RETENTION_MS = 24 * 60 * 60 * 1000
 
+const scrubbedChangeSets = new Set<number>()
+
 /** Scrubs encrypted before/after row payloads on applied ChangeSets whose undo window has closed. */
 export function purgeExpiredUndoPayloads(nowMs = Date.now()): number {
   const cutoff = new Date(nowMs - UNDO_RETENTION_MS).toISOString()
   let cleared = 0
-  for (const cs of ChangeSet.where('status', 'applied').get()) {
+  const expired = ChangeSet.where('status', 'applied').where('applied_at', '<=', cutoff).get()
+  for (const cs of expired) {
+    if (scrubbedChangeSets.has(cs.id))
+      continue
     const appliedAt = cs.applied_at ? String(cs.applied_at) : ''
-    if (!appliedAt || appliedAt > cutoff)
+    if (!appliedAt)
       continue
     const ops = ChangeOperation.where('change_set_id', cs.id).get()
     for (const op of ops) {
@@ -25,6 +30,7 @@ export function purgeExpiredUndoPayloads(nowMs = Date.now()): number {
         cleared++
       }
     }
+    scrubbedChangeSets.add(cs.id)
   }
   return cleared
 }

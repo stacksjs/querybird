@@ -243,7 +243,7 @@ export default {
      * diagnostics; production avoids the query-hook path unless persistence
      * is explicitly enabled.
      */
-    enabled: env.DB_QUERY_LOGGING_ENABLED ?? !['production', 'prod'].includes(env.APP_ENV || ''),
+    enabled: schema === 'desktop' ? false : (env.DB_QUERY_LOGGING_ENABLED ?? !['production', 'prod'].includes(env.APP_ENV || '')),
 
     /**
      * Capture caller stacks for successful fast queries too. Slow and failed

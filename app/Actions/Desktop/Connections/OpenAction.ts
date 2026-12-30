@@ -15,7 +15,10 @@ export default new Action({
       const connection = findConnection(request.getParam('id'))
       await ensureOpen(connection)
       Connection.where('id', connection.id).update({ last_opened_at: new Date().toISOString() } as never)
-      pruneHistory(connection)
+      queueMicrotask(() => {
+        try { pruneHistory(connection) }
+        catch { /* ignore background prune error */ }
+      })
       return { about: runtime.pool.about(connection.uuid!) }
     })
   },

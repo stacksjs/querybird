@@ -19,21 +19,22 @@ export default new Action({
       if (!project?.path)
         throw new EngineFailure({ message: 'This connection is not linked to a Stacks project.', code: 'NOT_STACKS_PROJECT' })
 
-      const applied = new Set<string>()
-      try {
-        await ensureOpen(connection)
-        await runtime.pool.run(id, { lane: BROWSE, sql: 'SELECT name FROM migrations', limit: 5000 }, (event) => {
-          if (event.t === 'rows') {
-            for (const row of event.rows) {
-              if (typeof row[0] === 'string' && row[0])
-                applied.add(row[0])
+      return inspectMigrations(project.path, async () => {
+        const applied = new Set<string>()
+        try {
+          await ensureOpen(connection)
+          await runtime.pool.run(id, { lane: BROWSE, sql: 'SELECT name FROM migrations', limit: 5000 }, (event) => {
+            if (event.t === 'rows') {
+              for (const row of event.rows) {
+                if (typeof row[0] === 'string' && row[0])
+                  applied.add(row[0])
+              }
             }
-          }
-        })
-      }
-      catch { /* migrations table may not exist yet */ }
-
-      return inspectMigrations(project.path, applied)
+          })
+        }
+        catch { /* migrations table may not exist yet */ }
+        return applied
+      })
     })
   },
 })

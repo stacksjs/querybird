@@ -126,7 +126,32 @@ async function pickFreePort(): Promise<number> {
   })
 }
 
-async function waitForPort(port: number, proc: Subprocess<'ignore', 'pipe', 'pipe'>, timeoutMs = 10_000): Promise<void> {
+const STDERR_RING_LIMIT = 4096
+
+function drainStreamBounded(stream: ReadableStream<Uint8Array> | null | undefined, onChunk?: (text: string) => void): void {
+  if (!stream)
+    return
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  void (async () => {
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done)
+          break
+        if (onChunk && value)
+          onChunk(decoder.decode(value, { stream: true }))
+      }
+    }
+    catch { /* stream closed */ }
+    finally {
+      try { reader.releaseLock() }
+      catch { /* ignore */ }
+    }
+  })()
+}
+
+async function waitForPort(port: number, proc: Subprocess<'ignore', 'pipe', 'pipe'>, getStderr: () => string, timeoutMs = 10_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   let exited = false
   let exitCode = 0
@@ -135,11 +160,14 @@ async function waitForPort(port: number, proc: Subprocess<'ignore', 'pipe', 'pip
     exitCode = code
   })
 
+  let backoffMs = 10
   while (Date.now() < deadline) {
     if (exited) {
-      const stderr = await new Response(proc.stderr).text().catch(() => '')
+      // Allow a brief tick for stderr drain to flush any final diagnostic bytes
+      await Bun.sleep(15)
+      const stderr = getStderr().trim()
       throw new EngineFailure({
-        message: stderr.trim() || `SSH tunnel closed immediately (exit ${exitCode}).`,
+        message: stderr || `SSH tunnel closed immediately (exit ${exitCode}).`,
         code: 'SSH_FAILED',
       })
     }
@@ -150,7 +178,8 @@ async function waitForPort(port: number, proc: Subprocess<'ignore', 'pipe', 'pip
     })
     if (reachable)
       return
-    await Bun.sleep(100)
+    await Bun.sleep(backoffMs)
+    backoffMs = backoffMs < 20 ? 20 : backoffMs < 50 ? 50 : 100
   }
   throw new EngineFailure({ message: 'SSH tunnel did not become ready in time.', code: 'SSH_TIMEOUT' })
 }
@@ -200,8 +229,14 @@ export class SshTunnelManager {
         env,
       })
 
+      let stderrTail = ''
+      drainStreamBounded(proc.stdout)
+      drainStreamBounded(proc.stderr, (chunk) => {
+        stderrTail = (stderrTail + chunk).slice(-STDERR_RING_LIMIT)
+      })
+
       try {
-        await waitForPort(localPort, proc)
+        await waitForPort(localPort, proc, () => stderrTail)
       }
       catch (error) {
         try { proc.kill('SIGKILL') }
