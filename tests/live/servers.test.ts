@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { parseConnectionUrl } from '../../app/QueryBird/connection-url'
 import { BROWSE } from '../../app/QueryBird/engines/protocol'
+import type { ColumnMeta, StagedOperation } from '../../app/QueryBird/sql/changes'
+import { invertOperations } from '../../app/QueryBird/sql/changes'
 import { countSql, pageSql } from '../../app/QueryBird/sql/select'
 import { collect, testPool } from '../engine'
 
@@ -119,6 +121,44 @@ for (const { name, url } of servers) {
       await pool.cancel('db', 'export')
       expect((await endless).detail).toMatchObject({ cancelled: true })
       expect((await Bun.file(path).text()).length).toBeGreaterThan(100_000)
+    })
+
+    test('applies staged edits transactionally, rolls back on conflict, and undoes cleanly', async () => {
+      const cols: ColumnMeta[] = [{ name: 'id', kind: 'number' }, { name: 'g', kind: 'number' }]
+      const ops: StagedOperation[] = [
+        { kind: 'update', table: { schema: null, name: 'qb_many' }, keyColumns: ['id'], columns: cols, before: { id: '1', g: '1' }, after: { g: '99' } },
+        { kind: 'update', table: { schema: null, name: 'qb_many' }, keyColumns: ['id'], columns: cols, before: { id: '2', g: '999999' }, after: { g: '88' } },
+      ]
+      let conflict: any
+      try {
+        await pool.request('db', 'edit', 'applyChanges', { lane: 'edit', operations: ops })
+      }
+      catch (error) {
+        conflict = error
+      }
+      expect(conflict?.detail?.code).toBe('CONFLICT')
+      expect(conflict?.detail?.operationIndex).toBe(1)
+      // Row 1 must have rolled back to its original value!
+      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([['1']])
+
+      const good: StagedOperation[] = [ops[0]!]
+      expect((await pool.request('db', 'edit', 'applyChanges', { lane: 'edit', operations: good })).applied).toBe(1)
+      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([['99']])
+
+      const undone = await pool.request('db', 'edit', 'applyChanges', { lane: 'edit', operations: invertOperations(good) })
+      expect(undone.applied).toBe(1)
+      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([['1']])
+    })
+
+    test('explains queries and lists server processes and users', async () => {
+      const plan = await pool.request('db', BROWSE, 'explain', { lane: BROWSE, sql: 'SELECT * FROM qb_many WHERE id = 1' })
+      expect(plan.format).toBe('json')
+      expect(plan.raw).toBeTruthy()
+      const procs = await pool.request('db', BROWSE, 'processes', {})
+      expect(procs.supported).toBe(true)
+      const userList = await pool.request('db', BROWSE, 'users', {})
+      expect(userList.supported).toBe(true)
+      expect(userList.users.length).toBeGreaterThan(0)
     })
 
     test.each([
