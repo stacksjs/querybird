@@ -18,7 +18,7 @@ export default defineModel({
     useTimestamps: true,
   },
 
-  belongsTo: ['ConnectionGroup'],
+  belongsTo: ['ConnectionGroup', 'SshProfile', 'StacksProject'],
   hasMany: ['CatalogSnapshot', 'Workspace', 'TableView', 'SavedQuery', 'QueryRun', 'ChangeSet', 'Transfer'],
 
   attributes: {

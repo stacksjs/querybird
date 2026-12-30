@@ -22,7 +22,7 @@ describe('the app and the site keep separate databases', () => {
 
   test('no table of the site is in the app\'s migrations', () => {
     const desktop = tablesIn('database/desktop')
-    expect(desktop).toEqual(['catalog_snapshots', 'change_operations', 'change_sets', 'connection_groups', 'connections', 'query_folders', 'query_runs', 'saved_queries', 'table_views', 'transfers', 'workspace_tabs', 'workspaces'])
+    expect(desktop).toEqual(['catalog_snapshots', 'change_operations', 'change_sets', 'connection_groups', 'connections', 'query_folders', 'query_runs', 'saved_queries', 'ssh_profiles', 'stacks_projects', 'table_views', 'transfers', 'workspace_tabs', 'workspaces'])
     expect(tablesIn('database/migrations').filter(table => desktop.includes(table))).toEqual([])
     expect(existsSync(join(root, 'database/desktop/schema/sqlite-schema.sql'))).toBe(false)
   })

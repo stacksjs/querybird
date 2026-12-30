@@ -5,6 +5,7 @@ export type Engine = typeof ENGINES[number]
 export const CONNECTION_SOURCES = ['manual', 'project', 'server', 'url', 'file'] as const
 export const ENVIRONMENTS = ['local', 'staging', 'production', 'unknown'] as const
 export const TLS_MODES = ['off', 'prefer', 'require', 'verify'] as const
+export const SSH_AUTH_MODES = ['agent', 'key', 'password'] as const
 export const ACCESS_MODES = ['readonly', 'confirm', 'full'] as const
 export const AI_ACCESS = ['off', 'schema', 'rows'] as const
 export const MCP_ACCESS = ['off', 'read', 'write'] as const
