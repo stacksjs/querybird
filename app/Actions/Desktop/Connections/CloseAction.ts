@@ -8,6 +8,10 @@ export default new Action({
   method: 'POST',
 
   handle(request) {
-    return answer(() => runtime.pool.close(request.getParam('id')))
+    return answer(() => {
+      const id = request.getParam('id')
+      runtime.pool.close(id)
+      runtime.ssh.close(id)
+    })
   },
 })

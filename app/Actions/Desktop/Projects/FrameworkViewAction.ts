@@ -1,0 +1,64 @@
+import { Action } from '@stacksjs/actions'
+import { answer } from '../../../QueryBird/answer'
+import { ensureOpen, findConnection } from '../../../QueryBird/connections'
+import { EngineFailure } from '../../../QueryBird/engines/errors'
+import { BROWSE } from '../../../QueryBird/engines/protocol'
+import { runtime } from '../../../QueryBird/runtime'
+
+async function safeQueryRows(id: string, sql: string): Promise<{ exists: boolean, columns: string[], rows: Record<string, unknown>[] }> {
+  const columns: string[] = []
+  const rows: Record<string, unknown>[] = []
+  let failed = false
+  await runtime.pool.run(id, { lane: BROWSE, sql, limit: 200 }, (event) => {
+    if (event.t === 'columns')
+      columns.push(...event.columns.map(c => c.name))
+    else if (event.t === 'rows') {
+      for (const row of event.rows) {
+        const obj: Record<string, unknown> = {}
+        columns.forEach((col, i) => {
+          const val = row[i]
+          obj[col] = val && typeof val === 'object' && 'text' in val ? val.text : val
+        })
+        rows.push(obj)
+      }
+    }
+    else if (event.t === 'error')
+      failed = true
+  })
+  return { exists: !failed, columns, rows }
+}
+
+export default new Action({
+  name: 'Framework table view',
+  description: 'Reads structured Queue, Slow Queries or Audit views from Stacks framework tables.',
+  method: 'GET',
+
+  handle(request) {
+    return answer(async () => {
+      const id = request.getParam('id')
+      const kind = request.getParam('kind')
+      const connection = findConnection(id)
+      await ensureOpen(connection)
+
+      if (kind === 'queue') {
+        const jobs = await safeQueryRows(id, 'SELECT * FROM jobs ORDER BY id DESC LIMIT 100')
+        const failed = await safeQueryRows(id, 'SELECT * FROM failed_jobs ORDER BY id DESC LIMIT 100')
+        const batches = await safeQueryRows(id, 'SELECT * FROM job_batches ORDER BY id DESC LIMIT 50')
+        return { kind, jobs: jobs.rows, failedJobs: failed.rows, batches: batches.rows, available: jobs.exists || failed.exists }
+      }
+
+      if (kind === 'slow-queries') {
+        const logs = await safeQueryRows(id, 'SELECT * FROM query_logs ORDER BY id DESC LIMIT 200')
+        return { kind, entries: logs.rows, available: logs.exists }
+      }
+
+      if (kind === 'audit') {
+        const audits = await safeQueryRows(id, 'SELECT * FROM model_audits ORDER BY id DESC LIMIT 200')
+        const activities = await safeQueryRows(id, 'SELECT * FROM activities ORDER BY id DESC LIMIT 200')
+        return { kind, audits: audits.rows, activities: activities.rows, available: audits.exists || activities.exists }
+      }
+
+      throw new EngineFailure({ message: `Unknown framework view "${kind}".`, code: 'UNKNOWN_VIEW' })
+    })
+  },
+})
