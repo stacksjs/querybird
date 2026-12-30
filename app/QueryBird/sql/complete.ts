@@ -45,9 +45,15 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
     if (!qualifier || qualifier.kind === 'symbol')
       return null
     const source = sources.find(({ called, columns }) => same(called, nameOf(qualifier)) && columns.length)
+    const everything: Suggestion = { label: '*', kind: 'column', boost: -5 }
     if (source)
-      return { from, items: [...columnsOf(source), { label: '*', kind: 'column', boost: -5 }] }
-    return { from, items: tables.filter(({ schema }) => same(schema, nameOf(qualifier))).map(table => tableItem(table, name(table.name))) }
+      return { from, items: [...columnsOf(source), everything] }
+    const inSchema = tables.filter(({ schema }) => same(schema, nameOf(qualifier)))
+    if (inSchema.length)
+      return { from, items: inSchema.map(table => tableItem(table, name(table.name))) }
+    // The table may not be in the query yet: `select orders.` comes before `from orders`.
+    const named = tables.find(table => inPath(table, catalog) && same(table.name, nameOf(qualifier)))
+    return { from, items: named ? columnsOf({ called: named.name, table: named, columns: named.columns.map(column => column.name) }).concat(everything) : [] }
   }
 
   const clause = clauseAt(left)

@@ -31,6 +31,8 @@ describe('completion', () => {
     expect(at('SELECT * FROM customers c WHERE c.|')).toEqual(['id', 'name', '"createdAt"', '*'])
     expect(at('SELECT * FROM customers WHERE na|')).toContain('name')
     expect(at('INSERT INTO orders (|')).toContain('customer_id')
+    expect(at('SELECT orders.|')).toEqual(['id', 'customer_id', 'total', '*'])
+    expect(at('SELECT nothing.|')).toEqual([])
     expect(at('UPDATE orders SET |').slice(0, 3)).toEqual(['id', 'customer_id', 'total'])
   })
 
