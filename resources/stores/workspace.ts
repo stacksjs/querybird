@@ -46,6 +46,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const drafts: Record<string, string> = {}
   const looks: Record<string, Partial<TableQuery>> = {}
   const views = new Map<string, ColumnState[]>()
+  const closedTabs: { tab: WorkTab, draft: string, look: Partial<TableQuery>, index: number }[] = []
   let saving: ReturnType<typeof setTimeout> | undefined
   let opening = 0
 
@@ -84,6 +85,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
         delete known[id]
     }
     views.clear()
+    closedTabs.length = 0
     for (const view of saved.views)
       views.set(viewKey({ schema: view.schema ?? '', name: view.table }), view.columns ?? [])
     for (const tab of saved.tabs) {
@@ -168,6 +170,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     if (!id)
       return
     opening++
+    closedTabs.length = 0
     await flush()
     batch(() => {
       connection.set(null)
@@ -297,6 +300,12 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   function close(id: string): void {
     const list = tabs()
     const index = list.findIndex(tab => tab.id === id)
+    if (index < 0)
+      return
+    const closing = list[index]!
+    closedTabs.push({ tab: { ...closing, preview: false }, draft: drafts[id] ?? '', look: looks[id] ? { ...looks[id] } : {}, index })
+    if (closedTabs.length > 15)
+      closedTabs.shift()
     const rest = list.filter(tab => tab.id !== id)
     batch(() => {
       if (active() === id)
@@ -305,6 +314,49 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     })
     delete drafts[id]
     delete looks[id]
+    changed()
+  }
+
+  function reopenClosed(): boolean {
+    const entry = closedTabs.pop()
+    if (!entry)
+      return false
+    const restored: WorkTab = { ...entry.tab, id: crypto.randomUUID(), preview: false }
+    drafts[restored.id] = entry.draft
+    looks[restored.id] = entry.look
+    const list = tabs()
+    const at = Math.min(entry.index, list.length)
+    batch(() => {
+      tabs.set([...list.slice(0, at), restored, ...list.slice(at)])
+      active.set(restored.id)
+    })
+    changed()
+    return true
+  }
+
+  const canReopenClosed = (): boolean => closedTabs.length > 0
+
+  function duplicate(id: string): void {
+    const list = tabs()
+    const index = list.findIndex(tab => tab.id === id)
+    if (index < 0)
+      return
+    const source = list[index]!
+    const copy: WorkTab = {
+      ...source,
+      id: crypto.randomUUID(),
+      title: source.kind === 'query' ? `${source.title} Copy` : source.title,
+      preview: false,
+      pinned: false,
+      saved: undefined,
+      unsaved: false,
+    }
+    drafts[copy.id] = drafts[id] ?? ''
+    looks[copy.id] = looks[id] ? { ...looks[id] } : {}
+    batch(() => {
+      tabs.set([...list.slice(0, index + 1), copy, ...list.slice(index + 1)])
+      active.set(copy.id)
+    })
     changed()
   }
 
@@ -376,7 +428,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, favorites, isFavorite, toggleFavorite, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, closeMany, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, favorites, isFavorite, toggleFavorite, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

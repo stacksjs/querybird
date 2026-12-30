@@ -92,6 +92,23 @@ describe('tabs', () => {
     workspaceStore.openQuery(saved)
     expect([titles(), workspaceStore.activeTab()?.title]).toEqual([['Late orders', 'orders'], 'Late orders'])
   })
+
+  test('reopening a closed tab restores its SQL draft and position, and duplicating copies state', () => {
+    workspaceStore.connection.set({ uuid: 'c' } as ConnectionInfo)
+    workspaceStore.newQuery('SELECT * FROM orders', 'Orders SQL')
+    workspaceStore.openTable(table('users'), true)
+    const queryTabId = workspaceStore.tabs()[0]!.id
+    workspaceStore.duplicate(queryTabId)
+    expect(titles()).toEqual(['Orders SQL', 'Orders SQL Copy', 'users'])
+    expect(workspaceStore.drafts[workspaceStore.tabs()[1]!.id]).toBe('SELECT * FROM orders')
+
+    workspaceStore.close(queryTabId)
+    expect(titles()).toEqual(['Orders SQL Copy', 'users'])
+    expect(workspaceStore.canReopenClosed()).toBe(true)
+    expect(workspaceStore.reopenClosed()).toBe(true)
+    expect(titles()).toEqual(['Orders SQL', 'Orders SQL Copy', 'users'])
+    expect(workspaceStore.drafts[workspaceStore.tabs()[0]!.id]).toBe('SELECT * FROM orders')
+  })
 })
 
 describe('staged changes', () => {

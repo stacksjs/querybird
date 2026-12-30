@@ -2,7 +2,7 @@
 import { componentApi } from '@stacksjs/components/component-api'
 import { agent, onAgentStatus } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
-import { focusLandmark, hasMenuBar, initialConnectionParam, installMenus, keepWindowUsable, matchWindowAppearance, setWindowTitle, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
+import { copyText, focusLandmark, hasMenuBar, initialConnectionParam, installMenus, keepWindowUsable, matchWindowAppearance, setWindowTitle, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
 import { changesStore } from '../stores/changes'
 import { connectionsStore } from '../stores/connections'
@@ -218,14 +218,24 @@ function resized({ width }) {
 }
 
 function tabMenu({ id, tab, x, y }) {
-  const others = workspaceStore.tabs().filter(other => other.id !== id)
-  const closable = others.filter(other => !other.pinned)
+  const all = workspaceStore.tabs()
+  const idx = all.findIndex(other => other.id === id)
+  const fullTab = all[idx]
+  const others = all.filter(other => other.id !== id)
+  const closableOthers = others.filter(other => !other.pinned)
+  const closableRight = idx >= 0 ? all.slice(idx + 1).filter(other => !other.pinned) : []
+  const closableAll = all.filter(other => !other.pinned)
   shellStore.menu({ x, y }, [
     ...(tab.preview ? [{ label: 'Keep Open', run: () => workspaceStore.keepTab(id) }] : []),
     { label: tab.pinned ? 'Unpin' : 'Pin', run: () => pin(id, !tab.pinned) },
+    { label: 'Duplicate Tab', run: () => workspaceStore.duplicate(id) },
+    ...(fullTab?.target?.name ? [{ label: 'Copy Table Name', run: () => void copyText(fullTab.target.name).then(ok => ok && shellStore.say(`Copied "${fullTab.target.name}".`)) }] : []),
     { separator: true },
     { label: 'Close', shortcut: 'Mod+W', run: () => workspaceStore.close(id) },
-    { label: 'Close Others', disabled: !closable.length, run: () => workspaceStore.closeMany(closable.map(other => other.id)) },
+    { label: 'Close Others', disabled: !closableOthers.length, run: () => workspaceStore.closeMany(closableOthers.map(other => other.id)) },
+    { label: 'Close Tabs to the Right', disabled: !closableRight.length, run: () => workspaceStore.closeMany(closableRight.map(other => other.id)) },
+    { label: 'Close All', disabled: !closableAll.length, run: () => workspaceStore.closeMany(closableAll.map(other => other.id)) },
+    ...(workspaceStore.canReopenClosed() ? [{ separator: true }, { label: 'Reopen Closed Tab', shortcut: 'Shift+Mod+T', run: () => workspaceStore.reopenClosed() }] : []),
   ])
 }
 

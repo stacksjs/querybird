@@ -121,6 +121,8 @@ export function shellCommands(): Command[] {
       // With nothing left to close, the same key closes the window, as in every other Mac app with tabs.
       run: () => workspaceStore.active() ? workspaceStore.close(workspaceStore.active()) : closeWindow(),
     },
+    { id: 'tab.reopen', title: 'Reopen Closed Tab', menu: 'File', shortcut: 'cmd+shift+t', when: () => connected() && workspaceStore.canReopenClosed(), run: () => workspaceStore.reopenClosed() },
+    { id: 'tab.duplicate', title: 'Duplicate Tab', menu: 'File', when: inTab, run: () => workspaceStore.active() && workspaceStore.duplicate(workspaceStore.active()) },
     { id: 'connection.leave', title: 'Close Connection', menu: 'File', when: connected, run: () => void workspaceStore.leave() },
     { id: 'window.close', title: 'Close Window', menu: 'File', shortcut: 'cmd+shift+w', run: closeWindow },
 
