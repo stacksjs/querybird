@@ -65,6 +65,8 @@ screens and the phases.
   website's in `app/Models/Site`. Add every new model to `config/schema.ts`. Commands for
   the app's database go through `bun run desktop:migrations`, `desktop:migrate`,
   `desktop:dev` and `desktop:build`; plain `./buddy` is the website.
+- **Every migration is generated from a model.** Never write or edit one by hand, not even
+  for something a model cannot declare yet: add that to Stacks instead.
 - **User databases are not QueryBird's.** They are opened by the engine code in
   `app/QueryBird/engines` with explicit connections, never through the ORM.
 - **Safety is not optional** (plan, section 9): edits are reviewed as SQL, matched on key

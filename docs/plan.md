@@ -102,7 +102,7 @@ All use `defineModel` with validation rules and factories, plus `useUuid` and `u
 | **TableView** | schemaName, tableName, name, filters, sorts, columns (json), isDefault | belongsTo Connection | Unique per connection, table and name |
 | **QueryFolder** | name, position | hasMany SavedQuery | |
 | **SavedQuery** | title, body, engine, variables (json), favorite | belongsTo QueryFolder, Connection (optional) | |
-| **QueryRun** | body, normalizedBody, status (running, ok, failed, cancelled), source (editor, grid, import, assistant, mcp, project), durationMs, rowCount, affectedRows, errorCode, errorMessage, startedAt | belongsTo Connection, McpToken (optional) | `pruning()` by age and count; full-text search table by hand-written migration (**unproven** through the build); values masked with Stacks' query log rules |
+| **QueryRun** | body, normalizedBody, status (running, ok, failed, cancelled), source (editor, grid, import, assistant, mcp, project), durationMs, rowCount, affectedRows, errorCode, errorMessage, startedAt | belongsTo Connection, McpToken (optional) | `pruning()` by age and count; searched with plain matching over the pruned history; if that gets slow, Stacks learns to declare a search index on the model, so its migration is generated like every other; values masked with Stacks' query log rules |
 | **ChangeSet** | status, sql, appliedAt, errorMessage | belongsTo Connection, WorkspaceTab; hasMany ChangeOperation | Uses `states`: draft to applying to applied or failed; draft to discarded |
 | **ChangeOperation** | kind (insert, update, delete), schemaName, tableName, rowKey, before, after, position | belongsTo ChangeSet | `rowKey`, `before`, `after` use `encrypted: true`. Cleared once applied and the undo window closes |
 | **Transfer** | kind (import, export, backup, restore), format, path, options (json), status, progress, rowsDone, rowsFailed, errorMessage | belongsTo Connection | |
@@ -272,7 +272,7 @@ Framework and trait tables are grouped apart from the app's own in the sidebar.
 | Website | `auth`, `socials`, `commerce`, `payments`, `email`, `newsletter`, `notifications`, `queue`, `scheduler`, `feature-flags` (checkout, teams), `analytics` (AnalyticsHQ), `health`, `logging`, `storage` (downloads), `support` (HQ.support), `docs`, `cloud`, `dns`, `waf`, `compliance`, `debugbar` (dev) |
 | Both | `ui`, `composables`, stx components, ts-css, `testing`, `faker`, `lint`, `git`, `skills` |
 | Later | `i18n` (English at launch; strings kept in one place), `realtime` (live team editing), `charts` (dashboards), `mobile` (iOS) |
-| Not used, and why | `cms` (Markdown is enough). In the agent: `scheduler` and job discovery (read files from disk), `search-engine` (SQLite full-text instead), `notifications` (Craft's native ones), the main `commerce` entry (pulls in server models) |
+| Not used, and why | `cms` (Markdown is enough). In the agent: `scheduler` and job discovery (read files from disk), `search-engine` (the history is small enough to search directly), `notifications` (Craft's native ones), the main `commerce` entry (pulls in server models) |
 | Not relevant | `sms`, `telephony`, `calendar-api`, `maps`, `video`, `audio`, `chat`, `browser-extension`, `whois`, `sites`, `forms` |
 
 Skills to read before each part: `stacks-models`, `stacks-migrations`, `stacks-actions`, `stacks-licensing`, `stacks-payments`, `stacks-auth`, `stacks-ai`, `stacks-stx`, `stacks-ts-css`, `stacks-design-taste`, `stacks-deploy`, `stacks-marketing`.
@@ -707,7 +707,6 @@ This is the known list, not a limit: whatever else turns up is handled the same 
 | Exact values for big integers, decimals, dates | Ask the server for text |
 | Cancel really stops the query on the server, per engine | Close the connection instead |
 | Workers inside the compiled app | Child processes |
-| Full-text migration survives the build | Create it at launch |
 | Grid stays smooth with 100,000 rows in the real Craft window | Fix in stx before Phase 1 |
 | Second window shares the session on all three systems | Hand each window its own one-time token |
 | Cmd+W, Cmd+R and Cmd+Z reach the right place from the grid, editor and menu | Fix in Craft |

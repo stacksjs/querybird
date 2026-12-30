@@ -19,6 +19,7 @@ export default defineModel({
   },
 
   belongsTo: ['ConnectionGroup'],
+  hasMany: ['CatalogSnapshot', 'Workspace', 'TableView', 'SavedQuery', 'QueryRun'],
 
   attributes: {
     name: {
