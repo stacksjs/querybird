@@ -2,7 +2,7 @@ import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
 import type { ConnectionInfo } from '../../resources/stores/connections'
 import { describe, expect, test } from 'bun:test'
 import { cleanPreferences } from '../../app/QueryBird/preferences'
-import { pressed, shellCommands } from '../../resources/functions/commands'
+import { droppedDatabaseFile, pressed, shellCommands } from '../../resources/functions/commands'
 import { ago, plural } from '../../resources/functions/places'
 import { connectionGroups, databaseGroups } from '../../resources/functions/sidebar-groups'
 
@@ -22,6 +22,11 @@ describe('commands', () => {
     expect(press('F', 'KeyF', { metaKey: true, shiftKey: true })).toBe('cmd+shift+f')
     expect(press('}', 'BracketRight', { ctrlKey: true, shiftKey: true })).toBe('cmd+shift+]')
     expect(press('f', 'KeyF', {})).toBeUndefined()
+  })
+
+  test('dropped files pick the first SQLite database', () => {
+    expect(droppedDatabaseFile(['/tmp/notes.txt', '/tmp/Shop.SQLITE3', '/tmp/other.db'])).toBe('/tmp/Shop.SQLITE3')
+    expect(droppedDatabaseFile(['/tmp/notes.txt'])).toBeUndefined()
   })
 })
 

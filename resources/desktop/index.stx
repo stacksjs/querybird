@@ -1,7 +1,7 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
-import { pressed, shellCommands } from '../functions/commands'
-import { hasMenuBar, installMenus, keepWindowUsable, matchWindowAppearance } from '../functions/desktop-bridge'
+import { openDroppedPaths, pressed, shellCommands } from '../functions/commands'
+import { focusLandmark, hasMenuBar, installMenus, keepWindowUsable, matchWindowAppearance, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
 import { connectionsStore } from '../stores/connections'
 import { preferencesStore } from '../stores/preferences'
@@ -41,11 +41,16 @@ async function start() {
 onMount(() => {
   shellStore.actions['refresh-all'] = () => run('refresh')
   keepWindowUsable()
+  watchFileDrop(paths => void openDroppedPaths(paths))
   void installMenus(commands, () => shellStore.show('settings'))
   void start()
 })
 
 useEventListener('keydown', (event) => {
+  if (event.key === 'F6' && !shellStore.dialog()) {
+    event.preventDefault()
+    return focusLandmark(event.shiftKey ? -1 : 1)
+  }
   if (event.altKey && event.shiftKey && event.code === 'KeyB') {
     event.preventDefault()
     return run('sidebar.toggle')
@@ -53,6 +58,10 @@ useEventListener('keydown', (event) => {
   const keys = pressed(event)
   if (!keys)
     return
+  if (keys === 'cmd+,' && !hasMenuBar() && !shellStore.dialog()) {
+    event.preventDefault()
+    return shellStore.show('settings')
+  }
   const place = /^cmd\+([1-9])$/.exec(keys)?.[1]
   if (place && !shellStore.dialog()) {
     event.preventDefault()

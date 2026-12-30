@@ -28,6 +28,20 @@ export async function openDatabaseFile(): Promise<void> {
     await openFile(path)
 }
 
+const DATABASE_FILE = /\.(?:sqlite3?|db3?)$/i
+
+/** Picks the first SQLite database file from a dropped list, if any. */
+export function droppedDatabaseFile(paths: string[]): string | undefined {
+  return paths.find(path => DATABASE_FILE.test(path.trim()))
+}
+
+/** Opens the first dropped SQLite file, if any. */
+export async function openDroppedPaths(paths: string[]): Promise<void> {
+  const file = droppedDatabaseFile(paths)
+  if (file)
+    await openFile(file)
+}
+
 /** Opens a SQLite file, under the connection it already has if there is one. */
 export async function openFile(path: string): Promise<void> {
   const known = connectionsStore.list().find(connection => connection.file_path === path)

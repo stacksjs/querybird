@@ -1,6 +1,6 @@
 import type { MenuItem } from '@stacksjs/desktop/browser'
 import type { Command } from './commands'
-import { menu, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
+import { fileDrop, menu, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
 
 /**
  * What the page asks of the window around it, in one place. In a browser
@@ -33,6 +33,45 @@ export function closeWindow(): void {
 /** Below this the card has no room for a table and its details. */
 export function keepWindowUsable(): void {
   void craftWindow()?.setMinSize?.(960, 600)?.catch(() => {})
+}
+
+/** Watches files dropped onto the Craft window. */
+export function watchFileDrop(onPaths: (paths: string[]) => void): () => void {
+  if (!hasMenuBar())
+    return () => {}
+  try {
+    return fileDrop.onDrop(onPaths)
+  }
+  catch {
+    return () => {}
+  }
+}
+
+const LANDMARKS = [
+  { root: '#qb-tree, .qb-sidebar-top', target: '#qb-tree [tabindex="0"], #qb-tree button, .qb-search' },
+  { root: '#qb-tabs', target: '#qb-tabs [role="tab"][aria-selected="true"], #qb-tabs [role="tab"]' },
+  { root: '#qb-panel, .qb-connections', target: '#qb-panel [contenteditable="true"], #qb-panel [role="grid"], .qb-connections-bar input, #qb-panel button' },
+  { root: '.qb-side', target: '.qb-inspector button, .qb-inspector' },
+] as const
+
+/** F6 moves keyboard focus between sidebar, tabs, content and inspector. */
+export function focusLandmark(step: 1 | -1): void {
+  if (typeof document === 'undefined')
+    return
+  const visible = LANDMARKS.map(({ root, target }) => {
+    const container = document.querySelector<HTMLElement>(root)
+    const element = document.querySelector<HTMLElement>(target)
+    return container && element && element.offsetParent !== null ? { container, element } : null
+  }).filter((entry): entry is { container: HTMLElement, element: HTMLElement } => entry !== null)
+  if (!visible.length)
+    return
+  const active = document.activeElement
+  const current = visible.findIndex(({ container, element }) => container.contains(active) || element === active)
+  const next = current < 0 ? (step > 0 ? 0 : visible.length - 1) : (current + step + visible.length) % visible.length
+  const target = visible[next]!.element
+  if (!target.hasAttribute('tabindex') && target.tagName === 'ASIDE')
+    target.setAttribute('tabindex', '-1')
+  target.focus()
 }
 
 export async function pickDatabaseFile(): Promise<string | undefined> {
