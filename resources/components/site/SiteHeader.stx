@@ -12,10 +12,25 @@
     <a href="/docs">Docs</a>
   </nav>
   <span class="site-nav-spacer"></span>
-  <a href="/account" style="font-size: 13px">Account</a>
-  <button id="qb-site-theme" type="button" class="qb-cta-btn" style="height: 2rem; padding: 0 0.75rem; font-size: 12.5px" aria-label="Switch light or dark theme">
+  <a href="/account" class="site-nav-account" style="font-size: 13px">Account</a>
+  <button id="qb-site-theme" type="button" class="qb-cta-btn" style="height: 2rem; padding: 0 0.75rem; font-size: 12.5px; cursor: pointer" aria-label="Switch light or dark theme" aria-pressed="false">
     <span class="i-hugeicons-sun-03" aria-hidden="true"></span>
-    <span>Theme</span>
+    <span data-theme-label>Theme</span>
   </button>
   <a href="/download" class="qb-cta-btn qb-cta-btn--main" style="height: 2rem; padding: 0 0.9rem; font-size: 12.5px">Download</a>
+  <details class="site-mobile-menu">
+    <summary aria-label="Open menu">Menu</summary>
+    <nav class="site-mobile-drawer" aria-label="Mobile navigation">
+      <a href="/features">Features</a>
+      <a href="/engines">Engines</a>
+      <a href="/compare">Compare</a>
+      <a href="/stacks">Stacks</a>
+      <a href="/use-cases">Use cases</a>
+      <a href="/pricing">Pricing</a>
+      <a href="/docs">Docs</a>
+      <a href="/changelog">Changelog</a>
+      <a href="/support">Support</a>
+      <a href="/account">Account</a>
+    </nav>
+  </details>
 </header>

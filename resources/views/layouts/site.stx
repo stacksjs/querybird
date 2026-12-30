@@ -1,31 +1,54 @@
 <script server>
+import { productionOrigin } from '../../../config/address'
 import { homeCss } from '../../data/home-css'
-import { buildHomeStructuredData } from '../../data/structuredData'
-import { siteBootScript } from '../../data/theme'
+import { buildAppStructuredData, buildFaqStructuredData } from '../../data/structuredData'
+import { siteBootScript, siteEarlyThemeScript } from '../../data/theme'
 
-const structuredJson = JSON.stringify(buildHomeStructuredData())
+const origin = productionOrigin()
+const title = typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : 'QueryBird - The database app that knows your models'
+const description = typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : 'Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.'
+const canonical = typeof pageCanonical !== 'undefined' && pageCanonical ? pageCanonical : `${origin}/`
+const includeFaqs = typeof pageHasFaqs !== 'undefined' && Boolean(pageHasFaqs)
+const ogImage = `${origin}/images/og-querybird.png`
+const structuredJson = JSON.stringify(includeFaqs ? [buildAppStructuredData(origin), buildFaqStructuredData()] : [buildAppStructuredData(origin)])
 </script>
 <!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ pageTitle || 'QueryBird - The database app that knows your models' }}</title>
-    <meta name="description" content="{{ pageDescription || 'Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.' }}">
-    <meta property="og:title" content="{{ pageTitle || 'QueryBird - The database app that knows your models' }}">
-    <meta property="og:description" content="{{ pageDescription || 'Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.' }}">
-    <meta property="og:image" content="https://querybird.org/images/og-querybird.svg">
+    <title>{{ title }}</title>
+    <meta name="description" content="{{ description }}">
+    <meta name="theme-color" content="#1747C9">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="QueryBird">
+    <meta property="og:url" content="{{ canonical }}">
+    <meta property="og:title" content="{{ title }}">
+    <meta property="og:description" content="{{ description }}">
+    <meta property="og:image" content="{{ ogImage }}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="QueryBird database app showing Stacks model integration">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ title }}">
+    <meta name="twitter:description" content="{{ description }}">
+    <meta name="twitter:image" content="{{ ogImage }}">
     <link rel="icon" type="image/svg+xml" href="/images/logo-querybird.svg">
-    <link rel="canonical" href="{{ pageCanonical || 'https://querybird.org/' }}">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="canonical" href="{{ canonical }}">
+    <script>{!! siteEarlyThemeScript !!}</script>
     <style>{!! homeCss !!}</style>
     <script type="application/ld+json">{!! structuredJson !!}</script>
   </head>
   <body class="site" data-home-bento="true">
-    <a href="#main-content" class="sr-only focus:not-sr-only">Skip to content</a>
+    <a href="#main-content" class="skip-link">Skip to content</a>
     <SiteHeader />
     <main id="main-content" tabindex="-1">
       @yield('content')
     </main>
+    <div class="site-footer-wrap">
+      <SiteFooter />
+    </div>
     <script>{!! siteBootScript !!}</script>
   </body>
 </html>

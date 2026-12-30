@@ -23,7 +23,7 @@ export const PLANS: readonly QueryBirdPlan[] = [
     updatesMonths: null,
     summary: 'Free for every local database, with no tab, window or filter limits.',
     features: [
-      'SQLite, MySQL, MariaDB, PostgreSQL, SingleStore, Vitess, Turso, DynamoDB and Redis on this Mac',
+      'SQLite, MySQL, MariaDB, PostgreSQL, SingleStore, Vitess, Turso, DynamoDB and Redis on this computer',
       'Unlimited tabs, windows, saved queries and filters',
       'Staged transactional editing with SQL review and undo',
       'Local Stacks project discovery, model relations and migration previews',

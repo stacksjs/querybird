@@ -48,6 +48,7 @@ export const HERO_MODEL_LINES: readonly HeroModelLine[] = [
 export interface ExplorerTab {
   id: string
   label: string
+  href: string
   headline: string
   facts: readonly [string, string, string]
   panelTitle: string
@@ -59,6 +60,7 @@ export const EXPLORER_TABS: readonly ExplorerTab[] = [
   {
     id: 'browse',
     label: 'Browse',
+    href: '/features/browse',
     headline: 'Fast paged grids with exact values, stacked filters, and foreign-key jumps.',
     facts: [
       '300 rows per page, sorted and filtered in the database',
@@ -72,6 +74,7 @@ export const EXPLORER_TABS: readonly ExplorerTab[] = [
   {
     id: 'edit',
     label: 'Edit',
+    href: '/features/edit',
     headline: 'Stage edits, review exact SQL, apply in one transaction, or edit through your Stacks model.',
     facts: [
       'Every UPDATE matches the primary key and original values',
@@ -85,6 +88,7 @@ export const EXPLORER_TABS: readonly ExplorerTab[] = [
   {
     id: 'query',
     label: 'Query',
+    href: '/features/query',
     headline: 'Schema-aware SQL completion, query plans, formatting, and one-click Stacks code conversion.',
     facts: [
       'Run the statement at the cursor or an entire multi-statement script',
@@ -98,6 +102,7 @@ export const EXPLORER_TABS: readonly ExplorerTab[] = [
   {
     id: 'migrations',
     label: 'Migrations',
+    href: '/stacks',
     headline: 'See pending, applied, and stranded migrations, and turn column edits into generated migrations.',
     facts: [
       'App, trait, and framework tables grouped apart in the sidebar',
@@ -111,6 +116,7 @@ export const EXPLORER_TABS: readonly ExplorerTab[] = [
   {
     id: 'servers',
     label: 'Servers',
+    href: '/features/servers',
     headline: 'SSH tunnels, read-only production defaults, live process lists, and database users.',
     facts: [
       'Production servers start read-only until you explicitly unlock writes',
@@ -250,9 +256,9 @@ export const HOME_FAQS: readonly FaqItem[] = [
 ] as const
 
 export const PLATFORMS = [
-  { name: 'macOS', state: 'Available (Apple Silicon & Intel)', icon: 'i-hugeicons-apple' },
-  { name: 'Windows', state: 'Beta', icon: 'i-hugeicons-computer' },
-  { name: 'Linux', state: 'Beta', icon: 'i-hugeicons-terminal' },
+  { name: 'macOS', state: 'Available (Apple Silicon)', icon: 'i-hugeicons-apple' },
+  { name: 'Windows', state: 'Beta (x64)', icon: 'i-hugeicons-computer' },
+  { name: 'Linux', state: 'Beta (x64)', icon: 'i-hugeicons-terminal' },
 ] as const
 
 export const COMPARISON_LINKS = [

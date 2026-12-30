@@ -57,6 +57,43 @@ html[data-theme="dark"] body.site {
   --bento-btn-fg: #0b0f1a;
 }
 
+/* Skip link + Focus visibility (Lighthouse 100 a11y) */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 12px;
+  z-index: 60;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--bento-btn-bg);
+  color: var(--bento-btn-fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 12px;
+}
+body.site :is(a, button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid var(--bento-accent);
+  outline-offset: 2px;
+}
+.hero-pause-input:focus-visible ~ .hero-desktop-card .hero-pause-btn,
+#exp-browse:focus-visible ~ .tab-pills label[for="exp-browse"],
+#exp-edit:focus-visible ~ .tab-pills label[for="exp-edit"],
+#exp-query:focus-visible ~ .tab-pills label[for="exp-query"],
+#exp-migrations:focus-visible ~ .tab-pills label[for="exp-migrations"],
+#exp-servers:focus-visible ~ .tab-pills label[for="exp-servers"],
+#step-open:focus-visible ~ .workflow-split label[for="step-open"],
+#step-relation:focus-visible ~ .workflow-split label[for="step-relation"],
+#step-model:focus-visible ~ .workflow-split label[for="step-model"],
+#step-column:focus-visible ~ .workflow-split label[for="step-column"],
+#step-migrate:focus-visible ~ .workflow-split label[for="step-migrate"],
+#step-prod:focus-visible ~ .workflow-split label[for="step-prod"] {
+  outline: 2px solid var(--bento-accent);
+  outline-offset: 2px;
+}
+
 /* Header */
 .site-nav {
   position: fixed;
@@ -74,8 +111,10 @@ html[data-theme="dark"] body.site {
   border-bottom: 1px solid var(--bento-border);
   transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-within) {
-  transform: translateY(-110%);
+@media (min-width: 769px) {
+  html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-within) {
+    transform: translateY(-110%);
+  }
 }
 .site-nav a {
   color: inherit;
@@ -83,7 +122,44 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
   font-size: 13.5px;
   font-weight: 500;
 }
-.site-nav a:hover { color: var(--bento-accent); }
+.site-nav a:hover,
+.site-nav a[aria-current="page"] { color: var(--bento-accent); }
+.site-mobile-menu {
+  display: none;
+  position: relative;
+}
+.site-mobile-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 2rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--bento-border);
+  background: var(--bento-pane-2);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.site-mobile-menu > summary::-webkit-details-marker { display: none; }
+.site-mobile-drawer {
+  position: fixed;
+  top: 58px;
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 6px;
+  padding: 12px 18px 16px;
+  background: var(--bento-pane);
+  border-bottom: 1px solid var(--bento-border);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
+}
+.site-mobile-drawer a {
+  padding: 8px 6px;
+  border-radius: 8px;
+  font-size: 14px;
+}
 .site-brand {
   display: inline-flex;
   align-items: center;
@@ -217,10 +293,11 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
   color: var(--bento-muted);
 }
 
-/* Continuous Stacks-blue split wallpaper across hero panes 2 and 3 */
+/* Continuous Stacks-blue split wallpaper with subtle wing watermark across hero panes 2 and 3 */
 .hero-backdrop {
   background-color: #12275e;
   background-image:
+    radial-gradient(ellipse 65% 42% at 78% 14%, rgba(126, 163, 255, 0.16), transparent 64%),
     radial-gradient(circle at 22% 18%, rgba(47, 95, 230, 0.72), transparent 58%),
     linear-gradient(148deg, #2f5fe6 0%, #12275e 52%, #0b0f1a 100%);
   color: #edf2ff;
@@ -229,6 +306,14 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
   flex-direction: column;
   justify-content: center;
   padding: clamp(1.25rem, 2.2vw, 2rem);
+}
+.hero-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: url('/images/logo-querybird.svg') no-repeat 92% 110% / 360px 360px;
+  opacity: 0.08;
 }
 .hero-backdrop--right {
   background-image:
@@ -417,7 +502,7 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
 .tok-str { color: #86efac; }
 .tok-num { color: #fcd34d; }
 .tok-fn { color: #c4b5fd; }
-.tok-com { color: #64748b; }
+.tok-com { color: #94a3b8; }
 .tok-cmd { color: #93c5fd; font-weight: 600; }
 .tok-flag { color: #c4b5fd; }
 
@@ -537,14 +622,53 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
 .faq-list summary { font-weight: 550; cursor: pointer; }
 .faq-list p { margin: 8px 0 0; color: var(--bento-muted); font-size: 14px; }
 
+.site-footer-wrap {
+  max-width: 120rem;
+  margin-inline: auto;
+  padding: 0 var(--pane-gap) var(--pane-gap);
+}
 .site-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  display: grid;
+  gap: 1.5rem;
   font-size: 13px;
   color: var(--bento-muted);
+}
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+.site-footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.site-footer-col strong {
+  color: var(--bento-ink);
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+.site-footer-col a {
+  color: inherit;
+  text-decoration: none;
+}
+.site-footer-col a:hover { color: var(--bento-accent); }
+.inner-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.form-status {
+  margin: 0;
+  font-size: 13px;
+  min-height: 1.25rem;
+}
+.form-status[data-tone="ok"] { color: #059669; }
+.form-status[data-tone="error"] { color: #dc2626; }
+.form-status[data-tone="info"] { color: var(--bento-muted); }
+.inner-card[data-recommended="true"] {
+  border-color: var(--bento-accent);
+  box-shadow: 0 0 0 1px var(--bento-accent);
 }
 
 /* Calmer inner page layout (projectshq.org rhythm) */
@@ -633,10 +757,18 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
   .home-hero, .workflow-split, .pair-grid, .explorer-panel, .inner-grid-2, .inner-grid-3 { grid-template-columns: 1fr; }
   .engines-grid, .pillars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pricing-grid { grid-template-columns: 1fr; }
+  .site-footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 768px) {
+  .site-nav-links, .site-nav-account { display: none; }
+  .site-mobile-menu { display: block; }
+  .home-bento { padding-top: 64px; }
 }
 @media (max-width: 640px) {
-  .engines-grid, .pillars-grid { grid-template-columns: 1fr; }
-  .site-nav-links { display: none; }
+  .engines-grid, .pillars-grid, .site-footer-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .demo-window { font-size: clamp(10px, 2.7vw, 12.5px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .term-anim, .model-glow {

@@ -1,18 +1,16 @@
 import type { AppConfig } from '@stacksjs/types'
 import { env } from '@stacksjs/env'
+import { COMPETITORS } from '../resources/data/competitors'
+import { ENGINE_CARDS } from '../resources/data/engines'
+import { FEATURES } from '../resources/data/features'
+import { USE_CASES } from '../resources/data/useCases'
 
 /**
  * **Application Configuration**
- *
- * This configuration defines all of your application options. Because Stacks is fully-typed,
- * you may hover any of the options below and the definitions will be provided. In case
- * you have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
 export default {
   name: env.APP_NAME ?? 'QueryBird',
-  // Shown on the starter page, the coming-soon page, and any page that sets
-  // no description of its own.
-  description: '',
+  description: 'A database app for Mac, Windows and Linux that understands your Stacks models.',
   env: env.APP_ENV ?? 'local',
   url: env.APP_URL ?? 'querybird.localhost',
   redirectUrls: [],
@@ -22,7 +20,6 @@ export default {
   maintenanceMode: env.APP_MAINTENANCE ?? false,
   comingSoonMode: env.APP_COMING_SOON ?? false,
   comingSoonSecret: env.APP_COMING_SOON_SECRET ?? '',
-  // docMode: true, // instead of example.com/docs, deploys example.com as main entry point for docs
   docMode: false,
 
   timezone: 'UTC',
@@ -30,19 +27,17 @@ export default {
   fallbackLocale: 'en',
   cipher: 'aes-256-cbc',
 
-  // /sitemap.xml and /robots.txt are generated from resources/views, in dev
-  // and production alike. A page that says `noindex` (a robots meta tag, or
-  // `const noindex = true` in its server script) is left out, as are dynamic
-  // [param] routes, error pages and anything robots.txt disallows. A file you
-  // put in public/ wins over the generated one.
   seo: {
     sitemap: {
-      // Concrete URLs for dynamic routes, e.g. '/products/blue-mug'.
-      include: [],
+      include: [
+        ...FEATURES.map(f => `/features/${f.slug}`),
+        ...ENGINE_CARDS.map(e => `/engines/${e.slug}`),
+        ...USE_CASES.map(u => `/use-cases/${u.slug}`),
+        ...COMPETITORS.map(c => `/compare/${c.slug}`),
+      ],
       exclude: [],
     },
     robots: {
-      // Added to the default '/api/'.
       disallow: [],
     },
   },

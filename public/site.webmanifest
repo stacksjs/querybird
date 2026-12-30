@@ -1,21 +1,16 @@
 {
-  "name": "Stacks",
-  "short_name": "Stacks",
-  "description": "The all-in-one framework. Routing, models, auth, CMS, commerce, AI, queues, mail, admin panel, and cloud deploys in one install.",
+  "name": "QueryBird",
+  "short_name": "QueryBird",
+  "description": "A database app for Mac, Windows and Linux that understands your Stacks models.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#070b14",
-  "theme_color": "#1747c9",
+  "background_color": "#0b0f1a",
+  "theme_color": "#1747C9",
   "icons": [
     {
-      "src": "/images/logos/favicon.svg",
+      "src": "/images/logo-querybird.svg",
       "sizes": "any",
       "type": "image/svg+xml"
-    },
-    {
-      "src": "/images/logos/logo.png",
-      "sizes": "800x800",
-      "type": "image/png"
     }
   ]
 }
