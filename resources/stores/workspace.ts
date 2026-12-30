@@ -21,7 +21,7 @@ export interface WorkTab {
 }
 export interface About { dialect: Catalog['dialect'], version: string, encrypted: boolean | null }
 export interface ColumnState { key: string, width?: number, pinned?: boolean, hidden?: boolean }
-interface SavedTab { uuid: string, kind: 'table' | 'query', title: string, target?: TableTarget & { saved?: string }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
+interface SavedTab { uuid: string, kind: 'table' | 'query', title: string, target?: TableTarget & { saved?: string, preview?: boolean }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
 interface SavedView { schema: string | null, table: string, columns?: ColumnState[] }
 
 /** The database this window is about: its structure, the open tabs, and what is typed in them. */
@@ -71,7 +71,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     about.set(saved.about)
     catalog.set(saved.catalog)
     connection.set(chosen)
-    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, ...(kind === 'table' && target ? { target } : {}) })))
+    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...(kind === 'table' && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
     // Before connecting, so a table picked in the meantime stays in front.
     active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
     await connect(turn)
@@ -191,11 +191,11 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     const id = connection()?.uuid
     if (!id)
       return
-    const kept: SavedTab[] = tabs().filter(tab => !tab.preview).map(tab => ({
+    const kept: SavedTab[] = tabs().map(tab => ({
       uuid: tab.id,
       kind: tab.kind,
       title: tab.title,
-      target: { ...(tab.target ?? { schema: '', name: '' }), ...(tab.saved ? { saved: tab.saved } : {}) },
+      target: { ...(tab.target ?? { schema: '', name: '' }), ...(tab.saved ? { saved: tab.saved } : {}), ...(tab.preview ? { preview: true } : {}) },
       draft: drafts[tab.id] ?? '',
       viewState: looks[tab.id] ?? {},
       pinned: tab.pinned,

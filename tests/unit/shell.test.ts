@@ -1,5 +1,6 @@
 import type { ConnectionInfo } from '../../resources/stores/connections'
 import { beforeEach, describe, expect, test } from 'bun:test'
+import { agent } from '../../resources/functions/agent-client'
 import { shellCommands } from '../../resources/functions/commands'
 import { shellStore } from '../../resources/stores/shell'
 import { workspaceStore } from '../../resources/stores/workspace'
@@ -44,6 +45,19 @@ describe('tabs', () => {
     workspaceStore.openTable(table('products'))
     expect(titles()).toEqual(['products', 'customers'])
     expect(workspaceStore.activeTab()?.title).toBe('products')
+  })
+
+  test('a look is still a look after going to another database and back', async () => {
+    const saved: { tabs: object[] }[] = []
+    const real = agent.put
+    agent.put = (async (_: string, body: never) => { saved.push(body) }) as never
+    workspaceStore.connection.set({ uuid: 'c' } as ConnectionInfo)
+    workspaceStore.openTable(table('users'))
+    workspaceStore.openTable(table('orders'), true)
+    await workspaceStore.flush()
+    agent.put = real
+    expect(saved.at(-1)!.tabs).toMatchObject([{ title: 'users', target: { preview: true } }, { title: 'orders' }])
+    expect(saved.at(-1)!.tabs[1]).not.toHaveProperty('target.preview')
   })
 
   test('Close Tab closes the one in front and goes to its neighbor', () => {
