@@ -236,8 +236,13 @@ function toggleDeleteRow() {
 }
 
 function openRelatedGroup(group) {
-  workspaceStore.openTable({ schema: '', name: group.targetTable }, false, {
-    filters: [{ column: group.targetColumn, kind: 'text', operator: '=', value: group.matchValue }],
+  const currentSchema = inspected()?.editable?.table.schema ?? null
+  const tables = workspaceStore.catalog()?.tables ?? []
+  const matched = tables.find(t => t.name === group.targetTable && (t.schema ?? null) === currentSchema)
+    ?? tables.find(t => t.name === group.targetTable)
+  const targetCol = matched?.columns?.find(c => c.name === group.targetColumn)
+  workspaceStore.openTable({ schema: matched?.schema ?? currentSchema, name: group.targetTable }, false, {
+    filters: [{ column: group.targetColumn, kind: targetCol?.kind ?? 'text', operator: '=', value: group.matchValue }],
   })
 }
 

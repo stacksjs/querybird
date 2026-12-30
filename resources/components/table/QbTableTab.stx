@@ -108,7 +108,7 @@ function show(tab, phase, catalog) {
       if (reinspectRowIndex >= 0 && changed.columns.length > 0 && reinspectRowIndex < changed.rows.length) {
         const idx = reinspectRowIndex
         reinspectRowIndex = -1
-        inspect(changed, changed.rows[idx])
+        inspect({ row: changed.rows[idx], rowIndex: idx })
       }
     },
     onMore: (changed, rows) => {
