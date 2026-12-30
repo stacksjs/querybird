@@ -1,10 +1,12 @@
 import type { CellKind, ConnectionTarget, EngineConnection, ResultColumn, ResultSet, Session, Value } from './types'
 import { createLibSQLSQL } from 'bun-query-builder'
+import { scanStatements } from 'bun-query-builder/inspect'
 import { reviewScript } from '../sql/policy'
 import { EngineFailure } from './errors'
 
 const TURSO_UNSUPPORTED = /^\s*(?:VACUUM|ATTACH(?:\s+DATABASE)?|DETACH(?:\s+DATABASE)?)\b/i
-const TURSO_UNSUPPORTED_PRAGMA = /^\s*PRAGMA\s+(?!table_info|table_xinfo|index_list|index_info|foreign_key_list|database_list|compile_options\b)/i
+const TURSO_ALLOWED_PRAGMA = /^\s*PRAGMA\s+(?:(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[a-z_]\w*)\s*\.\s*)?(?:table_list|table_info|table_xinfo|index_list|index_info|foreign_key_list|database_list|compile_options)\b/i
+const IS_PRAGMA = /^\s*PRAGMA\b/i
 
 /** Resolve a Turso/libSQL target to a Hrana endpoint URL (`libsql://`, `https://`, or `http://`). */
 export function tursoEndpointOf(target: ConnectionTarget): string {
@@ -20,12 +22,19 @@ export function tursoEndpointOf(target: ConnectionTarget): string {
 
 /** Reject statements that Turso/libSQL servers refuse over Hrana, explaining why clearly. */
 export function assertTursoAllowed(sql: string, readonly: boolean): void {
-  if (TURSO_UNSUPPORTED.test(sql))
-    throw new EngineFailure({ message: 'Turso/libSQL servers do not allow VACUUM or ATTACH over a remote connection.', code: 'TURSO_UNSUPPORTED' })
-  if (TURSO_UNSUPPORTED_PRAGMA.test(sql))
-    throw new EngineFailure({ message: 'Turso/libSQL only allows schema-inspection PRAGMAs remotely.', code: 'TURSO_UNSUPPORTED' })
-  if (readonly && reviewScript(sql, 'sqlite', 'readonly').verdict === 'refuse')
-    throw new EngineFailure({ message: 'This Turso connection is read-only, so writes are refused.', code: 'READ_ONLY' })
+  const statements = scanStatements(sql, 'sqlite')
+  const parts = statements.length ? statements.map(s => s.sql) : [sql]
+  for (const part of parts) {
+    if (TURSO_UNSUPPORTED.test(part))
+      throw new EngineFailure({ message: 'Turso/libSQL servers do not allow VACUUM or ATTACH over a remote connection.', code: 'TURSO_UNSUPPORTED' })
+    if (IS_PRAGMA.test(part)) {
+      if (!TURSO_ALLOWED_PRAGMA.test(part) || /=/.test(part))
+        throw new EngineFailure({ message: 'Turso/libSQL only allows schema-inspection PRAGMAs remotely.', code: 'TURSO_UNSUPPORTED' })
+      continue
+    }
+    if (readonly && reviewScript(part, 'sqlite', 'readonly').verdict === 'refuse')
+      throw new EngineFailure({ message: 'This Turso connection is read-only, so writes are refused.', code: 'READ_ONLY' })
+  }
 }
 
 function kindOf(value: unknown): CellKind {
@@ -75,27 +84,32 @@ export async function openTurso(target: ConnectionTarget): Promise<EngineConnect
   const makeSession = (): Session => ({
     async query(text: string): Promise<ResultSet> {
       assertTursoAllowed(text, target.readonly)
-      const rows = await sql.unsafe(text) as Array<Record<string, unknown>> & { count?: number | null }
+      const rows = await sql.unsafe(text) as Array<Record<string, unknown>> & { count?: number | null, columns?: string[] }
       if (!Array.isArray(rows) || rows.length === 0) {
         const affected = typeof rows?.count === 'number' ? rows.count : 0
-        return { columns: [], rows: [], affected }
+        const emptyCols: ResultColumn[] = Array.isArray(rows?.columns)
+          ? rows.columns.map(name => ({ name, type: 'text', kind: 'text' }))
+          : []
+        return { columns: emptyCols, rows: [], affected: emptyCols.length ? null : affected }
       }
       const first = rows[0]!
-      const colNames = Object.keys(first)
-      const columns: ResultColumn[] = colNames.map(name => ({
-        name,
-        type: kindOf(first[name]),
-        kind: kindOf(first[name]),
-      }))
+      const colNames = Array.isArray(rows.columns) && rows.columns.length ? rows.columns : Object.keys(first)
+      const columns: ResultColumn[] = colNames.map((name) => {
+        const sample = rows.find(r => r[name] !== null && r[name] !== undefined)?.[name]
+        const kind = kindOf(sample)
+        return { name, type: kind, kind }
+      })
       const data: Value[][] = rows.map(row => colNames.map(name => encodeValue(row[name])))
       return { columns, rows: data, affected: null }
     },
     async *parts(text: string) {
       yield await this.query(text)
     },
-    async objects(text: string) {
+    async objects(text: string, params?: unknown[]) {
       assertTursoAllowed(text, false)
-      const rows = await sql.unsafe(text) as Record<string, unknown>[]
+      const rows = (params && params.length
+        ? await sql.unsafe(text, params as string[])
+        : await sql.unsafe(text)) as Record<string, unknown>[]
       return Array.isArray(rows) ? rows : []
     },
     async cancel() { /* Hrana requests are short HTTP pipeline calls */ },

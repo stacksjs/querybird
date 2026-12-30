@@ -1,6 +1,8 @@
 import { Action } from '@stacksjs/actions'
 import { stream } from '../../../QueryBird/answer'
 import { ensureOpen, findConnection } from '../../../QueryBird/connections'
+import { isPartiQLWrite } from '../../../QueryBird/engines/dynamodb'
+import { isRedisReadCommand, parseRedisCommand } from '../../../QueryBird/engines/redis'
 import { recordRuns } from '../../../QueryBird/history'
 import { runtime } from '../../../QueryBird/runtime'
 import { reviewScript } from '../../../QueryBird/sql/policy'
@@ -17,11 +19,37 @@ export default new Action({
       const connection = findConnection(id)
       await ensureOpen(connection)
       const sql = String(request.get('sql') ?? '')
-      const review = reviewScript(sql, runtime.pool.about(id)!.dialect, connection.access_mode)
-      if (review.verdict === 'refuse')
-        return send({ t: 'refused', reason: review.reason })
-      if (review.verdict === 'ask' && request.get('confirmed') !== true)
-        return send({ t: 'ask', writes: review.writes })
+      const about = runtime.pool.about(id)!
+
+      if (about.nonSql === 'redis') {
+        const tokens = parseRedisCommand(sql.trim())
+        const cmd = (tokens[0] ?? '').toUpperCase()
+        if (cmd === 'KEYS')
+          return send({ t: 'refused', reason: 'QueryBird refuses KEYS because it blocks Redis servers. Use SCAN instead.' })
+        const isRead = isRedisReadCommand(tokens)
+        if (!isRead) {
+          if (connection.access_mode === 'readonly')
+            return send({ t: 'refused', reason: `This Redis connection is read-only, so ${cmd || 'that command'} is not allowed.` })
+          if (connection.access_mode === 'confirm' && request.get('confirmed') !== true)
+            return send({ t: 'ask', writes: [{ sql: sql.trim(), kind: 'write', withoutWhere: false }] })
+        }
+      }
+      else if (about.nonSql === 'dynamodb') {
+        if (isPartiQLWrite(sql)) {
+          if (connection.access_mode === 'readonly')
+            return send({ t: 'refused', reason: 'This DynamoDB connection is read-only, so writes are refused.' })
+          if (connection.access_mode === 'confirm' && request.get('confirmed') !== true)
+            return send({ t: 'ask', writes: [{ sql: sql.trim(), kind: 'write', withoutWhere: false }] })
+        }
+      }
+      else {
+        const review = reviewScript(sql, about.dialect, connection.access_mode)
+        if (review.verdict === 'refuse')
+          return send({ t: 'refused', reason: review.reason })
+        if (review.verdict === 'ask' && request.get('confirmed') !== true)
+          return send({ t: 'ask', writes: review.writes })
+      }
+
       const record = recordRuns(connection, 'editor')
       const limit = Number(request.get('limit')) || null
       await runtime.pool.run(id, { lane, sql, limit }, (event) => { record(event); send(event) }).catch((error) => {

@@ -50,7 +50,12 @@ export function sqlLiteral(value: StagedValue, kind: CellKind, dialect: Supporte
 
 function matchCondition(column: string, value: StagedValue, kind: CellKind, dialect: SupportedDialect): string {
   const col = quoteName(column, dialect)
-  return value === null ? `${col} IS NULL` : `${col} = ${sqlLiteral(value, kind, dialect)}`
+  if (value === null)
+    return `${col} IS NULL`
+  // PostgreSQL's `json` type (unlike `jsonb`) has no `=` operator; comparing as text is exact and safe for both.
+  if (dialect === 'postgres' && kind === 'json')
+    return `${col}::text = ${quoteValue(value, dialect)}`
+  return `${col} = ${sqlLiteral(value, kind, dialect)}`
 }
 
 function kindMap(columns: ColumnMeta[]): Map<string, CellKind> {
@@ -80,7 +85,7 @@ export function changeSql(op: StagedOperation, dialect: SupportedDialect): strin
   if (op.kind === 'insert') {
     const entries = Object.entries(op.after ?? {}).filter(([, value]) => value !== undefined)
     if (!entries.length)
-      return dialect === 'mysql' ? `INSERT INTO ${table} () VALUES ()` : `INSERT INTO ${table} DEFAULT VALUES`
+      return (dialect === 'mysql' || dialect === 'singlestore' || dialect === 'vitess') ? `INSERT INTO ${table} () VALUES ()` : `INSERT INTO ${table} DEFAULT VALUES`
     const cols = entries.map(([name]) => quoteName(name, dialect)).join(', ')
     const vals = entries.map(([name, value]) => sqlLiteral(value, kinds.get(name) ?? 'text', dialect)).join(', ')
     return `INSERT INTO ${table} (${cols}) VALUES (${vals})`

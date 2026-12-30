@@ -8,6 +8,8 @@ export interface ConnectionTarget {
   engine: Engine
   file?: string
   host?: string
+  /** Original remote hostname before SSH tunnel rewriting to 127.0.0.1 (used for TLS SNI and locality checks). */
+  remoteHost?: string
   port?: number
   username?: string
   password?: string
@@ -99,6 +101,8 @@ export interface Session {
 /** An open database. Several sessions of it can run at the same time, except on SQLite. */
 export interface EngineConnection {
   dialect: SupportedDialect
+  /** Set for non-SQL engines so the worker and actions skip SQL parsing and EXPLAIN QUERY PLAN. */
+  nonSql?: 'redis' | 'dynamodb'
   version: string
   /** Whether the connection is encrypted, or null where there is no network. */
   encrypted: boolean | null

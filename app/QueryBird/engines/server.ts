@@ -18,8 +18,15 @@ export async function openServer(target: ConnectionTarget): Promise<EngineConnec
   const first = await open()
   const [about] = await first.objects(postgres ? `SELECT current_setting('server_version') AS version` : 'SELECT VERSION() AS version', []) as { version: string }[]
   let spare: Session | undefined = first
+  const dialect = postgres
+    ? 'postgres'
+    : target.engine === 'singlestore'
+      ? 'singlestore'
+      : target.engine === 'vitess'
+        ? 'vitess'
+        : 'mysql'
   return {
-    dialect: postgres ? 'postgres' : 'mysql',
+    dialect,
     version: about!.version,
     encrypted,
     async session() {
@@ -33,16 +40,21 @@ export async function openServer(target: ConnectionTarget): Promise<EngineConnec
   }
 }
 
-function defaultPortOf(engine: ConnectionTarget['engine']): number {
+export function defaultPortOf(engine: ConnectionTarget['engine']): number {
   if (engine === 'postgres')
     return 5432
   if (engine === 'vitess')
     return 15306
+  if (engine === 'redis')
+    return 6379
+  if (engine === 'turso' || engine === 'dynamodb')
+    return 443
   return 3306
 }
 
 function client(target: ConnectionTarget, encrypted: boolean): SQL {
   const postgres = target.engine === 'postgres'
+  const tlsHost = target.remoteHost ?? target.host
   return new SQL({
     adapter: postgres ? 'postgres' : 'mysql',
     // Everything is named, so nothing is taken from DATABASE_URL or PGUSER in the environment.
@@ -51,9 +63,9 @@ function client(target: ConnectionTarget, encrypted: boolean): SQL {
     username: target.username || (postgres ? 'postgres' : 'root'),
     password: target.password ?? '',
     database: target.database || (postgres ? 'postgres' : ''),
-    tls: encrypted ? { rejectUnauthorized: target.tls === 'verify', ...(target.tls === 'verify' ? { serverName: target.host } : {}) } : false,
+    tls: encrypted ? { rejectUnauthorized: target.tls === 'verify', ...(target.tls === 'verify' ? { serverName: tlsHost } : {}) } : false,
     // Asking an unencrypted server for its key is only safe where nobody can sit in between.
-    allowPublicKeyRetrieval: isThisComputer(target.host),
+    allowPublicKeyRetrieval: isThisComputer(tlsHost),
     max: 1,
     idleTimeout: 0,
     connectionTimeout: 10,
@@ -176,8 +188,10 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
     }
     stopped = false
     reading = true
-    // One moment in time for the whole read, however long it takes.
-    await plain(postgres ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
+    const sharded = target.engine === 'singlestore' || target.engine === 'vitess'
+    // One moment in time for the whole read where the engine supports repeatable-read snapshots.
+    if (!sharded)
+      await plain(postgres ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY')
     try {
       if (postgres)
         await plain(`DECLARE querybird_read NO SCROLL CURSOR FOR\n${text}`)
@@ -196,7 +210,8 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
     }
     finally {
       reading = false
-      await plain('ROLLBACK').catch(() => {})
+      if (!sharded)
+        await plain('ROLLBACK').catch(() => {})
     }
   }
 
@@ -308,7 +323,7 @@ function textOrBytes(value: Uint8Array): Value {
 function unreachable(error: unknown, target: ConnectionTarget): EngineFailure {
   if (!/CONNECTION_REFUSED$/.test((error as { code?: string }).code ?? ''))
     return failure(error, '')
-  const place = `${target.host || 'localhost'}:${target.port || (target.engine === 'postgres' ? 5432 : 3306)}`
+  const place = `${target.remoteHost || target.host || 'localhost'}:${target.port || defaultPortOf(target.engine)}`
   return new EngineFailure({ message: `Nothing answers at ${place}. Check that the server is running and the address is right.`, code: 'UNREACHABLE' })
 }
 

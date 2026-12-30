@@ -21,6 +21,19 @@ export function createWorker() {
   let connection: EngineConnection | undefined
   let target: ConnectionTarget | undefined
   const lanes = new Map<string, Promise<Lane>>()
+  const laneLocks = new Map<string, Promise<unknown>>()
+
+  /** Serializes mutating/transactional calls on the same lane so BEGIN/COMMIT never interleave. */
+  function withLaneLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    const prev = laneLocks.get(name) ?? Promise.resolve()
+    const next = prev.then(fn)
+    const tracked = next.then(() => {}, () => {}).finally(() => {
+      if (laneLocks.get(name) === tracked)
+        laneLocks.delete(name)
+    })
+    laneLocks.set(name, tracked)
+    return next
+  }
 
   function opened(): EngineConnection {
     if (!connection)
@@ -40,46 +53,79 @@ export function createWorker() {
   }
 
   async function run({ lane: name, sql, limit }: EngineRequests['run']['args'], emit: (event: RunEvent) => void): Promise<null> {
-    const { dialect } = opened()
-    const current = await lane(name)
-    // The agent has already asked and been told. This is the last look before the database.
-    const review = target!.readonly ? reviewScript(sql, dialect, 'readonly') : undefined
-    if (review?.verdict === 'refuse')
-      throw new EngineFailure({ message: review.reason!, code: 'READ_ONLY' })
+    return withLaneLock(name, async () => {
+      const conn = opened()
+      const { dialect, nonSql } = conn
+      const current = await lane(name)
 
-    for (const [index, statement] of scanStatements(sql, dialect).entries()) {
-      emit({ t: 'statement', index, start: statement.start, end: statement.end, sql: statement.sql })
-      const started = performance.now()
-      const ms = (): number => Math.round((performance.now() - started) * 10) / 10
-      try {
-        // One more than wanted, to know whether there are more without counting them.
-        const bounded = limit !== null && statement.limitable
-        const { columns, rows, affected } = await current.session.query(bounded ? `${statement.sql}\nLIMIT ${limit + 1}` : statement.sql)
-        const more = bounded && rows.length > limit
-        if (more)
-          rows.length = limit
-        if (columns.length)
-          emit({ t: 'columns', columns })
-        for (let from = 0; from < rows.length; from += BATCH)
-          emit({ t: 'rows', rows: rows.slice(from, from + BATCH).map(row => row.map(cellOf)) })
-        if (statement.kind === 'transaction')
-          current.transaction = opensTransaction(statement.sql, current.transaction)
-        emit({ t: 'done', rows: rows.length, affected, ms: ms(), more })
+      // Non-SQL engines (Redis CLI, DynamoDB PartiQL) enforce their own command grammar and read-only rules.
+      if (nonSql) {
+        const trimmed = sql.trim()
+        emit({ t: 'statement', index: 0, start: 0, end: trimmed.length, sql: trimmed })
+        const started = performance.now()
+        const ms = (): number => Math.round((performance.now() - started) * 10) / 10
+        try {
+          const { columns, rows, affected } = await current.session.query(trimmed)
+          const more = limit !== null && rows.length > limit
+          if (more)
+            rows.length = limit
+          if (columns.length)
+            emit({ t: 'columns', columns })
+          for (let from = 0; from < rows.length; from += BATCH)
+            emit({ t: 'rows', rows: rows.slice(from, from + BATCH).map(row => row.map(cellOf)) })
+          emit({ t: 'done', rows: rows.length, affected, ms: ms(), more })
+        }
+        catch (error) {
+          emit({ t: 'error', ...detailOf(error), ms: ms() })
+        }
+        emit({ t: 'end', transaction: false })
+        return null
       }
-      catch (error) {
-        emit({ t: 'error', ...detailOf(error), ms: ms() })
-        break
+
+      // The agent has already asked and been told. This is the last look before the database.
+      const review = target!.readonly ? reviewScript(sql, dialect, 'readonly') : undefined
+      if (review?.verdict === 'refuse')
+        throw new EngineFailure({ message: review.reason!, code: 'READ_ONLY' })
+
+      for (const [index, statement] of scanStatements(sql, dialect).entries()) {
+        emit({ t: 'statement', index, start: statement.start, end: statement.end, sql: statement.sql })
+        const started = performance.now()
+        const ms = (): number => Math.round((performance.now() - started) * 10) / 10
+        try {
+          // One more than wanted, to know whether there are more without counting them.
+          const bounded = limit !== null && statement.limitable
+          const { columns, rows, affected } = await current.session.query(bounded ? `${statement.sql}\nLIMIT ${limit + 1}` : statement.sql)
+          const more = bounded && rows.length > limit
+          if (more)
+            rows.length = limit
+          if (columns.length)
+            emit({ t: 'columns', columns })
+          for (let from = 0; from < rows.length; from += BATCH)
+            emit({ t: 'rows', rows: rows.slice(from, from + BATCH).map(row => row.map(cellOf)) })
+          if (statement.kind === 'transaction')
+            current.transaction = opensTransaction(statement.sql, current.transaction)
+          emit({ t: 'done', rows: rows.length, affected, ms: ms(), more })
+        }
+        catch (error) {
+          emit({ t: 'error', ...detailOf(error), ms: ms() })
+          break
+        }
       }
-    }
-    emit({ t: 'end', transaction: current.transaction })
-    return null
+      emit({ t: 'end', transaction: current.transaction })
+      return null
+    })
   }
 
   return {
     async open({ target: wanted }: EngineRequests['open']['args']): Promise<EngineRequests['open']['result']> {
       connection = await openEngine(wanted)
       target = wanted
-      return { dialect: connection.dialect, version: connection.version, encrypted: connection.encrypted }
+      return {
+        dialect: connection.dialect,
+        ...(connection.nonSql ? { nonSql: connection.nonSql } : {}),
+        version: connection.version,
+        encrypted: connection.encrypted,
+      }
     },
     async catalog({ schemas }: EngineRequests['catalog']['args']): Promise<EngineRequests['catalog']['result']> {
       const conn = opened()
@@ -113,46 +159,50 @@ export function createWorker() {
       return value === undefined ? null : typeof value === 'string' ? { text: value } : { base64: Buffer.from(value).toString('base64') }
     },
     async applyChanges({ lane: name, operations }: EngineRequests['applyChanges']['args']): Promise<EngineRequests['applyChanges']['result']> {
-      const { dialect } = opened()
-      if (target!.readonly)
-        throw new EngineFailure({ message: 'This connection is read-only, so changes cannot be applied.', code: 'READ_ONLY' })
-      if (!operations.length)
-        return { applied: 0, sql: '', ms: 0 }
-      const plan = changeScript(operations, dialect)
-      const { session } = await lane(name)
-      const started = performance.now()
-      await session.query('BEGIN')
-      try {
-        for (let index = 0; index < plan.statements.length; index++) {
-          const op = operations[index]!
-          let res
-          try {
-            res = await session.query(plan.statements[index]!)
+      return withLaneLock(name, async () => {
+        const { dialect } = opened()
+        if (target!.readonly)
+          throw new EngineFailure({ message: 'This connection is read-only, so changes cannot be applied.', code: 'READ_ONLY' })
+        if (!operations.length)
+          return { applied: 0, sql: '', ms: 0 }
+        const plan = changeScript(operations, dialect)
+        const { session } = await lane(name)
+        const started = performance.now()
+        await session.query('BEGIN')
+        try {
+          for (let index = 0; index < plan.statements.length; index++) {
+            const op = operations[index]!
+            let res
+            try {
+              res = await session.query(plan.statements[index]!)
+            }
+            catch (error) {
+              const detail = detailOf(error)
+              throw new EngineFailure({ ...detail, operationIndex: index })
+            }
+            if ((op.kind === 'update' || op.kind === 'delete') && res.affected !== 1) {
+              throw new EngineFailure({
+                message: res.affected === 0
+                  ? `Row ${index + 1} in ${op.table.name} was changed or deleted by someone else. Refresh to see the current row; no changes were applied.`
+                  : `Statement ${index + 1} in ${op.table.name} matched ${res.affected} rows instead of 1. Rolled back so nothing unexpected changed.`,
+                code: 'CONFLICT',
+                operationIndex: index,
+              })
+            }
           }
-          catch (error) {
-            const detail = detailOf(error)
-            throw new EngineFailure({ ...detail, operationIndex: index })
-          }
-          if ((op.kind === 'update' || op.kind === 'delete') && res.affected !== 1) {
-            throw new EngineFailure({
-              message: res.affected === 0
-                ? `Row ${index + 1} in ${op.table.name} was changed or deleted by someone else. Refresh to see the current row; no changes were applied.`
-                : `Statement ${index + 1} in ${op.table.name} matched ${res.affected} rows instead of 1. Rolled back so nothing unexpected changed.`,
-              code: 'CONFLICT',
-              operationIndex: index,
-            })
-          }
+          await session.query('COMMIT')
+          return { applied: plan.statements.length, sql: plan.sql, ms: Math.round((performance.now() - started) * 10) / 10 }
         }
-        await session.query('COMMIT')
-        return { applied: plan.statements.length, sql: plan.sql, ms: Math.round((performance.now() - started) * 10) / 10 }
-      }
-      catch (error) {
-        await session.query('ROLLBACK').catch(() => {})
-        throw error
-      }
+        catch (error) {
+          await session.query('ROLLBACK').catch(() => {})
+          throw error
+        }
+      })
     },
     async explain({ lane: name, sql }: EngineRequests['explain']['args']): Promise<EngineRequests['explain']['result']> {
-      const { dialect } = opened()
+      const { dialect, nonSql } = opened()
+      if (nonSql)
+        throw new EngineFailure({ message: `Query plan EXPLAIN is not supported on ${nonSql === 'redis' ? 'Redis' : 'DynamoDB'} connections.`, code: 'EXPLAIN_UNSUPPORTED' })
       const statements = scanStatements(sql, dialect)
       if (statements.length !== 1)
         throw new EngineFailure({ message: 'Select a single statement to explain.', code: 'SINGLE_STATEMENT' })
@@ -176,34 +226,36 @@ export function createWorker() {
       return { format: 'json', raw, ms: ms() }
     },
     async importRows({ lane: name, table, columns, rows }: EngineRequests['importRows']['args']): Promise<EngineRequests['importRows']['result']> {
-      const { dialect } = opened()
-      if (target!.readonly)
-        throw new EngineFailure({ message: 'This connection is read-only, so rows cannot be imported.', code: 'READ_ONLY' })
-      if (!rows.length || !columns.length)
-        return { inserted: 0, ms: 0 }
-      const { session } = await lane(name)
-      const targetTable = quoteTable(table, dialect)
-      const colNames = columns.map(col => quoteName(col.name, dialect)).join(', ')
-      const started = performance.now()
-      const chunk = 200
-      await session.query('BEGIN')
-      try {
-        for (let from = 0; from < rows.length; from += chunk) {
-          const slice = rows.slice(from, from + chunk)
-          const tuples = slice.map(row => `(${columns.map(col => sqlLiteral(row[col.name] ?? null, col.kind, dialect)).join(', ')})`).join(',\n')
-          await session.query(`INSERT INTO ${targetTable} (${colNames}) VALUES\n${tuples}`)
+      return withLaneLock(name, async () => {
+        const { dialect } = opened()
+        if (target!.readonly)
+          throw new EngineFailure({ message: 'This connection is read-only, so rows cannot be imported.', code: 'READ_ONLY' })
+        if (!rows.length || !columns.length)
+          return { inserted: 0, ms: 0 }
+        const { session } = await lane(name)
+        const targetTable = quoteTable(table, dialect)
+        const colNames = columns.map(col => quoteName(col.name, dialect)).join(', ')
+        const started = performance.now()
+        const chunk = 200
+        await session.query('BEGIN')
+        try {
+          for (let from = 0; from < rows.length; from += chunk) {
+            const slice = rows.slice(from, from + chunk)
+            const tuples = slice.map(row => `(${columns.map(col => sqlLiteral(row[col.name] ?? null, col.kind, dialect)).join(', ')})`).join(',\n')
+            await session.query(`INSERT INTO ${targetTable} (${colNames}) VALUES\n${tuples}`)
+          }
+          await session.query('COMMIT')
+          return { inserted: rows.length, ms: Math.round((performance.now() - started) * 10) / 10 }
         }
-        await session.query('COMMIT')
-        return { inserted: rows.length, ms: Math.round((performance.now() - started) * 10) / 10 }
-      }
-      catch (error) {
-        await session.query('ROLLBACK').catch(() => {})
-        throw error
-      }
+        catch (error) {
+          await session.query('ROLLBACK').catch(() => {})
+          throw error
+        }
+      })
     },
     async processes(): Promise<EngineRequests['processes']['result']> {
-      const { dialect } = opened()
-      if (dialect === 'sqlite')
+      const { dialect, nonSql } = opened()
+      if (nonSql || dialect === 'sqlite')
         return { supported: false, processes: [] }
       const { session } = await lane(BROWSE)
       if (dialect === 'postgres') {
@@ -228,12 +280,12 @@ export function createWorker() {
       }
     },
     async killProcess({ pid }: EngineRequests['killProcess']['args']): Promise<EngineRequests['killProcess']['result']> {
-      const { dialect } = opened()
+      const { dialect, nonSql } = opened()
       if (target!.readonly)
         throw new EngineFailure({ message: 'This connection is read-only, so server queries cannot be stopped from here.', code: 'READ_ONLY' })
       if (!/^\d+$/.test(pid))
         throw new EngineFailure({ message: 'Process ID must be a number.', code: 'INVALID_PID' })
-      if (dialect === 'sqlite')
+      if (nonSql || dialect === 'sqlite')
         return { killed: false }
       const { session } = await lane(BROWSE)
       if (dialect === 'postgres') {
@@ -244,8 +296,8 @@ export function createWorker() {
       return { killed: true }
     },
     async users(): Promise<EngineRequests['users']['result']> {
-      const { dialect } = opened()
-      if (dialect === 'sqlite')
+      const { dialect, nonSql } = opened()
+      if (nonSql || dialect === 'sqlite')
         return { supported: false, users: [] }
       const { session } = await lane(BROWSE)
       if (dialect === 'postgres') {

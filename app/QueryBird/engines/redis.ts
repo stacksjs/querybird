@@ -14,6 +14,7 @@ export interface RedisKeyDetail {
   ttl: number
   value: unknown
   memoryBytes?: number | null
+  totalLength?: number | null
 }
 
 export interface RedisApi {
@@ -29,8 +30,33 @@ const REDIS_READ_COMMANDS = new Set([
   'LRANGE', 'LLEN', 'LINDEX',
   'SMEMBERS', 'SCARD', 'SISMEMBER', 'SSCAN',
   'ZRANGE', 'ZREVRANGE', 'ZCARD', 'ZSCORE', 'ZRANK', 'ZSCAN',
-  'SCAN', 'DBSIZE', 'INFO', 'PING', 'TIME', 'MEMORY', 'OBJECT', 'CLIENT', 'CONFIG', 'SLOWLOG',
+  'SCAN', 'DBSIZE', 'INFO', 'PING', 'TIME',
+  'XLEN', 'XRANGE', 'XREVRANGE', 'XINFO',
+  'JSON.GET', 'JSON.TYPE', 'JSON.OBJLEN', 'JSON.ARRLEN',
 ])
+
+/** Subcommands that are strictly read-only for multi-action Redis commands. */
+const REDIS_READ_SUBCOMMANDS: Record<string, Set<string>> = {
+  CONFIG: new Set(['GET']),
+  CLIENT: new Set(['LIST', 'ID', 'INFO', 'GETNAME']),
+  MEMORY: new Set(['USAGE', 'STATS', 'DOCTOR', 'MALLOC-STATS']),
+  SLOWLOG: new Set(['GET', 'LEN']),
+  OBJECT: new Set(['ENCODING', 'REFCOUNT', 'IDLETIME', 'FREQ']),
+}
+
+/** True when a parsed Redis command is strictly read-only (never mutates state or server config). */
+export function isRedisReadCommand(tokens: string[]): boolean {
+  const cmd = (tokens[0] ?? '').toUpperCase()
+  if (!cmd)
+    return false
+  if (REDIS_READ_COMMANDS.has(cmd))
+    return true
+  const allowedSubs = REDIS_READ_SUBCOMMANDS[cmd]
+  if (!allowedSubs)
+    return false
+  const sub = (tokens[1] ?? '').toUpperCase()
+  return allowedSubs.has(sub)
+}
 
 /** Parse a Redis CLI command line into tokens, supporting single and double quotes. */
 export function parseRedisCommand(input: string): string[] {
@@ -69,15 +95,17 @@ export function parseRedisCommand(input: string): string[] {
   return tokens
 }
 
-/** Rule 8 (Section 8): never run KEYS; enforce read-only command allowlist when readonly. */
+/** Rule 8 (Section 8): never run KEYS; enforce strict read-only command + subcommand allowlist when readonly. */
 export function assertRedisCommandAllowed(tokens: string[], readonly: boolean): void {
   const cmd = (tokens[0] ?? '').toUpperCase()
   if (!cmd)
     throw new EngineFailure({ message: 'Enter a Redis command.', code: 'EMPTY' })
   if (cmd === 'KEYS')
     throw new EngineFailure({ message: 'QueryBird refuses KEYS because it blocks Redis servers. Use SCAN instead.', code: 'FORBIDDEN_KEYS' })
-  if (readonly && !REDIS_READ_COMMANDS.has(cmd))
-    throw new EngineFailure({ message: `This Redis connection is read-only, so ${cmd} is not allowed.`, code: 'READ_ONLY' })
+  if (readonly && !isRedisReadCommand(tokens)) {
+    const label = tokens[1] && REDIS_READ_SUBCOMMANDS[cmd] ? `${cmd} ${tokens[1].toUpperCase()}` : cmd
+    throw new EngineFailure({ message: `This Redis connection is read-only, so ${label} is not allowed.`, code: 'READ_ONLY' })
+  }
 }
 
 export function redisUrlOf(target: ConnectionTarget): string {
@@ -177,17 +205,31 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
       ])
       const memoryBytes = await client.send('MEMORY', ['USAGE', key]).then(v => v === null ? null : Number(v)).catch(() => null)
       let value: unknown = null
-      if (type === 'string')
+      let totalLength: number | null = null
+      if (type === 'string') {
         value = await client.send('GET', [key])
-      else if (type === 'hash')
+      }
+      else if (type === 'hash') {
         value = await client.send('HGETALL', [key])
-      else if (type === 'list')
+        totalLength = await client.send('HLEN', [key]).then(v => Number(v)).catch(() => null)
+      }
+      else if (type === 'list') {
         value = await client.send('LRANGE', [key, '0', '199'])
-      else if (type === 'set')
+        totalLength = await client.send('LLEN', [key]).then(v => Number(v)).catch(() => null)
+      }
+      else if (type === 'set') {
         value = await client.send('SMEMBERS', [key])
-      else if (type === 'zset')
+        totalLength = await client.send('SCARD', [key]).then(v => Number(v)).catch(() => null)
+      }
+      else if (type === 'zset') {
         value = await client.send('ZRANGE', [key, '0', '199', 'WITHSCORES'])
-      return { key, type, ttl, value, memoryBytes }
+        totalLength = await client.send('ZCARD', [key]).then(v => Number(v)).catch(() => null)
+      }
+      else if (type === 'stream') {
+        value = await client.send('XRANGE', [key, '-', '+', 'COUNT', '200']).catch(() => [])
+        totalLength = await client.send('XLEN', [key]).then(v => Number(v)).catch(() => null)
+      }
+      return { key, type, ttl, value, memoryBytes, totalLength }
     },
     async setKey({ key, type, value, ttl }) {
       if (target.readonly)
@@ -195,47 +237,78 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
       if (!key)
         throw new EngineFailure({ message: 'Key name is required.', code: 'INCOMPLETE' })
 
-      if (type === 'string') {
-        await client.send('SET', [key, String(value ?? '')])
+      // Preserve existing TTL when caller omitted `ttl` instead of silently dropping expiration.
+      let effectiveTtl = ttl
+      if (effectiveTtl === undefined) {
+        const currentTtl = await client.send('TTL', [key]).then(v => Number(v)).catch(() => -1)
+        if (currentTtl > 0)
+          effectiveTtl = currentTtl
       }
-      else if (type === 'hash' && value && typeof value === 'object' && !Array.isArray(value)) {
-        await client.send('DEL', [key])
+
+      const applyExpire = async () => {
+        if (effectiveTtl !== undefined && effectiveTtl !== null) {
+          const secs = Math.floor(Number(effectiveTtl))
+          if (secs > 0)
+            await client.send('EXPIRE', [key, String(secs)])
+          else if (secs === -1)
+            await client.send('PERSIST', [key])
+        }
+      }
+
+      if (type === 'string') {
+        if (effectiveTtl !== undefined && effectiveTtl !== null && Math.floor(Number(effectiveTtl)) > 0)
+          await client.send('SET', [key, String(value ?? ''), 'EX', String(Math.floor(Number(effectiveTtl)))])
+        else
+          await client.send('SET', [key, String(value ?? '')])
+        if (effectiveTtl === -1)
+          await client.send('PERSIST', [key])
+        return { ok: true }
+      }
+
+      // Wrap DEL + rewrite + EXPIRE in MULTI/EXEC so a mid-write error cannot delete the key.
+      const commands: Array<[string, string[]]> = []
+      if (type === 'hash' && value && typeof value === 'object' && !Array.isArray(value)) {
         const pairs: string[] = []
         for (const [k, v] of Object.entries(value as Record<string, unknown>))
           pairs.push(k, String(v ?? ''))
+        commands.push(['DEL', [key]])
         if (pairs.length)
-          await client.send('HSET', [key, ...pairs])
+          commands.push(['HSET', [key, ...pairs]])
       }
       else if (type === 'list' && Array.isArray(value)) {
-        await client.send('DEL', [key])
+        commands.push(['DEL', [key]])
         if (value.length)
-          await client.send('RPUSH', [key, ...value.map(String)])
+          commands.push(['RPUSH', [key, ...value.map(String)]])
       }
       else if (type === 'set' && Array.isArray(value)) {
-        await client.send('DEL', [key])
+        commands.push(['DEL', [key]])
         if (value.length)
-          await client.send('SADD', [key, ...value.map(String)])
+          commands.push(['SADD', [key, ...value.map(String)]])
       }
       else if (type === 'zset' && Array.isArray(value)) {
-        await client.send('DEL', [key])
         const args: string[] = []
         for (const item of value) {
           if (item && typeof item === 'object' && 'score' in item && 'member' in item)
             args.push(String((item as { score: unknown }).score), String((item as { member: unknown }).member))
         }
+        commands.push(['DEL', [key]])
         if (args.length)
-          await client.send('ZADD', [key, ...args])
+          commands.push(['ZADD', [key, ...args]])
       }
       else {
         throw new EngineFailure({ message: `Unsupported Redis value format for type "${type}".`, code: 'INVALID_VALUE' })
       }
 
-      if (ttl !== undefined && ttl !== null) {
-        const secs = Math.floor(Number(ttl))
-        if (secs > 0)
-          await client.send('EXPIRE', [key, String(secs)])
-        else if (secs === -1)
-          await client.send('PERSIST', [key])
+      await client.send('MULTI', [])
+      try {
+        for (const [cmd, args] of commands)
+          await client.send(cmd, args)
+        await applyExpire()
+        await client.send('EXEC', [])
+      }
+      catch (error) {
+        await client.send('DISCARD', []).catch(() => {})
+        throw error
       }
       return { ok: true }
     },
@@ -267,6 +340,7 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
 
   return {
     dialect: 'sqlite',
+    nonSql: 'redis',
     version,
     encrypted: target.tls === 'require' || target.tls === 'verify',
     redis,

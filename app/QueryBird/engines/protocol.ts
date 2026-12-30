@@ -6,7 +6,7 @@ import type { Catalog, ConnectionTarget, DatabaseUser, EngineError, ExplainResul
 
 /** What the agent asks an engine process, and what comes back. */
 export interface EngineRequests {
-  open: { args: { target: ConnectionTarget }, result: { dialect: Catalog['dialect'], version: string, encrypted: boolean | null } }
+  open: { args: { target: ConnectionTarget }, result: { dialect: Catalog['dialect'], nonSql?: 'redis' | 'dynamodb', version: string, encrypted: boolean | null } }
   catalog: { args: { schemas?: string[] }, result: Catalog }
   /** Answers with events until `end`, then with nothing. */
   run: { args: { lane: string, sql: string, limit: number | null }, result: null }

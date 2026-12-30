@@ -36,6 +36,7 @@ export function unmarshalValue(av: Record<string, unknown>): unknown {
   if ('B' in av) return String(av.B)
   if ('SS' in av && Array.isArray(av.SS)) return av.SS.map(String)
   if ('NS' in av && Array.isArray(av.NS)) return av.NS.map(String)
+  if ('BS' in av && Array.isArray(av.BS)) return av.BS.map(String)
   if ('L' in av && Array.isArray(av.L)) return av.L.map(v => unmarshalValue(v as Record<string, unknown>))
   if ('M' in av && av.M && typeof av.M === 'object') return unmarshalItem(av.M as Record<string, Record<string, unknown>>)
   return av
@@ -48,26 +49,43 @@ export function unmarshalItem(item: Record<string, Record<string, unknown>>): Re
   return out
 }
 
-export function marshalValue(value: unknown): Record<string, unknown> {
+export function marshalValue(value: unknown, hint?: 'S' | 'N' | 'B'): Record<string, unknown> {
   if (value === null || value === undefined) return { NULL: true }
   if (typeof value === 'boolean') return { BOOL: value }
   if (typeof value === 'number' || typeof value === 'bigint') return { N: String(value) }
+  if (typeof value === 'string' && hint === 'N' && /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value.trim()))
+    return { N: value.trim() }
+  if (typeof value === 'string' && hint === 'B')
+    return { B: value }
   if (value instanceof Uint8Array) return { B: Buffer.from(value).toString('base64') }
-  if (Array.isArray(value)) return { L: value.map(marshalValue) }
-  if (typeof value === 'object') return { M: marshalItem(value as Record<string, unknown>) }
+  if (Array.isArray(value)) return { L: value.map(v => marshalValue(v)) }
+  if (typeof value === 'object') {
+    const obj = value as Record<string, unknown>
+    // Preserve explicit DynamoDB typed AttributeValue envelopes if provided (e.g. { N: "9007199254740993" }, { SS: [...] }).
+    const keys = Object.keys(obj)
+    if (keys.length === 1 && ['S', 'N', 'B', 'BOOL', 'NULL', 'SS', 'NS', 'BS', 'L', 'M'].includes(keys[0]!))
+      return obj
+    return { M: marshalItem(obj) }
+  }
   return { S: String(value) }
 }
 
-export function marshalItem(obj: Record<string, unknown>): Record<string, Record<string, unknown>> {
+export function marshalItem(obj: Record<string, unknown>, keyTypes?: Map<string, 'S' | 'N' | 'B'>): Record<string, Record<string, unknown>> {
   const out: Record<string, Record<string, unknown>> = {}
   for (const [k, v] of Object.entries(obj))
-    out[k] = marshalValue(v)
+    out[k] = marshalValue(v, keyTypes?.get(k))
   return out
+}
+
+/** True when a PartiQL statement is a write (INSERT, UPDATE, DELETE). */
+export function isPartiQLWrite(sql: string): boolean {
+  return /^\s*(?:INSERT|UPDATE|DELETE)\b/i.test(sql.trim())
 }
 
 /** Parse basic PartiQL `SELECT ... FROM "Table" [WHERE key = 'val'] [LIMIT n]` into a DynamoQueryRequest. */
 export function parsePartiQL(sql: string): DynamoQueryRequest | null {
-  const trimmed = sql.trim().replace(/;+\s*$/, '')
+  const allowFullScan = /\/\*\s*allow[-_\s]?full[-_\s]?scan\s*\*\//i.test(sql)
+  const trimmed = sql.replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/;+\s*$/, '')
   const match = /^SELECT\s+[\s\S]+?\s+FROM\s+["`]?([\w.-]+)["`]?(?:\s+WHERE\s+["`]?([\w.-]+)["`]?\s*=\s*(?:'((?:[^']|'')*)'|(-?\d+(?:\.\d+)?)))?(?:\s+LIMIT\s+(\d+))?$/i.exec(trimmed)
   if (!match)
     return null
@@ -80,7 +98,7 @@ export function parsePartiQL(sql: string): DynamoQueryRequest | null {
     table,
     ...(keyName ? { partitionKey: { name: keyName, value: strVal !== undefined ? strVal.replace(/''/g, '\'') : numVal!, type: strVal !== undefined ? 'S' : 'N' } } : {}),
     limit,
-    allowFullScan: !keyName,
+    allowFullScan,
   }
 }
 
@@ -129,6 +147,25 @@ export async function openDynamoDB(target: ConnectionTarget): Promise<EngineConn
       message: `Could not reach DynamoDB (${config.endpoint || config.region}): ${(error as Error).message}`,
       code: 'UNREACHABLE',
     })
+  }
+
+  const tableKeyTypes = new Map<string, Map<string, 'S' | 'N' | 'B'>>()
+
+  async function keyTypesFor(table: string): Promise<Map<string, 'S' | 'N' | 'B'>> {
+    const cached = tableKeyTypes.get(table)
+    if (cached)
+      return cached
+    const map = new Map<string, 'S' | 'N' | 'B'>()
+    try {
+      const desc = await client.describeTable(table) as { Table?: { AttributeDefinitions?: Array<{ AttributeName: string, AttributeType: string }> } }
+      for (const def of desc.Table?.AttributeDefinitions ?? []) {
+        if (def.AttributeType === 'S' || def.AttributeType === 'N' || def.AttributeType === 'B')
+          map.set(def.AttributeName, def.AttributeType)
+      }
+    }
+    catch { /* ignore */ }
+    tableKeyTypes.set(table, map)
+    return map
   }
 
   const dynamo: DynamoApi = {
@@ -183,19 +220,26 @@ export async function openDynamoDB(target: ConnectionTarget): Promise<EngineConn
     async putItem(table: string, item: Record<string, unknown>) {
       if (target.readonly)
         throw new EngineFailure({ message: 'This DynamoDB connection is read-only, so items cannot be written.', code: 'READ_ONLY' })
-      await client.putItem({ TableName: table, Item: marshalItem(item) })
+      const keyTypes = await keyTypesFor(table)
+      await client.putItem({ TableName: table, Item: marshalItem(item, keyTypes) })
       return { ok: true }
     },
     async deleteItem(table: string, key: Record<string, unknown>) {
       if (target.readonly)
         throw new EngineFailure({ message: 'This DynamoDB connection is read-only, so items cannot be deleted.', code: 'READ_ONLY' })
-      await client.deleteItem({ TableName: table, Key: marshalItem(key) })
+      const keyTypes = await keyTypesFor(table)
+      await client.deleteItem({ TableName: table, Key: marshalItem(key, keyTypes) })
       return { ok: true }
     },
   }
 
   const makeSession = (): Session => ({
     async query(text: string): Promise<ResultSet> {
+      if (isPartiQLWrite(text)) {
+        if (target.readonly)
+          throw new EngineFailure({ message: 'This DynamoDB connection is read-only, so PartiQL writes are refused.', code: 'READ_ONLY' })
+        throw new EngineFailure({ message: 'Use the DynamoDB Item editor for PutItem and DeleteItem writes.', code: 'PARTIQL_UNSUPPORTED' })
+      }
       const parsed = parsePartiQL(text)
       if (!parsed)
         throw new EngineFailure({ message: 'Use PartiQL SELECT * FROM "TableName" [WHERE pk = \'value\'] [LIMIT 50] or the DynamoDB Item browser.', code: 'PARTIQL_UNSUPPORTED' })
@@ -214,13 +258,23 @@ export async function openDynamoDB(target: ConnectionTarget): Promise<EngineConn
 
   return {
     dialect: 'sqlite',
+    nonSql: 'dynamodb',
     version: config.endpoint ? `DynamoDB Local (${config.region})` : `DynamoDB (${config.region})`,
     encrypted: !config.endpoint || config.endpoint.startsWith('https://'),
     dynamo,
     async customCatalog(): Promise<Catalog> {
-      const listed = await client.listTables()
+      const tableNames: string[] = []
+      let exclusiveStartTableName: string | undefined
+      for (let page = 0; page < 25; page++) {
+        const listed = await client.listTables(exclusiveStartTableName ? { ExclusiveStartTableName: exclusiveStartTableName } : undefined)
+        for (const name of listed.TableNames ?? [])
+          tableNames.push(name)
+        exclusiveStartTableName = listed.LastEvaluatedTableName
+        if (!exclusiveStartTableName)
+          break
+      }
       const tables = []
-      for (const name of listed.TableNames ?? []) {
+      for (const name of tableNames) {
         let rows: number | null = null
         let size: number | null = null
         const columns: Catalog['tables'][number]['columns'] = []

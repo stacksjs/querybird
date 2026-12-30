@@ -14,14 +14,25 @@ describe('Phase 4 engine adapters (Turso, Redis, DynamoDB, SingleStore, Vitess)'
     expect(() => assertTursoAllowed('ATTACH DATABASE "x.db" AS x', false)).toThrow(/ATTACH/)
     expect(() => assertTursoAllowed('PRAGMA journal_mode = WAL', false)).toThrow(/PRAGMA/)
     expect(() => assertTursoAllowed('PRAGMA table_info(orders)', true)).not.toThrow()
+    expect(() => assertTursoAllowed('PRAGMA "main".table_list', true)).not.toThrow()
+    expect(() => assertTursoAllowed('PRAGMA "main".table_xinfo("orders")', true)).not.toThrow()
+    expect(() => assertTursoAllowed('SELECT 1; VACUUM', false)).toThrow(/VACUUM/)
     expect(() => assertTursoAllowed('DELETE FROM orders WHERE id = 1', true)).toThrow(/read-only/)
   })
 
-  test('Redis parses commands, always refuses KEYS, and enforces read-only allowlist', () => {
+  test('Redis parses commands, always refuses KEYS, and enforces strict read-only command & subcommand allowlist', () => {
     expect(parseRedisCommand('SET "my key" "hello world" EX 60')).toEqual(['SET', 'my key', 'hello world', 'EX', '60'])
     expect(() => assertRedisCommandAllowed(['KEYS', '*'], false)).toThrow(/SCAN/)
     expect(() => assertRedisCommandAllowed(['GET', 'user:1'], true)).not.toThrow()
     expect(() => assertRedisCommandAllowed(['SCAN', '0', 'MATCH', 'user:*'], true)).not.toThrow()
+    expect(() => assertRedisCommandAllowed(['CONFIG', 'GET', 'maxmemory'], true)).not.toThrow()
+    expect(() => assertRedisCommandAllowed(['MEMORY', 'USAGE', 'user:1'], true)).not.toThrow()
+    expect(() => assertRedisCommandAllowed(['CLIENT', 'LIST'], true)).not.toThrow()
+    expect(() => assertRedisCommandAllowed(['SLOWLOG', 'GET', '10'], true)).not.toThrow()
+    expect(() => assertRedisCommandAllowed(['CONFIG', 'SET', 'maxmemory', '0'], true)).toThrow(/read-only/)
+    expect(() => assertRedisCommandAllowed(['CLIENT', 'KILL', 'ID', '1'], true)).toThrow(/read-only/)
+    expect(() => assertRedisCommandAllowed(['MEMORY', 'PURGE'], true)).toThrow(/read-only/)
+    expect(() => assertRedisCommandAllowed(['SLOWLOG', 'RESET'], true)).toThrow(/read-only/)
     expect(() => assertRedisCommandAllowed(['SET', 'user:1', 'x'], true)).toThrow(/read-only/)
     expect(() => assertRedisCommandAllowed(['FLUSHALL'], true)).toThrow(/read-only/)
     expect(redisUrlOf({ engine: 'redis', host: '127.0.0.1', port: 6379, database: '2', tls: 'off', readonly: false })).toBe('redis://127.0.0.1:6379/2')
@@ -45,10 +56,11 @@ describe('Phase 4 engine adapters (Turso, Redis, DynamoDB, SingleStore, Vitess)'
       meta: { tags: ['vip', 'rush'] },
     })
 
-    const encoded = marshalItem({ pk: 'ORDER#1', count: 42, ok: false, empty: null })
+    const encoded = marshalItem({ pk: 'ORDER#1', count: 42, bigNum: '9007199254740993', ok: false, empty: null }, new Map([['bigNum', 'N']]))
     expect(encoded).toEqual({
       pk: { S: 'ORDER#1' },
       count: { N: '42' },
+      bigNum: { N: '9007199254740993' },
       ok: { BOOL: false },
       empty: { NULL: true },
     })
@@ -59,7 +71,8 @@ describe('Phase 4 engine adapters (Turso, Redis, DynamoDB, SingleStore, Vitess)'
       limit: 25,
       allowFullScan: false,
     })
-    expect(parsePartiQL('SELECT * FROM Users LIMIT 10')?.allowFullScan).toBe(true)
+    expect(parsePartiQL('SELECT * FROM Users LIMIT 10')?.allowFullScan).toBe(false)
+    expect(parsePartiQL('/* allow-full-scan */ SELECT * FROM Users LIMIT 10')?.allowFullScan).toBe(true)
 
     expect(dynamoConfigOf({ engine: 'dynamodb', host: '127.0.0.1', port: 8000, tls: 'off', readonly: false })).toMatchObject({
       region: 'us-east-1',
@@ -70,9 +83,11 @@ describe('Phase 4 engine adapters (Turso, Redis, DynamoDB, SingleStore, Vitess)'
     })
   })
 
-  test('connection URL parser recognizes Phase 4 engine schemes', () => {
+  test('connection URL parser recognizes Phase 4 engine schemes and env tokens', () => {
     expect(parseConnectionUrl('rediss://:pass@cache.internal:6380/0')).toMatchObject({ engine: 'redis', host: 'cache.internal', port: 6380, tlsMode: 'require' })
-    expect(parseConnectionUrl('libsql://shop-org.turso.io')).toMatchObject({ engine: 'turso', host: 'shop-org.turso.io', tlsMode: 'require' })
+    expect(parseConnectionUrl('libsql://shop-org.turso.io?authToken=eyJ123')).toMatchObject({ engine: 'turso', host: 'shop-org.turso.io', password: 'eyJ123', tlsMode: 'require' })
+    expect(parseConnectionUrl('TURSO_DATABASE_URL=libsql://shop.turso.io\nTURSO_AUTH_TOKEN=tok_abc')).toMatchObject({ engine: 'turso', host: 'shop.turso.io', password: 'tok_abc' })
+    expect(parseConnectionUrl('AWS_DYNAMODB_ENDPOINT=http://127.0.0.1:8000\nAWS_REGION=us-west-2\nAWS_ACCESS_KEY_ID=ak\nAWS_SECRET_ACCESS_KEY=sk')).toMatchObject({ engine: 'dynamodb', host: 'http://127.0.0.1:8000', database: 'us-west-2', username: 'ak', password: 'sk' })
     expect(parseConnectionUrl('vitess://vt@127.0.0.1:15306/commerce')).toMatchObject({ engine: 'vitess', port: 15306, database: 'commerce' })
     expect(parseConnectionUrl('singlestore://root:pw@127.0.0.1:3306/analytics')).toMatchObject({ engine: 'singlestore', port: 3306, database: 'analytics' })
   })

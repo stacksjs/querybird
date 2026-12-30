@@ -66,13 +66,15 @@ export function parseConnectionUrl(text: string): ConnectionFields | null {
     : (scheme === 'rediss' || scheme === 'libsql' || scheme === 'turso' ? 'require' : undefined)
   // `new URL` drops port 80, the default of the scheme borrowed above.
   const port = Number(url.port || /@?[^/@]*:80(?=[/?]|$)/.test(address) && 80) || undefined
+  const authToken = engine === 'turso' ? (url.searchParams.get('authToken') ?? url.searchParams.get('auth_token') ?? undefined) : undefined
+  const password = url.password ? decode(url.password) : authToken
   return {
     engine,
     name: database || host,
     host,
     ...(port ? { port } : {}),
     ...(url.username ? { username: decode(url.username) } : {}),
-    ...(url.password ? { password: decode(url.password) } : {}),
+    ...(password ? { password } : {}),
     ...(database ? { database } : {}),
     ...(tlsMode ? { tlsMode } : {}),
     environment: guessEnvironment(host, database),
@@ -101,8 +103,30 @@ function parseEnvBlock(text: string): ConnectionFields | null {
     const url = values.get(key)
     if (url) {
       const parsed = parseConnectionUrl(url)
-      if (parsed)
+      if (parsed) {
+        if (parsed.engine === 'turso' && !parsed.password) {
+          const token = values.get('TURSO_AUTH_TOKEN') ?? values.get('LIBSQL_AUTH_TOKEN')
+          if (token)
+            parsed.password = token
+        }
         return parsed
+      }
+    }
+  }
+  if (values.has('DYNAMODB_ENDPOINT') || values.has('AWS_DYNAMODB_ENDPOINT')) {
+    const endpoint = values.get('DYNAMODB_ENDPOINT') ?? values.get('AWS_DYNAMODB_ENDPOINT')!
+    const region = values.get('DYNAMODB_REGION') ?? values.get('AWS_REGION') ?? 'us-east-1'
+    const accessKey = values.get('DYNAMODB_ACCESS_KEY_ID') ?? values.get('AWS_ACCESS_KEY_ID')
+    const secretKey = values.get('DYNAMODB_SECRET_ACCESS_KEY') ?? values.get('AWS_SECRET_ACCESS_KEY')
+    return {
+      engine: 'dynamodb',
+      name: `DynamoDB (${region})`,
+      host: endpoint,
+      database: region,
+      ...(accessKey ? { username: accessKey } : {}),
+      ...(secretKey ? { password: secretKey } : {}),
+      tlsMode: endpoint.startsWith('http://') ? 'off' : 'require',
+      environment: guessEnvironment(endpoint, region),
     }
   }
   const rawEngine = (values.get('DB_CONNECTION') ?? values.get('DB_DRIVER') ?? values.get('DATABASE_DRIVER') ?? '').toLowerCase()

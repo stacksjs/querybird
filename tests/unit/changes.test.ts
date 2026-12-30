@@ -53,6 +53,27 @@ describe('safe staged change SQL', () => {
     expect(sqlLiteral(null, 'text', 'sqlite')).toBe('NULL')
   })
 
+  test('casts PostgreSQL json columns to text in optimistic-lock WHERE predicates', () => {
+    const op: StagedOperation = {
+      kind: 'update',
+      table: { schema: 'public', name: 'events' },
+      keyColumns: ['id'],
+      columns: [
+        { name: 'id', kind: 'number' },
+        { name: 'payload', kind: 'json' },
+      ],
+      before: { id: '7', payload: '{"a":1}' },
+      after: { payload: '{"a":2}' },
+    }
+    expect(changeSql(op, 'postgres')).toBe(
+      `UPDATE "public"."events" SET "payload" = '{"a":2}' WHERE "id" = 7 AND "payload"::text = '{"a":1}'`,
+    )
+    const vitessPlan = changeScript([op], 'vitess')
+    expect(vitessPlan.partialWarning).toMatch(/shards/)
+    const ssPlan = changeScript([op], 'singlestore')
+    expect(ssPlan.partialWarning).toMatch(/shards/)
+  })
+
   test('changeScript wraps statements in a transaction and warns on sharded dialects', () => {
     const op: StagedOperation = {
       kind: 'insert',
@@ -91,6 +112,19 @@ describe('structure DDL proposals', () => {
       .toBe('CREATE UNIQUE INDEX "idx_orders_status" ON "orders" ("status")')
     expect(structureSql({ kind: 'drop-index', table: ref, name: 'idx_orders_status' }, 'mysql'))
       .toBe('ALTER TABLE `orders` DROP INDEX `idx_orders_status`')
+    expect(structureSql({ kind: 'drop-index', table: ref, name: 'idx_orders_status' }, 'vitess'))
+      .toBe('ALTER TABLE `orders` DROP INDEX `idx_orders_status`')
+    expect(structureSql({ kind: 'add-column', table: ref, name: 'created_at', type: 'timestamp', defaultValue: 'CURRENT_TIMESTAMP' }, 'postgres'))
+      .toBe('ALTER TABLE "orders" ADD COLUMN "created_at" timestamp DEFAULT CURRENT_TIMESTAMP')
+    expect(structureSql({ kind: 'alter-column', table: ref, name: 'status', type: 'varchar(64)', nullable: false, defaultValue: 'draft' }, 'postgres'))
+      .toBe(`ALTER TABLE "orders" ALTER COLUMN "status" TYPE varchar(64), ALTER COLUMN "status" SET NOT NULL, ALTER COLUMN "status" SET DEFAULT 'draft'`)
+    expect(structureSql({ kind: 'alter-column', table: ref, name: 'status', type: 'varchar(64)', nullable: false }, 'mysql'))
+      .toBe('ALTER TABLE `orders` MODIFY COLUMN `status` varchar(64) NOT NULL')
+    expect(structureSql({ kind: 'add-foreign-key', table: ref, name: 'fk_orders_user', column: 'user_id', targetTable: { schema: null, name: 'users' }, targetColumn: 'id', onDelete: 'CASCADE' }, 'postgres'))
+      .toBe('ALTER TABLE "orders" ADD CONSTRAINT "fk_orders_user" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE')
+    expect(structureSql({ kind: 'truncate-table', table: ref }, 'sqlite')).toBe('DELETE FROM "orders"')
+    expect(structureSql({ kind: 'truncate-table', table: ref }, 'postgres')).toBe('TRUNCATE TABLE "orders"')
+    expect(structureSql({ kind: 'drop-table', table: ref }, 'mysql')).toBe('DROP TABLE `orders`')
     expect(() => structureSql({ kind: 'add-column', table: ref, name: 'x', type: 'text; DROP TABLE orders' }, 'sqlite'))
       .toThrow('not valid')
   })
