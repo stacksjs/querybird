@@ -1,0 +1,126 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const loading = state(false)
+const running = state(false)
+const problem = state('')
+const report = state(null)
+const output = state('')
+const confirmName = state('')
+
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+
+async function load() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  loading.set(true)
+  problem.set('')
+  try {
+    report.set(await agent.get(`/connections/${id}/migrations`))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+async function runMigrate(pretend) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || running())
+    return
+  running.set(true)
+  problem.set('')
+  output.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/migrations/run`, {
+      pretend,
+      ...(confirmName().trim() ? { confirmProduction: confirmName().trim() } : {}),
+    })
+    output.set((res.stdout || res.stderr || (res.ok ? 'Migrations completed.' : 'Migration failed.')).trim())
+    if (res.ok && !pretend) {
+      shellStore.say('Migrations applied.')
+      await Promise.all([load(), workspaceStore.refresh()])
+    }
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  running.set(false)
+}
+
+effect(() => {
+  if (workspaceStore.activeTab()?.kind === 'migrations')
+    void load()
+})
+</script>
+
+<section class="qb-scroll-pane" aria-label="Project migrations">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Migrations</h2>
+        <p class="qb-hint" :text="workspaceStore.project()?.path || 'Stacks project migrations'"></p>
+      </div>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
+      <button :if="isWritable()" type="button" class="qb-button" :disabled="running()" @click="runMigrate(true)">Preview SQL</button>
+      <button :if="isWritable()" type="button" class="qb-button" data-kind="main" :disabled="running() || (isProduction() && confirmName().trim() !== workspaceStore.connection()?.name)" @click="runMigrate(false)" :text="running() ? 'Running…' : 'Run Pending'"></button>
+    </div>
+
+    <div :if="isProduction() && isWritable()" class="qb-review-card">
+      <label>
+        Type <strong :text="workspaceStore.connection()?.name"></strong> to allow running migrations on production
+        <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="workspaceStore.connection()?.name">
+      </label>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <pre :if="output()" class="qb-sql-preview" :text="output()"></pre>
+
+    <div :if="report()">
+      <h3>Pending ({{ report().pending.length }})</h3>
+      <p :if="!report().pending.length" class="qb-hint">All migrations have been applied.</p>
+      <table :if="report().pending.length" class="qb-meta-table">
+        <thead><tr><th>Migration</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr :for="item in report().pending" :key="item.file">
+            <td><code :text="item.file"></code></td>
+            <td>Pending</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div :if="report().attention.length || report().drift.length">
+        <h3>Needs attention ({{ report().attention.length + report().drift.length }})</h3>
+        <table :if="report().attention.length" class="qb-meta-table">
+          <thead><tr><th>Migration</th><th>Detail</th></tr></thead>
+          <tbody>
+            <tr :for="item in report().attention" :key="item.file">
+              <td><code :text="item.file"></code></td>
+              <td :text="item.detail || 'Needs review'"></td>
+            </tr>
+          </tbody>
+        </table>
+        <ul :if="report().drift.length" class="qb-hint">
+          <li :for="(line, idx) in report().drift" :key="idx" :text="line"></li>
+        </ul>
+      </div>
+
+      <h3>Applied ({{ report().applied.length }})</h3>
+      <p :if="!report().applied.length" class="qb-hint">No applied migrations recorded yet.</p>
+      <table :if="report().applied.length" class="qb-meta-table">
+        <thead><tr><th>Migration</th><th>Batch</th></tr></thead>
+        <tbody>
+          <tr :for="item in report().applied" :key="item.file">
+            <td><code :text="item.file"></code></td>
+            <td :text="item.batch ?? '-'"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

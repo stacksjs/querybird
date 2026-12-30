@@ -1,5 +1,6 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
+import { agent } from '../../functions/agent-client'
 import { connectionGroups, databaseGroups, tableId } from '../../functions/sidebar-groups'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -12,12 +13,18 @@ const selected = derived(() => {
   if (!workspaceStore.connection())
     return `environment:${shellStore.environment()}`
   const tab = workspaceStore.activeTab()
+  if (tab?.kind === 'migrations' || tab?.kind === 'queue' || tab?.kind === 'slow-queries' || tab?.kind === 'audit')
+    return `project:${tab.kind}`
   return tab?.target ? tableId(tab.target.schema, tab.target.name) : tab?.saved ? `query:${tab.saved}` : ''
 })
 
 // Handed over directly: thousands of tables bound as a prop would also be written into the page.
 effect(() => {
-  const groups = workspaceStore.connection() ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries()) : connectionGroups(connectionsStore.list())
+  const isStacksProject = Boolean(workspaceStore.project())
+  const categories = workspaceStore.modelCategories()
+  const groups = workspaceStore.connection()
+    ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries(), { isStacksProject, categories })
+    : connectionGroups(connectionsStore.list())
   if (ready())
     tree()?.setGroups(groups)
 })
@@ -32,6 +39,8 @@ function open({ item, keep }) {
   const { kind, schema, name } = item.value
   if (kind === 'table')
     workspaceStore.openTable({ schema, name }, keep)
+  else if (kind === 'project')
+    workspaceStore.openProjectView(name)
   else if (kind === 'environment')
     shellStore.environment.set(name)
   else if (!keep)
@@ -44,8 +53,15 @@ function openQuery(uuid) {
     workspaceStore.openQuery(query)
 }
 
+function openModelFile(tableName) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  void agent.post(`/connections/${id}/models/open-file`, { table: tableName }).catch(error => shellStore.say(error.message))
+}
+
 function menu({ item, x, y }) {
-  if (!item || item.value.kind === 'environment')
+  if (!item || item.value.kind === 'environment' || item.value.kind === 'project')
     return
   const { kind, schema, name } = item.value
   if (kind === 'query') {
@@ -61,9 +77,11 @@ function menu({ item, x, y }) {
     ])
     return
   }
+  const model = workspaceStore.modelOf(name)
   shellStore.menu({ x, y }, [
     { label: 'Open', run: () => workspaceStore.openTable({ schema, name }, true) },
     { label: 'Structure', run: () => workspaceStore.openStructure({ schema, name }) },
+    ...(model ? [{ label: `Open Model (${model.name}.ts)`, run: () => openModelFile(name) }] : []),
     { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery({ schema, name })) },
     { separator: true },
     { label: 'Copy Name', run: () => void navigator.clipboard.writeText(name) },

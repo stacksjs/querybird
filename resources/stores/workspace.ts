@@ -1,4 +1,5 @@
 import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
+import type { ProjectModelMeta } from '../../app/QueryBird/stacks/models'
 import type { TableQuery } from '../functions/table-session'
 import type { ConnectionInfo } from './connections'
 import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
@@ -8,9 +9,10 @@ import { changesStore } from './changes'
 import { shellStore } from './shell'
 
 export interface TableTarget { schema: string, name: string }
+export type ProjectViewKind = 'migrations' | 'queue' | 'slow-queries' | 'audit'
 export interface WorkTab {
   id: string
-  kind: 'table' | 'query' | 'structure' | 'processes'
+  kind: 'table' | 'query' | 'structure' | 'processes' | ProjectViewKind
   title: string
   target?: TableTarget
   preview?: boolean
@@ -20,6 +22,7 @@ export interface WorkTab {
   /** A saved query this tab came from. */
   saved?: string
 }
+export interface StacksProjectRecord { id: number, uuid: string, name: string, path: string, stacks_version?: string }
 export interface About { dialect: Catalog['dialect'], version: string, encrypted: boolean | null }
 export interface ColumnState { key: string, width?: number, pinned?: boolean, hidden?: boolean }
 interface SavedTab { uuid: string, kind: WorkTab['kind'], title: string, target?: TableTarget & { saved?: string, preview?: boolean }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
@@ -32,6 +35,10 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const problem = state('')
   const about = state<About | null>(null)
   const catalog = state<Catalog | null>(null)
+  const project = state<StacksProjectRecord | null>(null)
+  const models = state<ProjectModelMeta[]>([])
+  const modelCategories = state<Record<string, string>>({})
+  const editMode = state<'raw' | 'model'>('raw')
   const tabs = state<WorkTab[]>([])
   const active = state('')
   /** Unsaved text by tab. Not a signal: it changes with every key. */
@@ -44,6 +51,8 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const viewKey = ({ schema, name }: TableTarget): string => `${schema}\n${name}`
   const tableOf = (target: TableTarget | undefined): CatalogTable | undefined =>
     target && catalog()?.tables.find(table => table.name === target.name && table.schema === target.schema)
+  const modelOf = (tableName: string | undefined): ProjectModelMeta | undefined =>
+    tableName ? models().find(model => model.table.toLowerCase() === tableName.toLowerCase()) : undefined
   const activeTab = (): WorkTab | undefined => tabs().find(tab => tab.id === active())
 
   /** Shows the workspace as it was left at once, then connects and reads the structure again. */
@@ -89,7 +98,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
         return
       about.set(opened.about)
       phase.set('open')
-      await refresh()
+      await Promise.all([refresh(), loadModels(id)])
     }
     catch (error) {
       if (turn !== opening)
@@ -107,6 +116,24 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       catalog.set(fresh)
   }
 
+  async function loadModels(id: string): Promise<void> {
+    try {
+      const res = await agent.get<{ project: StacksProjectRecord | null, models: ProjectModelMeta[], categories: Record<string, string> }>(`/connections/${id}/models`)
+      if (connection()?.uuid === id) {
+        project.set(res.project)
+        models.set(res.models ?? [])
+        modelCategories.set(res.categories ?? {})
+      }
+    }
+    catch {
+      if (connection()?.uuid === id) {
+        project.set(null)
+        models.set([])
+        modelCategories.set({})
+      }
+    }
+  }
+
   async function leave(): Promise<void> {
     const id = connection()?.uuid
     if (!id)
@@ -118,6 +145,10 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     active.set('')
     tabs.set([])
     catalog.set(null)
+    project.set(null)
+    models.set([])
+    modelCategories.set({})
+    editMode.set('raw')
     shellStore.inspected.set(null)
     shellStore.status.set({})
     changesStore.resetForConnection('')
@@ -185,6 +216,24 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     changed()
   }
 
+  function openProjectView(kind: ProjectViewKind): void {
+    const existing = tabs().find(tab => tab.kind === kind)
+    if (existing) {
+      active.set(existing.id)
+      return
+    }
+    const titles: Record<ProjectViewKind, string> = {
+      'migrations': 'Migrations',
+      'queue': 'Queue',
+      'slow-queries': 'Slow queries',
+      'audit': 'Audit',
+    }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind, title: titles[kind] }
+    tabs.set([...tabs(), tab])
+    active.set(tab.id)
+    changed()
+  }
+
   /** A query to start from, with a limit so a large table does not flood the window. */
   function startingQuery({ schema, name }: TableTarget): string {
     const structure = catalog()
@@ -244,7 +293,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, tabs, active, drafts, looks, activeTab, tableOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openProjectView, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

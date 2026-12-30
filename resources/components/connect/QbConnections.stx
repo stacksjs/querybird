@@ -7,6 +7,7 @@ import { workspaceStore } from '../../stores/workspace'
 
 const search = state('')
 const opening = state('')
+const openingProject = state('')
 const removing = state(null)
 
 const shown = derived(() => {
@@ -16,6 +17,26 @@ const shown = derived(() => {
     return (shellStore.environment() === 'all' || connection.environment === shellStore.environment()) && words.every(word => text.includes(word))
   })
 })
+
+const shownProjects = derived(() => {
+  const words = search().toLowerCase().split(/\s+/).filter(Boolean)
+  return connectionsStore.projects().filter((project) => {
+    const text = `${project.name} ${project.path} stacks`.toLowerCase()
+    return words.every(word => text.includes(word))
+  })
+})
+
+async function openProject(project) {
+  openingProject.set(project.path)
+  try {
+    const connection = await connectionsStore.openProject(project.path)
+    await workspaceStore.open(connection)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+  openingProject.set('')
+}
 
 async function open(connection) {
   if (!OPENS.includes(connection.engine))
@@ -54,6 +75,21 @@ async function remove() {
     <span class="flex-1"></span>
     <button type="button" class="qb-button" @click="removing.set(null)">Keep</button>
     <button type="button" class="qb-button" data-kind="danger" @click="remove()">Remove</button>
+  </div>
+  <div :if="shownProjects().length" class="qb-projects-section">
+    <h3 class="qb-section-label">Stacks Projects</h3>
+    <ul class="qb-connection-list">
+      <li :for="project in shownProjects()" :key="project.path">
+        <button type="button" class="qb-connection" :aria-busy="openingProject() === project.path ? 'true' : 'false'" @click="openProject(project)">
+          <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-layers-01"></span></span>
+          <span class="qb-connection-text">
+            <strong :text="project.name"></strong>
+            <small :text="project.path + '  ·  ' + project.modelCount + ' models' + (project.stacksVersion ? '  ·  Stacks ' + project.stacksVersion : '')"></small>
+          </span>
+          <span class="qb-button" data-kind="main" :text="openingProject() === project.path ? 'Opening…' : 'Open'"></span>
+        </button>
+      </li>
+    </ul>
   </div>
   <ul class="qb-connection-list">
     <li :for="connection in shown()" :key="connection.uuid">

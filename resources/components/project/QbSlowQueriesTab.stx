@@ -1,0 +1,63 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { workspaceStore } from '../../stores/workspace'
+
+const loading = state(false)
+const problem = state('')
+const data = state(null)
+
+async function load() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  loading.set(true)
+  problem.set('')
+  try {
+    data.set(await agent.get(`/connections/${id}/framework/slow-queries`))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+function openSql(entry) {
+  const sql = String(entry.query ?? entry.sql ?? '')
+  if (sql)
+    workspaceStore.newQuery(sql, 'Slow query')
+}
+
+effect(() => {
+  if (workspaceStore.activeTab()?.kind === 'slow-queries')
+    void load()
+})
+</script>
+
+<section class="qb-scroll-pane" aria-label="Slow queries">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Slow queries</h2>
+        <p class="qb-hint">Recorded query logs from <code>query_logs</code> with execution times and source locations.</p>
+      </div>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <p :if="data() && !data().available" class="qb-hint">No <code>query_logs</code> table exists in this database yet.</p>
+    <p :if="data()?.available && !data().entries.length" class="qb-hint">No slow queries recorded.</p>
+
+    <table :if="data()?.entries?.length" class="qb-meta-table">
+      <thead><tr><th>Duration</th><th>SQL</th><th>Location</th><th></th></tr></thead>
+      <tbody>
+        <tr :for="(entry, idx) in data().entries" :key="entry.id ?? idx">
+          <td><code :text="String(entry.duration ?? entry.duration_ms ?? entry.time ?? '') + ' ms'"></code></td>
+          <td><code :text="String(entry.query ?? entry.sql ?? '').slice(0, 140)"></code></td>
+          <td :text="String(entry.file ?? entry.source ?? '') + (entry.line ? ':' + entry.line : '')"></td>
+          <td><button type="button" class="qb-quiet" @click="openSql(entry)">Open SQL</button></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>

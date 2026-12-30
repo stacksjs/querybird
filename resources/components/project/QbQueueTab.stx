@@ -1,0 +1,77 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { workspaceStore } from '../../stores/workspace'
+
+const loading = state(false)
+const problem = state('')
+const data = state(null)
+const view = state('failed')
+
+async function load() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  loading.set(true)
+  problem.set('')
+  try {
+    data.set(await agent.get(`/connections/${id}/framework/queue`))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+effect(() => {
+  if (workspaceStore.activeTab()?.kind === 'queue')
+    void load()
+})
+</script>
+
+<section class="qb-scroll-pane" aria-label="Queue">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Queue</h2>
+        <p class="qb-hint">Queued, failed and batched jobs from Stacks framework tables.</p>
+      </div>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-quiet" :aria-pressed="view() === 'failed' ? 'true' : 'false'" @click="view.set('failed')">Failed ({{ data()?.failedJobs?.length ?? 0 }})</button>
+      <button type="button" class="qb-quiet" :aria-pressed="view() === 'jobs' ? 'true' : 'false'" @click="view.set('jobs')">Queued ({{ data()?.jobs?.length ?? 0 }})</button>
+      <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <p :if="data() && !data().available" class="qb-hint">No <code>jobs</code> or <code>failed_jobs</code> tables exist in this database yet.</p>
+
+    <div :if="data()?.available && view() === 'failed'">
+      <p :if="!data().failedJobs.length" class="qb-hint">No failed jobs.</p>
+      <table :if="data().failedJobs.length" class="qb-meta-table">
+        <thead><tr><th>ID</th><th>Queue</th><th>Exception</th><th>Failed at</th></tr></thead>
+        <tbody>
+          <tr :for="(job, idx) in data().failedJobs" :key="job.id ?? idx">
+            <td><code :text="String(job.id ?? '')"></code></td>
+            <td :text="String(job.queue ?? 'default')"></td>
+            <td><code :text="String(job.exception ?? job.payload ?? '').slice(0, 140)"></code></td>
+            <td :text="String(job.failed_at ?? '')"></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div :if="data()?.available && view() === 'jobs'">
+      <p :if="!data().jobs.length" class="qb-hint">Queue is empty.</p>
+      <table :if="data().jobs.length" class="qb-meta-table">
+        <thead><tr><th>ID</th><th>Queue</th><th>Attempts</th><th>Payload</th></tr></thead>
+        <tbody>
+          <tr :for="(job, idx) in data().jobs" :key="job.id ?? idx">
+            <td><code :text="String(job.id ?? '')"></code></td>
+            <td :text="String(job.queue ?? 'default')"></td>
+            <td :text="String(job.attempts ?? 0)"></td>
+            <td><code :text="String(job.payload ?? '').slice(0, 140)"></code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

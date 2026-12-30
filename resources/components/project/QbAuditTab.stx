@@ -1,0 +1,64 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { workspaceStore } from '../../stores/workspace'
+
+const loading = state(false)
+const problem = state('')
+const data = state(null)
+
+async function load() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  loading.set(true)
+  problem.set('')
+  try {
+    data.set(await agent.get(`/connections/${id}/framework/audit`))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+const timeline = derived(() => {
+  const current = data()
+  if (!current)
+    return []
+  return [...(current.audits ?? []), ...(current.activities ?? [])]
+})
+
+effect(() => {
+  if (workspaceStore.activeTab()?.kind === 'audit')
+    void load()
+})
+</script>
+
+<section class="qb-scroll-pane" aria-label="Audit timeline">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Audit timeline</h2>
+        <p class="qb-hint">Model audits and activity records from <code>model_audits</code> and <code>activities</code>.</p>
+      </div>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <p :if="data() && !data().available" class="qb-hint">No <code>model_audits</code> or <code>activities</code> tables exist in this database yet.</p>
+    <p :if="data()?.available && !timeline().length" class="qb-hint">No audit entries recorded yet.</p>
+
+    <table :if="timeline().length" class="qb-meta-table">
+      <thead><tr><th>Event</th><th>Model / Subject</th><th>Actor</th><th>At</th></tr></thead>
+      <tbody>
+        <tr :for="(item, idx) in timeline()" :key="item.id ?? idx">
+          <td><code :text="String(item.event ?? item.action ?? item.description ?? '')"></code></td>
+          <td :text="String(item.auditable_type ?? item.subject_type ?? item.model ?? '') + (item.auditable_id ?? item.subject_id ? ' #' + (item.auditable_id ?? item.subject_id) : '')"></td>
+          <td :text="String(item.user_id ?? item.causer_id ?? 'system')"></td>
+          <td :text="String(item.created_at ?? '')"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>

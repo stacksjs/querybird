@@ -20,6 +20,14 @@ const username = state('')
 const password = state('')
 const database = state('')
 const tlsMode = state('prefer')
+const sshProfileId = state('')
+const addingSsh = state(false)
+const sshName = state('')
+const sshHost = state('')
+const sshPort = state('22')
+const sshUser = state('deploy')
+const sshIdentityFile = state('')
+const sshJumpHost = state('')
 const environment = state('local')
 const accessMode = state('confirm')
 const color = state('')
@@ -53,6 +61,8 @@ function show(connection) {
   password.set('')
   database.set(connection?.database ?? '')
   tlsMode.set(connection?.tls_mode ?? 'prefer')
+  sshProfileId.set(connection?.ssh_profile_id ? String(connection.ssh_profile_id) : '')
+  addingSsh.set(false)
   environment.set(connection?.environment ?? 'local')
   accessMode.set(connection?.access_mode ?? startingAccessMode('local'))
   color.set(connection?.color ?? '')
@@ -120,6 +130,7 @@ const form = () => ({
   password: password() || undefined,
   database: database(),
   tlsMode: tlsMode(),
+  sshProfileId: sshProfileId() ? Number(sshProfileId()) : null,
   environment: environment(),
   accessMode: accessMode(),
   color: color() || null,
@@ -158,6 +169,32 @@ async function browse() {
   if (path)
     filePath.set(path)
 }
+
+async function createSshProfile() {
+  if (!sshHost().trim() || !sshUser().trim())
+    return problem.set('SSH host and user are required.')
+  problem.set('')
+  try {
+    const profile = await connectionsStore.saveSshProfile({
+      name: sshName().trim() || `${sshUser().trim()}@${sshHost().trim()}`,
+      host: sshHost().trim(),
+      port: Number(sshPort()) || 22,
+      user: sshUser().trim(),
+      auth: sshIdentityFile().trim() ? 'key' : 'agent',
+      identityFile: sshIdentityFile().trim() || undefined,
+      jumpHost: sshJumpHost().trim() || undefined,
+    })
+    sshProfileId.set(String(profile.id))
+    addingSsh.set(false)
+    sshName.set('')
+    sshHost.set('')
+    sshIdentityFile.set('')
+    sshJumpHost.set('')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
 </script>
 
 <dialog ref="connection-dialog" class="qb-dialog" aria-labelledby="qb-connection-title" @close="shellStore.dialog.set('')">
@@ -187,6 +224,31 @@ async function browse() {
         <label class="qb-wide">Encryption
           <select x-model="tlsMode"><option value="prefer">When the server offers it</option><option value="require">Always</option><option value="verify">Always, and check the certificate</option><option value="off">Never</option></select>
         </label>
+      </div>
+      <div class="qb-form-row">
+        <label class="qb-wide">SSH tunnel
+          <select x-model="sshProfileId">
+            <option value="">Direct connection (no SSH)</option>
+            <option :for="profile in connectionsStore.sshProfiles()" :key="profile.uuid" :value="String(profile.id)" :selected="String(profile.id) === sshProfileId()">{{ profile.name }} ({{ profile.user }}@{{ profile.host }})</option>
+          </select>
+        </label>
+        <button type="button" class="qb-button" style="align-self: flex-end" @click="addingSsh.set(!addingSsh())" :text="addingSsh() ? 'Hide SSH' : '+ New SSH'"></button>
+      </div>
+      <div :if="addingSsh()" class="qb-review-card">
+        <div class="qb-form-row">
+          <label class="qb-wide">SSH profile name<input type="text" x-model="sshName" placeholder="Production bastion"></label>
+          <label class="qb-wide">SSH host<input type="text" x-model="sshHost" placeholder="server.example.com"></label>
+          <label class="qb-narrow">Port<input type="text" inputmode="numeric" x-model="sshPort" placeholder="22"></label>
+        </div>
+        <div class="qb-form-row">
+          <label class="qb-wide">SSH user<input type="text" x-model="sshUser" placeholder="deploy"></label>
+          <label class="qb-wide">Identity file (optional)<input type="text" x-model="sshIdentityFile" placeholder="~/.ssh/id_ed25519"></label>
+          <label class="qb-wide">Jump host (optional)<input type="text" x-model="sshJumpHost" placeholder="bastion.example.com"></label>
+        </div>
+        <div class="qb-dialog-buttons">
+          <span class="flex-1"></span>
+          <button type="button" class="qb-button" data-kind="main" @click="createSshProfile()">Save SSH Profile</button>
+        </div>
       </div>
       <p class="qb-hint">The password is kept in this computer's keychain, never in QueryBird's own files.</p>
     </div>
