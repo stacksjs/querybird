@@ -5,8 +5,21 @@ import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
 /** What the status line says about whatever is in front. */
 export interface StatusFacts { rows?: string, ms?: number, note?: string, problem?: boolean }
 /** The row the side panel shows, and where the rest of a shortened value is fetched. */
-export interface InspectedRow { title: string, columns: ResultColumn[], row: Cell[], lane: string, links: Map<string, string>, follow?: (column: string) => void }
-export type DialogName = 'connection' | 'settings' | 'save-query' | ''
+export interface InspectedRow {
+  title: string
+  columns: ResultColumn[]
+  row: Cell[]
+  lane: string
+  links: Map<string, string>
+  follow?: (column: string) => void
+  /** Editable table metadata when the row comes from a keyed table on a writable connection. */
+  editable?: {
+    table: { schema: string | null, name: string }
+    keyColumns: string[]
+    readonlyReason?: string
+  }
+}
+export type DialogName = 'connection' | 'settings' | 'save-query' | 'review' | 'import' | ''
 /** A line of a menu. One without `run` only shows something, or opens its `children`. */
 export type MenuEntry = { label: string, run?: () => void, shortcut?: string, checked?: boolean, danger?: boolean, disabled?: boolean, children?: MenuEntry[] } | { separator: true }
 

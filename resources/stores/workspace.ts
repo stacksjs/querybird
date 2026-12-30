@@ -4,6 +4,7 @@ import type { ConnectionInfo } from './connections'
 import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
 import { quoteTable } from '../../app/QueryBird/sql/select'
 import { agent } from '../functions/agent-client'
+import { changesStore } from './changes'
 import { shellStore } from './shell'
 
 export interface TableTarget { schema: string, name: string }
@@ -66,6 +67,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     }
     shellStore.inspected.set(null)
     shellStore.status.set({})
+    changesStore.resetForConnection(chosen.uuid)
     problem.set('')
     phase.set('opening')
     about.set(saved.about)
@@ -118,6 +120,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     catalog.set(null)
     shellStore.inspected.set(null)
     shellStore.status.set({})
+    changesStore.resetForConnection('')
     await agent.post(`/connections/${id}/close`).catch(() => {})
   }
 

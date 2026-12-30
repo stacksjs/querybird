@@ -1,28 +1,72 @@
 <script client>
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
+import { changesStore } from '../../stores/changes'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const inspected = derived(() => shellStore.inspected())
 /** Whole values that were fetched for the row on show, by column. */
 const whole = state({})
+const editingIndex = state(-1)
+const draftValue = state('')
 effect(() => {
   inspected()
   whole.set({})
+  editingIndex.set(-1)
+})
+
+const canEdit = derived(() => {
+  const ed = inspected()?.editable
+  return Boolean(ed && ed.keyColumns.length && !ed.readonlyReason)
+})
+
+function rowRecord(about) {
+  const rec = {}
+  about.columns.forEach((col, idx) => {
+    const full = whole()[idx]
+    const raw = full ?? cellText(about.row[idx])
+    rec[col.name] = raw
+  })
+  return rec
+}
+
+function stagedValueFor(about, colName) {
+  const ed = about?.editable
+  if (!ed?.keyColumns.length)
+    return undefined
+  const before = rowRecord(about)
+  const keySig = ed.keyColumns.map(col => `${col}=${before[col] ?? 'NULL'}`).join('&')
+  const id = `update:${ed.table.schema ?? ''}\n${ed.table.name}:${keySig}`
+  const found = changesStore.entries().find(entry => entry.id === id)
+  return found?.op.after && colName in found.op.after ? found.op.after[colName] : undefined
+}
+
+const isRowDeleted = derived(() => {
+  const about = inspected()
+  const ed = about?.editable
+  if (!ed?.keyColumns.length)
+    return false
+  const before = rowRecord(about)
+  const keySig = ed.keyColumns.map(col => `${col}=${before[col] ?? 'NULL'}`).join('&')
+  return changesStore.entries().some(entry => entry.id === `delete:${ed.table.schema ?? ''}\n${ed.table.name}:${keySig}`)
 })
 
 const fields = derived(() => {
   const about = inspected()
   if (!about)
     return []
+  // Touch entries so edited fields re-render immediately.
+  changesStore.entries()
   return about.columns.map(({ name, type, kind }, index) => {
     const cell = about.row[index]
     const short = cell !== null && typeof cell === 'object'
     const full = whole()[index]
-    const text = full ?? cellText(cell)
+    const staged = stagedValueFor(about, name)
+    const changed = staged !== undefined
+    const text = changed ? staged : (full ?? cellText(cell))
     return {
-      id: `${index}:${name}`, index, name, type, short: short && full === undefined,
+      id: `${index}:${name}`, index, name, type, kind, changed, short: !changed && short && full === undefined,
       size: !short ? '' : 'text' in cell ? `${cell.length.toLocaleString('en-US')} characters` : sizeOf(cell.bytes),
       empty: text === null || text === '',
       text: text === null ? 'NULL' : text === '' ? 'empty' : kind === 'json' && !(short && full === undefined) ? pretty(text) : text,
@@ -30,6 +74,37 @@ const fields = derived(() => {
     }
   })
 })
+
+function startEdit(field) {
+  if (!canEdit() || field.short || field.kind === 'binary')
+    return
+  const about = inspected()
+  const staged = stagedValueFor(about, field.name)
+  const current = staged !== undefined ? staged : (whole()[field.index] ?? cellText(about.row[field.index]))
+  draftValue.set(current ?? '')
+  editingIndex.set(field.index)
+}
+
+function commitEdit(field, asNull = false) {
+  const about = inspected()
+  const ed = about?.editable
+  if (!ed)
+    return
+  const before = rowRecord(about)
+  const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageUpdate(ed.table, ed.keyColumns, cols, before, field.name, asNull ? null : draftValue())
+  editingIndex.set(-1)
+}
+
+function toggleDeleteRow() {
+  const about = inspected()
+  const ed = about?.editable
+  if (!ed || !canEdit())
+    return
+  const before = rowRecord(about)
+  const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageDelete(ed.table, ed.keyColumns, cols, before)
+}
 
 // Only spaces are added: parsing and writing again would round long numbers.
 function pretty(text) {
@@ -108,12 +183,30 @@ async function fetchWhole(index) {
 </script>
 
 <aside class="qb-inspector" aria-label="Row details">
-  <h2 :text="inspected()?.title ?? 'Row'"></h2>
+  <div class="qb-field-head">
+    <h2 :text="inspected()?.title ?? 'Row'"></h2>
+    <button :if="canEdit()" type="button" class="qb-quiet" :data-kind="isRowDeleted() ? 'danger' : ''" @click="toggleDeleteRow()" :text="isRowDeleted() ? 'Keep Row' : 'Delete Row'"></button>
+  </div>
+  <p :if="inspected()?.editable?.readonlyReason" class="qb-hint" :text="inspected().editable.readonlyReason"></p>
   <p :if="!inspected()" class="qb-muted">Select a cell to see its whole row.</p>
   <dl>
-    <div :for="field in fields()" :key="field.id">
-      <dt class="qb-field-head"><span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span></span><button type="button" class="qb-copy" :aria-label="'Copy ' + field.name" title="Copy value" @click="copyValue(field.index)"><span class="i-hugeicons-copy-01" aria-hidden="true"></span></button></dt>
-      <dd :data-empty="field.empty ? 'true' : 'false'"><span :text="field.text"></span></dd>
+    <div :for="field in fields()" :key="field.id" :data-changed="field.changed ? 'true' : 'false'">
+      <dt class="qb-field-head">
+        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span></span>
+        <span class="qb-field-actions">
+          <button :if="canEdit() && !field.short && field.kind !== 'binary' && editingIndex() !== field.index" type="button" class="qb-copy" :aria-label="'Edit ' + field.name" title="Edit value" @click="startEdit(field)"><span class="i-hugeicons-pencil-edit-01" aria-hidden="true"></span></button>
+          <button type="button" class="qb-copy" :aria-label="'Copy ' + field.name" title="Copy value" @click="copyValue(field.index)"><span class="i-hugeicons-copy-01" aria-hidden="true"></span></button>
+        </span>
+      </dt>
+      <dd :if="editingIndex() !== field.index" :data-empty="field.empty ? 'true' : 'false'" :data-changed="field.changed ? 'true' : 'false'" @dblclick="startEdit(field)"><span :text="field.text"></span></dd>
+      <form :if="editingIndex() === field.index" class="qb-inline-edit" @submit.prevent="commitEdit(field, false)" @keydown.escape="editingIndex.set(-1)">
+        <input type="text" x-model="draftValue" autocomplete="off" spellcheck="false">
+        <span class="qb-inline-edit-buttons">
+          <button type="submit" class="qb-button" data-kind="main">Stage</button>
+          <button type="button" class="qb-button" @click="commitEdit(field, true)">Set NULL</button>
+          <button type="button" class="qb-button" @click="editingIndex.set(-1)">Cancel</button>
+        </span>
+      </form>
       <button :if="field.short" type="button" class="qb-link" @click="fetchWhole(field.index)">Show all, <span :text="field.size"></span></button>
       <button :if="field.link" type="button" class="qb-link" @click="inspected().follow(String(field.index))">Open in <span :text="field.link"></span></button>
     </div>

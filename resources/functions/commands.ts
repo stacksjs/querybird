@@ -84,7 +84,7 @@ export function shellCommands(): Command[] {
     { id: 'query.all', title: 'Run Everything', menu: 'Query', hint: 'Shift+Mod+Enter', when: inQuery, run: act('run-all') },
     { id: 'query.stop', title: 'Stop', menu: 'Query', shortcut: 'cmd+.', when: inTab, run: act('stop') },
     { id: 'query.format', title: 'Format', menu: 'Query', shortcut: 'cmd+shift+f', when: inQuery, run: act('format') },
-    { id: 'query.save', title: 'Save Query', menu: 'Query', shortcut: 'cmd+s', when: inQuery, run: act('save') },
+    { id: 'query.save', title: 'Save Query or Review Changes', menu: 'Query', shortcut: 'cmd+s', when: inTab, run: () => inQuery() ? shellStore.act('save') : shellStore.act('review') },
     { id: 'query.save-as', title: 'Save Query As…', menu: 'Query', shortcut: 'cmd+shift+s', when: inQuery, run: act('save-as') },
     { id: 'table.as-query', title: 'Open Table as Query', menu: 'Query', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('as-query') },
     { id: 'query.history', title: 'History', menu: 'Query', shortcut: 'cmd+y', when: connected, run: () => connected() && componentApi<{ open: () => void }>('qb-history')?.open() },

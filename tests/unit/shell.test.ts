@@ -2,6 +2,7 @@ import type { ConnectionInfo } from '../../resources/stores/connections'
 import { beforeEach, describe, expect, test } from 'bun:test'
 import { agent } from '../../resources/functions/agent-client'
 import { shellCommands } from '../../resources/functions/commands'
+import { changesStore } from '../../resources/stores/changes'
 import { shellStore } from '../../resources/stores/shell'
 import { workspaceStore } from '../../resources/stores/workspace'
 
@@ -90,5 +91,29 @@ describe('tabs', () => {
     workspaceStore.openTable(table('orders'), true)
     workspaceStore.openQuery(saved)
     expect([titles(), workspaceStore.activeTab()?.title]).toEqual([['Late orders', 'orders'], 'Late orders'])
+  })
+})
+
+describe('staged changes', () => {
+  test('coalesces edits on one row, drops no-ops and toggles row deletes', () => {
+    changesStore.discard()
+    const ref = { schema: null, name: 'orders' }
+    const cols = [{ name: 'id', kind: 'number' as const }, { name: 'status', kind: 'text' as const }]
+    const before = { id: '1', status: 'draft' }
+
+    changesStore.stageUpdate(ref, ['id'], cols, before, 'status', 'paid')
+    expect(changesStore.entries().length).toBe(1)
+    expect(changesStore.entries()[0]!.op.after).toEqual({ status: 'paid' })
+
+    // Reverting to original value clears the staged entry
+    changesStore.stageUpdate(ref, ['id'], cols, before, 'status', 'draft')
+    expect(changesStore.entries().length).toBe(0)
+
+    // Delete replaces a pending update on the same row and toggles off when called again
+    changesStore.stageUpdate(ref, ['id'], cols, before, 'status', 'paid')
+    changesStore.stageDelete(ref, ['id'], cols, before)
+    expect(changesStore.entries().map(e => e.op.kind)).toEqual(['delete'])
+    changesStore.stageDelete(ref, ['id'], cols, before)
+    expect(changesStore.entries()).toEqual([])
   })
 })

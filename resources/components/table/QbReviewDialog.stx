@@ -1,0 +1,93 @@
+<script client>
+import { plural } from '../../functions/places'
+import { changesStore } from '../../stores/changes'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('review-dialog')
+const loading = state(false)
+const applying = state(false)
+const plan = state(null)
+const problem = state('')
+const confirmName = state('')
+
+const count = derived(() => changesStore.entries().length)
+const canApply = derived(() => {
+  if (!plan() || applying() || !count())
+    return false
+  if (plan().accessMode === 'readonly')
+    return false
+  if (plan().requiresNameConfirm && confirmName().trim() !== plan().connectionName)
+    return false
+  return true
+})
+
+effect(() => {
+  const open = shellStore.dialog() === 'review'
+  peek(() => open ? loadReview() : dialog.current?.close())
+})
+
+async function loadReview() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || !changesStore.entries().length)
+    return shellStore.dialog.set('')
+  plan.set(null)
+  problem.set('')
+  confirmName.set('')
+  loading.set(true)
+  if (!dialog.current?.open)
+    dialog.current?.showModal()
+  try {
+    plan.set(await changesStore.review(id))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+async function apply() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || !canApply())
+    return
+  applying.set(true)
+  problem.set('')
+  try {
+    const res = await changesStore.apply(id, confirmName().trim() || undefined)
+    shellStore.dialog.set('')
+    shellStore.say(`Applied ${plural(res.applied, 'change')}.`)
+    shellStore.act('refresh')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  applying.set(false)
+}
+
+function discard() {
+  changesStore.discard()
+  shellStore.dialog.set('')
+}
+</script>
+
+<dialog ref="review-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-review-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="apply()">
+    <h2 id="qb-review-title">Review changes</h2>
+    <p class="qb-hint" :text="workspaceStore.connection() ? workspaceStore.connection().name + ' · ' + plural(count(), 'change') + ' in one transaction' : ''"></p>
+    <div :if="plan()?.partialWarning" class="qb-notice" data-kind="warning"><span class="qb-notice-text" :text="plan().partialWarning"></span></div>
+    <div :if="plan()?.accessMode === 'readonly'" class="qb-notice" data-kind="problem"><span class="qb-notice-text">This connection is read-only. Switch its access mode to apply changes.</span></div>
+    <p :if="loading()" class="qb-hint">Preparing SQL…</p>
+    <pre :if="plan()?.sql" class="qb-sql-preview" :text="plan().sql"></pre>
+    <label :if="plan()?.requiresNameConfirm">
+      Type <strong :text="plan().connectionName"></strong> to apply on production
+      <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="plan().connectionName">
+    </label>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <div class="qb-dialog-buttons">
+      <button type="button" class="qb-button" data-kind="danger" :disabled="applying()" @click="discard()">Discard all</button>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" :disabled="applying()" @click="shellStore.dialog.set('')">Cancel</button>
+      <button type="submit" class="qb-button" data-kind="main" :disabled="!canApply()" :text="applying() ? 'Applying…' : 'Apply'"></button>
+    </div>
+  </form>
+</dialog>

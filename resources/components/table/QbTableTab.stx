@@ -7,6 +7,7 @@ import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { TableSession } from '../../functions/table-session'
+import { changesStore } from '../../stores/changes'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -59,7 +60,7 @@ function show(tab, phase, catalog) {
     leave()
     shown = tab.id
     shellStore.inspected.set(null)
-    Object.assign(shellStore.actions, { 'filter': () => startFilter(), 'stop': () => sessions.get(shown)?.stop(), 'refresh': () => refresh(), 'as-query': () => openAsQuery(), 'export': () => exportMenu(sessions.get(shown)?.table.name ?? 'table', { page: sessions.get(shown).page }) })
+    Object.assign(shellStore.actions, { 'filter': () => startFilter(), 'stop': () => sessions.get(shown)?.stop(), 'refresh': () => refresh(), 'as-query': () => openAsQuery(), 'review': () => changesStore.entries().length && shellStore.show('review'), 'export': () => exportMenu(sessions.get(shown)?.table.name ?? 'table', { page: sessions.get(shown).page }) })
     draw(sessions.get(tab.id))
   }
   const table = workspaceStore.tableOf(tab.target)
@@ -163,7 +164,22 @@ function inspect({ row, rowIndex }) {
         links.set(String(index), key.table)
     }
   }
-  shellStore.inspected.set({ title: session.table.name, columns: session.columns, row, lane: 'browse', links, follow: column => follow({ row, column: { key: column } }) })
+  const conn = workspaceStore.connection()
+  const keyColumns = session.key
+  const readonlyReason = conn?.access_mode === 'readonly'
+    ? 'Read-only connection.'
+    : !keyColumns.length
+        ? 'No primary or unique key - editing disabled.'
+        : undefined
+  shellStore.inspected.set({
+    title: session.table.name,
+    columns: session.columns,
+    row,
+    lane: 'browse',
+    links,
+    follow: column => follow({ row, column: { key: column } }),
+    editable: { table: { schema: session.table.schema || null, name: session.table.name }, keyColumns, readonlyReason },
+  })
 }
 
 function relationFilters(session, row, columnIndex) {
@@ -246,6 +262,53 @@ function openAsQuery() {
   workspaceStore.newQuery(sql)
 }
 
+const stagedCount = derived(() => changesStore.entries().length)
+const canUndo = derived(() => changesStore.lastApplied()?.connectionId === workspaceStore.connection()?.uuid)
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+const inserting = state(false)
+const newRowValues = state({})
+
+function startInsert() {
+  if (!isWritable() || !columns().length)
+    return
+  const init = {}
+  for (const col of columns())
+    init[col.name] = ''
+  newRowValues.set(init)
+  inserting.set(true)
+}
+
+function setNewRowField(name, val) {
+  newRowValues.set({ ...newRowValues(), [name]: val })
+}
+
+function stageNewRow() {
+  const session = sessions.get(shown)
+  if (!session)
+    return
+  const after = {}
+  for (const [key, val] of Object.entries(newRowValues())) {
+    if (val !== '')
+      after[key] = val === 'NULL' ? null : val
+  }
+  const cols = session.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageInsert({ schema: session.table.schema || null, name: session.table.name }, session.key, cols, after)
+  inserting.set(false)
+}
+
+async function undoLast() {
+  try {
+    const res = await changesStore.undo()
+    if (res) {
+      shellStore.say(`Undid ${plural(res.undone, 'change')}.`)
+      refresh()
+    }
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
 // The filter being written.
 const OPERATORS = [['=', 'is'], ['!=', 'is not'], ['contains', 'contains'], ['not contains', 'does not contain'], ['starts with', 'starts with'], ['ends with', 'ends with'], ['<', 'is less than'], ['<=', 'is at most'], ['>', 'is more than'], ['>=', 'is at least'], ['between', 'is between'], ['in', 'is one of'], ['is null', 'is NULL'], ['is not null', 'is not NULL']]
 const WORDS = Object.fromEntries(OPERATORS)
@@ -319,12 +382,38 @@ function applyByHand() {
     <button :show="!adding() && !byHand()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
     <button :show="!adding() && !byHand() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
     <span class="flex-1"></span>
+    <button :if="isWritable()" type="button" class="qb-quiet" title="Stage a new row" @click="startInsert()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Row</button>
     <button type="button" class="qb-quiet" title="Open this view as a SQL query" @click="openAsQuery()"><span class="i-hugeicons-source-code" aria-hidden="true"></span>Open SQL</button>
     <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
   </div>
+  <form :if="inserting()" class="qb-insert-bar" @submit.prevent="stageNewRow()" @keydown.escape="inserting.set(false)">
+    <div class="qb-insert-fields">
+      <label :for="col in columns()" :key="col.name">
+        <span :text="col.name"></span>
+        <input type="text" :placeholder="col.type || 'default'" :value="newRowValues()[col.name] ?? ''" @input="setNewRowField(col.name, $event.target.value)" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <div class="qb-dialog-buttons">
+      <span class="qb-hint">Leave blank for default, or type NULL.</span>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="inserting.set(false)">Cancel</button>
+      <button type="submit" class="qb-button" data-kind="main">Stage Row</button>
+    </div>
+  </form>
   <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span><span class="flex-1"></span><button type="button" class="qb-button" @click="refresh()">Try Again</button></div>
   <div :if="missing()" class="qb-notice" role="status"><span class="qb-notice-text">This table is no longer in the database.</span></div>
   <div class="qb-grid">
     <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.values().rowHeight" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
+  </div>
+  <div :if="stagedCount() > 0" class="qb-change-bar" role="region" aria-label="Staged changes">
+    <strong :text="plural(stagedCount(), 'change') + ' staged'"></strong>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="changesStore.discard()">Discard</button>
+    <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('review')">Review changes</button>
+  </div>
+  <div :if="!stagedCount() && canUndo()" class="qb-change-bar" role="status">
+    <span class="qb-muted" :text="'Applied ' + plural(changesStore.lastApplied().count, 'change')"></span>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="undoLast()">Undo</button>
   </div>
 </div>

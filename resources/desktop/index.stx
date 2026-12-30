@@ -194,10 +194,20 @@ function pin(id, pinned) {
       .qb-inspector dl { margin: 0; display: grid; gap: 10px; }
       .qb-inspector dt { font-size: 11px; color: var(--qb-muted); }
       .qb-field-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+      .qb-field-actions { display: inline-flex; align-items: center; gap: 2px; }
       .qb-copy { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 6px; color: var(--qb-muted); opacity: 0; }
       .qb-copy > span { width: 12px; height: 12px; }
       .qb-inspector dl > div:hover .qb-copy, .qb-copy:focus-visible { opacity: 1; }
       .qb-copy:hover { background: var(--qb-hover); color: var(--qb-text); }
+      .qb-inspector dd[data-changed="true"] { padding: 3px 6px; border-radius: 6px; background: color-mix(in srgb, var(--qb-accent) 14%, transparent); }
+      .qb-inline-edit { display: grid; gap: 6px; margin-top: 4px; }
+      .qb-inline-edit-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+      .qb-change-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px; border-top: 1px solid var(--qb-border); background: color-mix(in srgb, var(--qb-accent) 7%, var(--qb-canvas)); font-size: 12px; }
+      .qb-insert-bar { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--qb-border); background: var(--qb-surface-muted); }
+      .qb-insert-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 8px; }
+      .qb-insert-fields label { display: grid; gap: 3px; font-size: 11px; color: var(--qb-muted); }
+      .qb-dialog-wide { width: min(44rem, calc(100vw - 48px)); }
+      .qb-sql-preview { margin: 0; max-height: 18rem; overflow: auto; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--qb-border); background: var(--qb-surface-muted); font-family: var(--qb-mono); font-size: 12px; white-space: pre-wrap; user-select: text; cursor: text; }
       .qb-type { opacity: .75; }
       .qb-inspector dd { margin: 2px 0 0; max-height: 18rem; overflow-y: auto; font-family: var(--qb-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
       .qb-inspector dd[data-empty="true"] { font-style: italic; color: var(--qb-muted); }
@@ -317,6 +327,7 @@ function pin(id, pinned) {
     <QbConnectionDialog />
     <QbSettingsDialog />
     <QbSaveQueryDialog />
+    <QbReviewDialog />
     <ContextMenu id="qb-menu" label="Menu" @select="shellStore.pick($event.id)"><span></span></ContextMenu>
   </body>
 </html>
