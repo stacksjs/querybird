@@ -1,0 +1,28 @@
+<script client>
+import { shellStore } from '../../stores/shell'
+
+const mode = useColorMode()
+const title = derived(() => shellStore.tabs().find(tab => tab.id === shellStore.activeTab())?.title ?? 'No tab open')
+</script>
+
+<header class="qb-topbar" data-craft-drag :data-sidebar="shellStore.sidebarOpen() ? 'open' : 'closed'">
+  <button :if="!shellStore.sidebarOpen()" type="button" class="qb-icon-button" aria-label="Show sidebar" title="Show sidebar" @click="shellStore.sidebarOpen.set(true)">
+    <span class="i-hugeicons-sidebar-left" aria-hidden="true"></span>
+  </button>
+  <div class="qb-crumb">
+    <span class="i-hugeicons-database" aria-hidden="true"></span>
+    <span class="qb-muted">shop</span>
+    <span class="qb-muted" aria-hidden="true">/</span>
+    <strong :text="title()"></strong>
+  </div>
+  <button type="button" class="qb-icon-button" aria-label="Refresh" title="Refresh">
+    <span class="i-hugeicons-refresh" aria-hidden="true"></span>
+  </button>
+  <button type="button" class="qb-icon-button" aria-label="Switch between light and dark" title="Switch between light and dark" @click="mode.toggle()">
+    <span class="i-hugeicons-moon-02 qb-when-light" aria-hidden="true"></span>
+    <span class="i-hugeicons-sun-03 qb-when-dark" aria-hidden="true"></span>
+  </button>
+  <button type="button" class="qb-icon-button" aria-label="Row details" title="Row details" :aria-pressed="shellStore.inspectorOpen() ? 'true' : 'false'" @click="shellStore.inspectorOpen.set(!shellStore.inspectorOpen())">
+    <span class="i-hugeicons-sidebar-right" aria-hidden="true"></span>
+  </button>
+</header>

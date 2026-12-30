@@ -1,0 +1,11 @@
+<script client>
+import { shellStore } from '../../stores/shell'
+</script>
+
+<footer class="qb-status">
+  <span :text="shellStore.rowCount().toLocaleString('en-US') + ' rows'"></span>
+  <span>Sample data</span>
+  <span class="flex-1"></span>
+  <span>MySQL 8.4</span>
+  <span class="qb-status-mode"><span class="i-hugeicons-pencil-edit-02" aria-hidden="true"></span>Asks before writing</span>
+</footer>

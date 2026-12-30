@@ -1,0 +1,56 @@
+<script server>
+import { frameworkTables, sampleTables, sampleViews } from '../../functions/sample-data'
+
+export const tables = sampleTables
+export const views = sampleViews
+export const framework = frameworkTables
+</script>
+
+<script client>
+import { shellStore } from '../../stores/shell'
+</script>
+
+<aside class="qb-sidebar" aria-label="Database" :data-open="shellStore.sidebarOpen() ? 'true' : 'false'" :inert="!shellStore.sidebarOpen()">
+  <div class="qb-strip" data-craft-drag>
+    <button type="button" class="qb-icon-button" aria-label="Hide sidebar" title="Hide sidebar" @click="shellStore.sidebarOpen.set(false)">
+      <span class="i-hugeicons-sidebar-left" aria-hidden="true"></span>
+    </button>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
+      <span class="i-hugeicons-command" aria-hidden="true"></span>
+    </button>
+  </div>
+
+  <div class="qb-sidebar-top">
+    <button type="button" class="qb-search">
+      <span class="i-hugeicons-search-01" aria-hidden="true"></span>
+      <span>Search</span>
+      <kbd>⌘P</kbd>
+    </button>
+    <button type="button" class="qb-switcher" aria-haspopup="menu">
+      <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
+      <span class="qb-switcher-text">
+        <strong>shop</strong>
+        <small>MySQL, sample data</small>
+      </span>
+      <span class="i-hugeicons-unfold-more" aria-hidden="true"></span>
+    </button>
+  </div>
+
+  <nav class="qb-tree" aria-label="Tables">
+    <QbSidebarGroup label="Tables" kind="table" :items="tables" />
+    <QbSidebarGroup label="Views" kind="view" :items="views" />
+    <QbSidebarGroup label="Framework" kind="table" :items="framework" startOpen="false" />
+  </nav>
+
+  <div class="qb-sidebar-footer">
+    <button type="button" class="qb-icon-button" aria-label="Settings" title="Settings">
+      <span class="i-hugeicons-settings-01" aria-hidden="true"></span>
+    </button>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-quiet" aria-haspopup="menu">
+      <span class="i-hugeicons-computer" aria-hidden="true"></span>
+      Local
+    </button>
+  </div>
+</aside>

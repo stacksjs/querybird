@@ -1,0 +1,8 @@
+<script server>
+import { studioCss } from '../../../app/QueryBird/studio'
+
+/* In the page, not in config/css.ts: that sheet is layered, and the component library's own colours would win over it. */
+export const css = studioCss
+</script>
+
+<style>{!! css !!}</style>

@@ -1,0 +1,145 @@
+<script client>
+import { shellCommands } from '../functions/commands'
+import { closeWindow, installMenus, matchWindowAppearance } from '../functions/desktop-bridge'
+import { shellStore } from '../stores/shell'
+
+const KNOWN = { orders: true }
+
+const dark = useDark()
+effect(() => matchWindowAppearance(dark()))
+
+onMount(() => installMenus(shellCommands(closeWindow)))
+
+useEventListener('keydown', (event) => {
+  if (event.altKey && event.shiftKey && event.code === 'KeyB') {
+    event.preventDefault()
+    shellStore.sidebarOpen.set(!shellStore.sidebarOpen())
+  }
+})
+</script>
+
+@nolayout
+<!DOCTYPE html>
+<html lang="en" data-qb>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QueryBird</title>
+    <QbTheme />
+    <style>
+      html, body { height: 100%; overflow: hidden; }
+      body { margin: 0; background: var(--qb-window); color: var(--qb-text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+      /* Craft paints the real macOS material behind the page: only tint it. */
+      html[data-craft-web-material] body { background: transparent; }
+      .qb-app { position: fixed; inset: 0; background-image: var(--qb-wash); }
+      html[data-craft-web-material] .qb-app { background-image: linear-gradient(165deg, color-mix(in srgb, color-mix(in srgb, var(--qb-accent) 9%, var(--qb-window)) 95%, transparent), color-mix(in srgb, var(--qb-window) 95%, transparent) 46%); }
+      .qb-app button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+      .qb-app :focus-visible { outline: 2px solid var(--qb-accent); outline-offset: 1px; }
+      .qb-app { --qb-strip-top: max(4px, calc(var(--craft-window-controls-inset-y, 10px) + (var(--craft-window-controls-height, 28px) - var(--craft-window-controls-inset-y, 10px)) / 2 - 14px)); }
+      .qb-muted { color: var(--qb-muted); }
+
+      .qb-icon-button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; }
+      .qb-icon-button > span { width: 16px; height: 16px; }
+      .qb-app .qb-icon-button:hover, .qb-app .qb-quiet:hover, .qb-app .qb-icon-button[aria-pressed="true"] { background: var(--qb-hover); }
+      .qb-app .qb-quiet { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; }
+      .qb-quiet > span { width: 14px; height: 14px; }
+
+      /* The sidebar: same measurements as the Stacks admin panel's. */
+      .qb-sidebar { position: absolute; inset: 0 auto 0 0; width: 240px; display: flex; flex-direction: column; transition: transform 300ms ease-out; }
+      .qb-sidebar[data-open="false"] { transform: translateX(-100%); }
+      .qb-strip { display: flex; align-items: flex-start; box-sizing: border-box; gap: 2px; flex: none; height: 46px; padding: var(--qb-strip-top) 8px 0 max(10px, calc(var(--craft-window-controls-width, 0px) + 4px)); }
+      .qb-sidebar-top { padding: 0 10px 6px; display: grid; gap: 6px; }
+      .qb-app .qb-search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 10px; border-radius: 9px; background: light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .075)); text-align: left; }
+      .qb-search > span:first-child { width: 14px; height: 14px; opacity: .7; }
+      .qb-search kbd { margin-left: auto; font: inherit; font-size: 11px; opacity: .7; }
+      .qb-app .qb-switcher { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: 10px; text-align: left; }
+      .qb-app .qb-switcher:hover { background: var(--qb-hover); }
+      .qb-switcher-icon { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--qb-accent-fill); color: var(--qb-accent-text); }
+      .qb-switcher-icon > span { width: 15px; height: 15px; }
+      .qb-switcher-text { flex: 1; min-width: 0; line-height: 1.25; }
+      .qb-switcher-text strong { display: block; font-weight: 600; }
+      .qb-switcher-text small { font-size: 11px; color: var(--qb-muted); }
+      .qb-switcher > span:last-child { width: 14px; height: 14px; color: var(--qb-muted); }
+      .qb-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; scrollbar-width: thin; }
+      .qb-tree ul { list-style: none; margin: 0; padding: 0; }
+      .qb-app .qb-group-title { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 28px; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--qb-muted); }
+      .qb-chevron { width: 12px; height: 12px; transition: transform 160ms ease-out; }
+      .qb-group-title[aria-expanded="true"] .qb-chevron { transform: rotate(90deg); }
+      .qb-app .qb-row { display: flex; align-items: center; width: 100%; height: 30px; margin-bottom: 1px; padding: 0 10px 0 8px; border-radius: 15px; color: color-mix(in srgb, var(--qb-text) 78%, var(--qb-window)); text-align: left; }
+      .qb-app .qb-row:hover { background: var(--qb-hover); color: var(--qb-text); }
+      .qb-app .qb-row[aria-current="true"] { background: var(--qb-glass); box-shadow: var(--qb-glass-shadow); color: var(--qb-text); font-weight: 500; }
+      .qb-badge { display: grid; place-items: center; flex: none; width: 20px; height: 16px; margin-right: 8px; box-sizing: border-box; border: 1px solid light-dark(#fff, #2b3038); border-radius: 5px; color: #fff;
+        background: linear-gradient(180deg, color-mix(in srgb, var(--qb-accent-fill) 68%, white), var(--qb-accent-fill) 55%, color-mix(in srgb, var(--qb-accent-fill) 84%, black));
+        box-shadow: 0 0 0 .75px light-dark(#cfd3da, rgb(255 255 255 / .26)), 0 1px 2px light-dark(rgb(0 0 0 / .16), rgb(0 0 0 / .5)), inset 0 .75px .5px rgb(255 255 255 / .45); }
+      .qb-badge > span { width: 10px; height: 10px; }
+      html[data-craft-window-active="false"] .qb-badge { filter: saturate(.25); }
+      .qb-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .qb-row-count { font-size: 11px; font-weight: 500; color: var(--qb-muted); font-variant-numeric: tabular-nums; }
+      .qb-sidebar-footer { display: flex; align-items: center; flex: none; height: 46px; padding: 0 8px 2px; }
+
+      /* The card the work happens on. It never scrolls; what is inside it does. */
+      .qb-card { position: absolute; inset: 8px 8px 8px 240px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--qb-radius); background: var(--qb-canvas); transition: left 300ms ease-out;
+        box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .1), rgb(255 255 255 / .13)), 0 1.5px 10px light-dark(rgb(0 0 0 / .07), rgb(0 0 0 / .34)); }
+      .qb-app[data-sidebar="closed"] .qb-card { left: 8px; }
+      .qb-topbar { display: flex; align-items: center; gap: 4px; flex: none; height: 44px; padding: 0 8px 0 16px; }
+      .qb-topbar[data-sidebar="closed"] { padding-left: max(10px, calc(var(--craft-window-controls-width, 0px) + 4px)); }
+      .qb-crumb { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; white-space: nowrap; }
+      .qb-crumb > span:first-child { width: 15px; height: 15px; }
+      .qb-crumb strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+      html:not(.dark) .qb-when-dark, html.dark .qb-when-light { display: none; }
+
+      .qb-tabs { display: flex; align-items: center; gap: 4px; flex: none; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--qb-border); }
+      .qb-tab-list { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+      .qb-tab { display: flex; align-items: center; flex: none; height: 28px; border-radius: 8px; color: var(--qb-muted); }
+      .qb-tab:hover { background: var(--qb-hover); }
+      .qb-tab[data-active="true"] { background: var(--qb-surface-muted); color: var(--qb-text); font-weight: 500; }
+      .qb-tab[data-preview="true"] { font-style: italic; }
+      .qb-app .qb-tab > button:first-child { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 4px 0 10px; }
+      .qb-tab > button:first-child > span:first-child { width: 14px; height: 14px; }
+      .qb-unsaved { width: 6px; height: 6px; border-radius: 50%; background: var(--qb-accent); }
+      .qb-app .qb-tab-close { display: grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 6px; }
+      .qb-app .qb-tab-close:hover { background: var(--qb-hover); }
+      .qb-tab-close > span { width: 12px; height: 12px; }
+
+      .qb-table { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+      .qb-filters { display: flex; align-items: center; gap: 6px; flex: none; height: 40px; padding: 0 8px 0 12px; }
+      .qb-app .qb-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px 0 10px; border-radius: 999px; background: var(--qb-surface-muted); font-size: 12px; }
+      .qb-chip > span:last-child { width: 12px; height: 12px; color: var(--qb-muted); }
+      .qb-work { display: flex; flex: 1; min-height: 0; border-top: 1px solid var(--qb-border); }
+      .qb-grid { flex: 1; min-width: 0; }
+      .qb-grid [data-stx-data-grid] { border: 0; border-radius: 0; --stx-grid-font: var(--qb-mono); --stx-grid-font-size: 12px; --stx-grid-header-bg: var(--qb-canvas); }
+      .qb-inspector { flex: none; width: 280px; overflow-y: auto; padding: 12px 14px; border-left: 1px solid var(--qb-border); }
+      .qb-inspector h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+      .qb-inspector dl { margin: 0; display: grid; gap: 10px; }
+      .qb-inspector dt { font-size: 11px; color: var(--qb-muted); }
+      .qb-inspector dd { margin: 2px 0 0; font-family: var(--qb-mono); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+      .qb-inspector dd[data-null="true"] { font-style: italic; color: var(--qb-muted); }
+
+      .qb-empty { display: grid; place-content: center; justify-items: center; gap: 6px; flex: 1; text-align: center; }
+      .qb-empty > span { width: 28px; height: 28px; color: var(--qb-muted); }
+      .qb-empty strong { font-size: 15px; font-weight: 600; }
+      .qb-status { display: flex; align-items: center; gap: 14px; flex: none; height: 28px; padding: 0 12px; border-top: 1px solid var(--qb-border); font-size: 11px; color: var(--qb-muted); font-variant-numeric: tabular-nums; }
+      .qb-status-mode { display: inline-flex; align-items: center; gap: 5px; }
+      .qb-status-mode > span { width: 12px; height: 12px; }
+
+      @media (max-width: 1100px) { .qb-work { position: relative; } .qb-inspector { position: absolute; inset: 0 0 0 auto; background: var(--qb-canvas); box-shadow: -8px 0 24px rgb(0 0 0 / .12); } }
+      @media (prefers-reduced-motion: reduce) { .qb-sidebar, .qb-card, .qb-chevron { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <div class="qb-app" :data-sidebar="shellStore.sidebarOpen() ? 'open' : 'closed'">
+      <QbSidebar />
+      <main class="qb-card">
+        <QbTopBar />
+        <QbTabStrip />
+        <div :show="KNOWN[shellStore.activeTab()]" class="qb-table"><QbTableTab /></div>
+        <div :if="!KNOWN[shellStore.activeTab()]" class="qb-empty">
+          <span class="i-hugeicons-layout-table-01" aria-hidden="true"></span>
+          <strong :text="shellStore.activeTab() || 'Nothing open'"></strong>
+          <p class="qb-muted">Only the orders table has sample rows in this preview.</p>
+        </div>
+        <QbStatusBar />
+      </main>
+    </div>
+  </body>
+</html>

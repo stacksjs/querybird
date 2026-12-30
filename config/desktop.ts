@@ -17,6 +17,8 @@ export default {
       // The sidebar runs to the top edge, with the window buttons over it.
       titlebarHidden: true,
       frameAutosave: 'querybird-main',
+      // On a Mac the app stays in the Dock when its last window closes. Windows and Linux quit.
+      keepRunning: true,
       // One store for every window, or a second one opens without the session.
       // Craft paints the material; the page draws its own sidebar button.
       arguments: ['--persistent-storage', '--web-window-material', '--no-web-chrome-controls'],

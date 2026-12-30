@@ -1,0 +1,60 @@
+<script client>
+import { componentApi } from '@stacksjs/components/component-api'
+import { orderColumns, sampleOrders } from '../../functions/sample-data'
+import { shellStore } from '../../stores/shell'
+
+const orders = sampleOrders(100000)
+const paidOnly = state(true)
+const selectedRow = state(null)
+const details = derived(() => Object.entries(selectedRow() ?? {}))
+
+// Rows go to the grid directly and never through a signal: a bound list is
+// also written to the page as text.
+function showRows() {
+  const rows = paidOnly() ? orders.filter(order => order.status === 'paid') : orders
+  componentApi('qb-rows')?.setRows(rows)
+  shellStore.rowCount.set(rows.length)
+}
+
+// The grid mounts after this component, so it is asked for on the next tick.
+onMount(() => nextTick(() => {
+  componentApi('qb-rows')?.setColumns(orderColumns)
+  showRows()
+}))
+
+function clearFilter() {
+  paidOnly.set(false)
+  showRows()
+}
+
+function showRow(detail) {
+  if (detail.rowIndex >= 0) selectedRow.set(detail.row)
+}
+</script>
+
+<div class="qb-table">
+  <div class="qb-filters">
+    <button :if="paidOnly()" type="button" class="qb-chip" aria-label="Remove filter: status is paid" @click="clearFilter()">
+      <span class="qb-muted">status</span> is <strong>paid</strong>
+      <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="qb-quiet"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-quiet"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
+  </div>
+  <div class="qb-work">
+    <div class="qb-grid">
+      <DataGrid id="qb-rows" label="orders" height="100%" filterable="false" exportable="false" @cell="showRow($event)" />
+    </div>
+    <aside :if="shellStore.inspectorOpen()" class="qb-inspector" aria-label="Row details">
+      <h2>Row</h2>
+      <p :if="!details().length" class="qb-muted">Select a cell to see its row.</p>
+      <dl>
+        <div :for="entry in details()" :key="entry[0]">
+          <dt>{{ entry[0] }}</dt>
+          <dd :data-null="entry[1] === null ? 'true' : 'false'">{{ entry[1] === null ? 'NULL' : entry[1] }}</dd>
+        </div>
+      </dl>
+    </aside>
+  </div>
+</div>

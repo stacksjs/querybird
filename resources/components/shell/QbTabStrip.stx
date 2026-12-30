@@ -1,0 +1,23 @@
+<script client>
+import { shellStore } from '../../stores/shell'
+
+const icons = { query: 'i-hugeicons-source-code', table: 'i-hugeicons-layout-table-01', view: 'i-hugeicons-view' }
+</script>
+
+<div class="qb-tabs">
+  <div class="qb-tab-list" role="tablist" aria-label="Open tabs">
+    <div :for="tab in shellStore.tabs()" :key="tab.id" class="qb-tab" :data-active="shellStore.activeTab() === tab.id ? 'true' : 'false'" :data-preview="tab.preview ? 'true' : 'false'">
+      <button type="button" role="tab" :aria-selected="shellStore.activeTab() === tab.id ? 'true' : 'false'" @click="shellStore.activeTab.set(tab.id)">
+        <span :class="icons[tab.kind]" aria-hidden="true"></span>
+        <span>{{ tab.title }}</span>
+        <span :if="tab.unsaved" class="qb-unsaved" role="img" aria-label="Unsaved"></span>
+      </button>
+      <button type="button" class="qb-tab-close" :aria-label="'Close ' + tab.title" @click="shellStore.close(tab.id)">
+        <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
+      </button>
+    </div>
+  </div>
+  <button type="button" class="qb-icon-button" aria-label="New query" title="New query (⌘T)" @click="shellStore.newQuery()">
+    <span class="i-hugeicons-add-01" aria-hidden="true"></span>
+  </button>
+</div>
