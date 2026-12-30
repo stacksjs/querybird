@@ -55,15 +55,23 @@ export async function saveConnection(form: ConnectionForm, existing?: Connection
       await runtime.secrets.delete(name)
     Connection.where('id', connection.id).update({ secret_ref: form.password ? name : null } as never)
   }
-  // What is open was opened with the old settings.
-  if (existing)
+  // What is open was opened with the old settings (including any SSH tunnel).
+  if (existing) {
     runtime.pool.close(uuid)
+    runtime.ssh.close(uuid)
+  }
   return findConnection(uuid).toJSON()
 }
 
-/** What to connect to for a test: the form, with the saved password when none was typed. */
-export async function targetOfForm(form: ConnectionForm): Promise<ConnectionTarget> {
-  const typed = await targetOf({ ...columnsOf(form), secret_ref: null } as unknown as ConnectionRow)
-  const saved = form.id && !form.password ? await targetOf(findConnection(form.id)) : undefined
-  return { ...typed, password: form.password || saved?.password }
+/** What to connect to for a test: the form, with the saved password when none was typed, without leaking SSH tunnels. */
+export async function targetOfForm(form: ConnectionForm, options?: { tunnelId?: string }): Promise<ConnectionTarget> {
+  const columns = columnsOf(form)
+  let savedPassword: string | undefined
+  if (form.id && !form.password) {
+    const existing = findConnection(form.id)
+    if (existing.secret_ref)
+      savedPassword = (await runtime.secrets.get(existing.secret_ref)) ?? undefined
+  }
+  const typed = await targetOf({ ...columns, secret_ref: null } as unknown as ConnectionRow, { tunnelId: options?.tunnelId })
+  return { ...typed, password: form.password || savedPassword }
 }

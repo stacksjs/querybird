@@ -1,5 +1,8 @@
 import type { Subprocess } from 'bun'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { EngineFailure } from './engines/errors'
 
 export interface SshTunnelSpec {
@@ -11,6 +14,8 @@ export interface SshTunnelSpec {
   identityFile?: string
   jumpHost?: string
   hostKeyFingerprint?: string
+  /** Password or key passphrase from OS keychain (passed via SSH_ASKPASS, never argv). */
+  secret?: string
   remoteHost: string
   remotePort: number
 }
@@ -24,7 +29,7 @@ export interface ActiveTunnel {
 const SAFE_TOKEN = /^[A-Za-z0-9._:@/-]+$/
 
 /** Validate SSH fields strictly so arguments can never be interpreted as ssh options or shell tokens. */
-export function buildSshArgs(spec: SshTunnelSpec, localPort: number): string[] {
+export function buildSshArgs(spec: SshTunnelSpec, localPort: number, options?: { knownHostsFile?: string }): string[] {
   for (const [label, value] of [
     ['SSH host', spec.host],
     ['SSH user', spec.user],
@@ -47,8 +52,9 @@ export function buildSshArgs(spec: SshTunnelSpec, localPort: number): string[] {
     '-o', 'ExitOnForwardFailure=yes',
     '-o', 'ServerAliveInterval=30',
     '-o', 'ServerAliveCountMax=3',
-    '-o', 'BatchMode=yes',
+    ...(spec.secret ? [] : ['-o', 'BatchMode=yes']),
     '-o', spec.hostKeyFingerprint ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=accept-new',
+    ...(options?.knownHostsFile ? ['-o', `UserKnownHostsFile=${options.knownHostsFile}`] : []),
     '-p', String(spec.port),
     '-L', `127.0.0.1:${localPort}:${spec.remoteHost}:${spec.remotePort}`,
   ]
@@ -58,6 +64,53 @@ export function buildSshArgs(spec: SshTunnelSpec, localPort: number): string[] {
     args.push('-J', spec.jumpHost)
   args.push(`${spec.user}@${spec.host}`)
   return args
+}
+
+function specSignature(spec: SshTunnelSpec): string {
+  return JSON.stringify([
+    spec.host,
+    spec.port,
+    spec.user,
+    spec.auth,
+    spec.identityFile ?? '',
+    spec.jumpHost ?? '',
+    spec.hostKeyFingerprint ?? '',
+    spec.remoteHost,
+    spec.remotePort,
+    Boolean(spec.secret),
+  ])
+}
+
+/** Verifies the remote host key against an expected fingerprint (SHA256:... or MD5) and returns the verified known_hosts line. */
+async function verifyHostKeyFingerprint(spec: SshTunnelSpec): Promise<string> {
+  const expected = spec.hostKeyFingerprint!.trim().replace(/^SHA256:/i, 'SHA256:')
+  const scan = Bun.spawn(['ssh-keyscan', '-T', '5', '-p', String(spec.port), spec.host], {
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const scanned = await new Response(scan.stdout).text()
+  const scanCode = await scan.exited
+  const lines = scanned.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'))
+  if (scanCode !== 0 || !lines.length)
+    throw new EngineFailure({ message: `Could not read SSH host key from ${spec.host}:${spec.port} to verify fingerprint.`, code: 'SSH_HOSTKEY_FAILED' })
+
+  const keygen = Bun.spawn(['ssh-keygen', '-lf', '-'], {
+    stdin: new Blob([`${lines.join('\n')}\n`]),
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const fpOut = await new Response(keygen.stdout).text()
+  await keygen.exited
+  const fingerprints = fpOut.split(/\r?\n/).map(l => l.trim().split(/\s+/)[1]).filter(Boolean) as string[]
+  const matched = fingerprints.some(fp => fp.toLowerCase() === expected.toLowerCase())
+  if (!matched) {
+    throw new EngineFailure({
+      message: `SSH host key fingerprint mismatch for ${spec.host}:${spec.port}. Expected ${expected}, got ${fingerprints[0] ?? 'none'}.`,
+      code: 'SSH_HOSTKEY_MISMATCH',
+    })
+  }
+  return `${lines.join('\n')}\n`
 }
 
 async function pickFreePort(): Promise<number> {
@@ -103,39 +156,71 @@ async function waitForPort(port: number, proc: Subprocess<'ignore', 'pipe', 'pip
 }
 
 export class SshTunnelManager {
-  private tunnels = new Map<string, { proc: Subprocess<'ignore', 'pipe', 'pipe'>, localPort: number, lastUsed: number }>()
+  private tunnels = new Map<string, { proc: Subprocess<'ignore', 'pipe', 'pipe'>, localPort: number, lastUsed: number, signature: string }>()
 
   async open(spec: SshTunnelSpec): Promise<ActiveTunnel> {
+    const sig = specSignature(spec)
     const existing = this.tunnels.get(spec.id)
     if (existing) {
-      existing.lastUsed = Date.now()
-      return { localHost: '127.0.0.1', localPort: existing.localPort, close: () => this.close(spec.id) }
+      if (existing.signature === sig) {
+        existing.lastUsed = Date.now()
+        return { localHost: '127.0.0.1', localPort: existing.localPort, close: () => this.close(spec.id) }
+      }
+      this.close(spec.id)
     }
 
     const localPort = await pickFreePort()
-    const args = buildSshArgs(spec, localPort)
-    const proc = Bun.spawn(['ssh', ...args], {
-      stdin: 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
+    let tempDir: string | undefined
+    let knownHostsFile: string | undefined
+    const env: Record<string, string | undefined> = { ...process.env }
 
     try {
-      await waitForPort(localPort, proc)
-    }
-    catch (error) {
-      try { proc.kill('SIGKILL') }
-      catch { /* ignore */ }
-      throw error
-    }
+      if (spec.hostKeyFingerprint) {
+        const verifiedLines = await verifyHostKeyFingerprint(spec)
+        tempDir = mkdtempSync(join(tmpdir(), 'qb-ssh-'))
+        knownHostsFile = join(tempDir, 'known_hosts')
+        writeFileSync(knownHostsFile, verifiedLines, { mode: 0o600 })
+      }
+      if (spec.secret) {
+        tempDir ??= mkdtempSync(join(tmpdir(), 'qb-ssh-'))
+        const askpass = join(tempDir, 'askpass.sh')
+        writeFileSync(askpass, '#!/bin/sh\nprintf "%s\\n" "$QB_SSH_SECRET"\n', { mode: 0o700 })
+        chmodSync(askpass, 0o700)
+        env.SSH_ASKPASS = askpass
+        env.SSH_ASKPASS_REQUIRE = 'force'
+        env.DISPLAY = env.DISPLAY || ':0'
+        env.QB_SSH_SECRET = spec.secret
+      }
 
-    this.tunnels.set(spec.id, { proc, localPort, lastUsed: Date.now() })
-    void proc.exited.then(() => {
-      if (this.tunnels.get(spec.id)?.proc === proc)
-        this.tunnels.delete(spec.id)
-    })
+      const args = buildSshArgs(spec, localPort, { knownHostsFile })
+      const proc = Bun.spawn(['ssh', ...args], {
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env,
+      })
 
-    return { localHost: '127.0.0.1', localPort, close: () => this.close(spec.id) }
+      try {
+        await waitForPort(localPort, proc)
+      }
+      catch (error) {
+        try { proc.kill('SIGKILL') }
+        catch { /* ignore */ }
+        throw error
+      }
+
+      this.tunnels.set(spec.id, { proc, localPort, lastUsed: Date.now(), signature: sig })
+      void proc.exited.then(() => {
+        if (this.tunnels.get(spec.id)?.proc === proc)
+          this.tunnels.delete(spec.id)
+      })
+
+      return { localHost: '127.0.0.1', localPort, close: () => this.close(spec.id) }
+    }
+    finally {
+      if (tempDir)
+        rmSync(tempDir, { recursive: true, force: true })
+    }
   }
 
   close(id: string): void {

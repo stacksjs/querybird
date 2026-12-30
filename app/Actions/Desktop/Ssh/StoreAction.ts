@@ -1,4 +1,5 @@
 import { Action } from '@stacksjs/actions'
+import Connection from '../../../Models/Desktop/Connection'
 import SshProfile from '../../../Models/Desktop/SshProfile'
 import { answer } from '../../../QueryBird/answer'
 import { SSH_AUTH_MODES } from '../../../QueryBird/connection'
@@ -63,6 +64,14 @@ export default new Action({
         const ref = `ssh.${profile!.uuid}`
         await runtime.secrets.set(ref, secret)
         SshProfile.where('id', profile!.id).update({ secret_ref: ref } as never)
+      }
+
+      // Close active pools/tunnels for connections referencing this profile so updated SSH settings take effect.
+      for (const conn of Connection.where('ssh_profile_id', profile!.id).get()) {
+        if (conn.uuid) {
+          runtime.pool.close(conn.uuid)
+          runtime.ssh.close(conn.uuid)
+        }
       }
 
       return { profile: SshProfile.find(profile!.id)!.toJSON() }

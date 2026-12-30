@@ -14,6 +14,7 @@ import Transfer from '../Models/Desktop/Transfer'
 import Workspace from '../Models/Desktop/Workspace'
 import WorkspaceTab from '../Models/Desktop/WorkspaceTab'
 import { EngineFailure } from './engines/errors'
+import { defaultPortOf } from './engines/server'
 import { runtime } from './runtime'
 import { readProjectModels } from './stacks/models'
 
@@ -48,17 +49,19 @@ export function maskedColumnsForTable(connection: ConnectionRow, tableName: stri
   return new Set(model.maskedColumns.map(c => c.toLowerCase()))
 }
 
-export async function targetOf(connection: ConnectionRow): Promise<ConnectionTarget> {
-  let host = connection.host ?? undefined
+export async function targetOf(connection: ConnectionRow, options?: { tunnelId?: string }): Promise<ConnectionTarget> {
+  const originalHost = connection.host ?? undefined
+  let host = originalHost
   let port = connection.port ?? undefined
+  let remoteHost: string | undefined
 
   const sshProfileId = (connection as unknown as { ssh_profile_id?: number | null }).ssh_profile_id
   if (sshProfileId && connection.engine !== 'sqlite') {
     const profile = SshProfile.find(sshProfileId)
     if (profile) {
-      const defaultPort = connection.engine === 'postgres' ? 5432 : connection.engine === 'redis' ? 6379 : 3306
+      const secret = profile.secret_ref ? (await runtime.secrets.get(profile.secret_ref)) ?? undefined : undefined
       const tunnel = await runtime.ssh.open({
-        id: connection.uuid!,
+        id: options?.tunnelId ?? connection.uuid ?? `ephemeral:${crypto.randomUUID()}`,
         host: profile.host,
         port: Number(profile.port ?? 22),
         user: profile.user,
@@ -66,9 +69,11 @@ export async function targetOf(connection: ConnectionRow): Promise<ConnectionTar
         identityFile: profile.identity_file ?? undefined,
         jumpHost: profile.jump_host ?? undefined,
         hostKeyFingerprint: profile.host_key_fingerprint ?? undefined,
-        remoteHost: host || '127.0.0.1',
-        remotePort: Number(port || defaultPort),
+        secret,
+        remoteHost: originalHost || '127.0.0.1',
+        remotePort: Number(port || defaultPortOf(connection.engine)),
       })
+      remoteHost = originalHost || '127.0.0.1'
       host = tunnel.localHost
       port = tunnel.localPort
     }
@@ -78,6 +83,7 @@ export async function targetOf(connection: ConnectionRow): Promise<ConnectionTar
     engine: connection.engine,
     file: connection.file_path ?? undefined,
     host,
+    ...(remoteHost ? { remoteHost } : {}),
     port,
     username: connection.username ?? undefined,
     database: connection.database ?? undefined,
