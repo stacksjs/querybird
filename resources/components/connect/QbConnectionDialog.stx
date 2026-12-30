@@ -154,7 +154,7 @@ async function browse() {
       <label class="qb-wide">Name<input type="text" x-model="name" maxlength="120" placeholder="Shop" autocomplete="off"></label>
     </div>
     <label :show="isFile()">File
-      <span class="qb-form-row"><input class="qb-wide" type="text" x-model="filePath" autocomplete="off" spellcheck="false"><button type="button" class="qb-button" @click="browse()">Choose…</button></span>
+      <span class="qb-form-row"><input class="qb-wide" type="text" aria-label="File" x-model="filePath" autocomplete="off" spellcheck="false"><button type="button" class="qb-button" @click="browse()">Choose…</button></span>
     </label>
     <div :show="!isFile()" class="qb-form-part">
       <div class="qb-form-row">

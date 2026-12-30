@@ -59,10 +59,13 @@ export async function installMenus(commands: Command[], settings: () => void): P
     .filter(command => command.menu === name)
     .map(({ id, title, shortcut, run }) => ({ id, label: title, shortcut, onClick: run }))
 
+  // The app's own menu, then File before Edit, where every Mac app has it.
+  const [app, ...editing] = standardMenus.leading('QueryBird', { settings })
   await menu.set({
     menus: [
-      ...standardMenus.leading('QueryBird', { settings }),
+      app!,
       { label: 'File', items: items('File') },
+      ...editing,
       { label: 'View', items: [...items('View'), { separator: true }, { label: 'Enter Full Screen', role: 'fullscreen' }] },
       { label: 'Query', items: items('Query') },
       { label: 'Go', items: items('Go') },
