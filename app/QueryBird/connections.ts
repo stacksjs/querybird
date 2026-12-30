@@ -5,12 +5,15 @@ import ChangeSet from '../Models/Desktop/ChangeSet'
 import Connection from '../Models/Desktop/Connection'
 import QueryRun from '../Models/Desktop/QueryRun'
 import SavedQuery from '../Models/Desktop/SavedQuery'
+import SshProfile from '../Models/Desktop/SshProfile'
+import StacksProject from '../Models/Desktop/StacksProject'
 import TableView from '../Models/Desktop/TableView'
 import Transfer from '../Models/Desktop/Transfer'
 import Workspace from '../Models/Desktop/Workspace'
 import WorkspaceTab from '../Models/Desktop/WorkspaceTab'
 import { EngineFailure } from './engines/errors'
 import { runtime } from './runtime'
+import { readProjectModels } from './stacks/models'
 
 const byUuid = (uuid: string) => Connection.where('uuid', uuid).first()
 /** A saved connection with its model's methods. */
@@ -25,12 +28,55 @@ export function findConnection(uuid: string): ConnectionRow {
 
 export const secretName = (uuid: string): string => `connection.${uuid}`
 
+export function projectOf(connection: ConnectionRow): ReturnType<typeof StacksProject.find> | null {
+  const projectId = (connection as unknown as { stacks_project_id?: number | null }).stacks_project_id
+  if (!projectId)
+    return null
+  return StacksProject.find(projectId) ?? null
+}
+
+export function maskedColumnsForTable(connection: ConnectionRow, tableName: string): Set<string> {
+  const project = projectOf(connection)
+  if (!project?.path)
+    return new Set()
+  const models = readProjectModels(project.path)
+  const model = models.find(m => m.table.toLowerCase() === tableName.toLowerCase())
+  if (!model)
+    return new Set()
+  return new Set(model.maskedColumns.map(c => c.toLowerCase()))
+}
+
 export async function targetOf(connection: ConnectionRow): Promise<ConnectionTarget> {
+  let host = connection.host ?? undefined
+  let port = connection.port ?? undefined
+
+  const sshProfileId = (connection as unknown as { ssh_profile_id?: number | null }).ssh_profile_id
+  if (sshProfileId && connection.engine !== 'sqlite') {
+    const profile = SshProfile.find(sshProfileId)
+    if (profile) {
+      const defaultPort = connection.engine === 'postgres' ? 5432 : connection.engine === 'redis' ? 6379 : 3306
+      const tunnel = await runtime.ssh.open({
+        id: connection.uuid!,
+        host: profile.host,
+        port: Number(profile.port ?? 22),
+        user: profile.user,
+        auth: profile.auth,
+        identityFile: profile.identity_file ?? undefined,
+        jumpHost: profile.jump_host ?? undefined,
+        hostKeyFingerprint: profile.host_key_fingerprint ?? undefined,
+        remoteHost: host || '127.0.0.1',
+        remotePort: Number(port || defaultPort),
+      })
+      host = tunnel.localHost
+      port = tunnel.localPort
+    }
+  }
+
   return {
     engine: connection.engine,
     file: connection.file_path ?? undefined,
-    host: connection.host ?? undefined,
-    port: connection.port ?? undefined,
+    host,
+    port,
     username: connection.username ?? undefined,
     database: connection.database ?? undefined,
     tls: connection.tls_mode,
@@ -48,6 +94,7 @@ export async function ensureOpen(connection: ConnectionRow): Promise<void> {
 /** Removes a connection with everything that belongs to it, its password included. Saved queries stay, without it. */
 export async function deleteConnection(connection: ConnectionRow): Promise<void> {
   runtime.pool.close(connection.uuid!)
+  runtime.ssh.close(connection.uuid!)
   if (connection.secret_ref)
     await runtime.secrets.delete(connection.secret_ref)
   const { id } = connection

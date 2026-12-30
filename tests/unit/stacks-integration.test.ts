@@ -1,0 +1,218 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { sqlToStacksCode } from '../../app/QueryBird/sql/to-stacks'
+import { buildSshArgs } from '../../app/QueryBird/ssh'
+import { discoverStacksProjects } from '../../app/QueryBird/stacks/discover'
+import { classifyTable, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, parseModelSource, readProjectModels } from '../../app/QueryBird/stacks/models'
+import { inspectMigrations, parseQueryBirdUri, previewModelColumnAddition } from '../../app/QueryBird/stacks/project-ops'
+
+describe('Stacks project integration core', () => {
+  const fixtureRoot = mkdtempSync(join(tmpdir(), 'qb-stacks-fixture-'))
+  const fakeHome = join(fixtureRoot, 'home')
+  const projectDir = join(fixtureRoot, 'shop')
+
+  beforeAll(() => {
+    mkdirSync(join(fakeHome, '.stacks'), { recursive: true })
+    mkdirSync(join(projectDir, 'app/Models'), { recursive: true })
+    mkdirSync(join(projectDir, 'database/migrations/snapshot'), { recursive: true })
+
+    writeFileSync(join(fakeHome, '.stacks/projects.json'), JSON.stringify([
+      { id: 'proj-shop', name: 'Shop', path: projectDir },
+    ]))
+    writeFileSync(join(projectDir, 'package.json'), JSON.stringify({
+      name: 'shop',
+      dependencies: { stacks: '^0.76.35' },
+    }))
+    writeFileSync(join(projectDir, '.env'), 'DB_CONNECTION=sqlite\nDB_DATABASE=database/shop.sqlite\n')
+    writeFileSync(join(projectDir, 'database/shop.sqlite'), '')
+    writeFileSync(join(projectDir, 'database/migrations/0001-create-orders-table.sql'), 'CREATE TABLE orders (id INTEGER PRIMARY KEY);')
+    writeFileSync(join(projectDir, 'database/migrations/0002-create-order_items-table.sql'), 'CREATE TABLE order_items (id INTEGER PRIMARY KEY);')
+    writeFileSync(join(projectDir, 'database/migrations/snapshot/model-snapshot.sqlite.json'), JSON.stringify({ tables: {} }))
+
+    writeFileSync(join(projectDir, 'app/Models/Order.ts'), `
+import { defineModel } from '@stacksjs/orm'
+import { schema } from '@stacksjs/validation'
+
+export default defineModel({
+  name: 'Order',
+  traits: {
+    useUuid: true,
+    useTimestamps: true,
+    useSoftDeletes: true,
+    useAudit: true,
+  },
+  belongsTo: ['Customer'],
+  hasMany: ['OrderItem'],
+  scopes: {
+    paid: q => q.where('status', 'paid'),
+    recent: q => q.orderBy('created_at', 'desc'),
+  },
+  states: {
+    status: {
+      initial: 'draft',
+      transitions: {
+        draft: ['paid', 'cancelled'],
+        paid: ['shipped', 'refunded'],
+        shipped: [],
+      },
+    },
+  },
+  attributes: {
+    status: {
+      required: true,
+      validation: { rule: schema.enum(['draft', 'paid', 'shipped', 'refunded', 'cancelled']).required() },
+    },
+    totalCents: {
+      required: true,
+      validation: { rule: schema.number().required() },
+    },
+    paymentToken: {
+      required: false,
+      hidden: true,
+      sensitive: true,
+      encrypted: true,
+    },
+  },
+})
+`)
+
+    writeFileSync(join(projectDir, 'app/Models/OrderItem.ts'), `
+import { defineModel } from '@stacksjs/orm'
+export default defineModel({
+  name: 'OrderItem',
+  belongsTo: ['Order'],
+  attributes: {
+    quantity: { required: true },
+  },
+})
+`)
+  })
+
+  afterAll(() => {
+    rmSync(fixtureRoot, { recursive: true, force: true })
+  })
+
+  test('discovers registered Stacks projects, capabilities, connections and models', () => {
+    const projects = discoverStacksProjects({ homeDir: fakeHome })
+    expect(projects).toHaveLength(1)
+    const shop = projects[0]!
+    expect(shop.name).toBe('Shop')
+    expect(shop.stacksVersion).toBe('^0.76.35')
+    expect(shop.modelCount).toBe(2)
+    expect(shop.capabilities.hasSnapshot).toBe(true)
+    expect(shop.capabilities.hasMigrations).toBe(true)
+    expect(shop.connections.some(c => c.engine === 'sqlite' && c.filePath?.endsWith('shop.sqlite'))).toBe(true)
+  })
+
+  test('extracts pluralized table names, states, enums, relations, scopes and masked columns', () => {
+    const models = readProjectModels(projectDir)
+    const order = models.find(m => m.name === 'Order')!
+    const item = models.find(m => m.name === 'OrderItem')!
+
+    expect(order.table).toBe('orders')
+    expect(item.table).toBe('order_items')
+    expect(order.traits.softDeletes).toBe(true)
+    expect(order.traits.auditable).toBe(true)
+    expect(order.scopes).toEqual(['paid', 'recent'])
+    expect(order.maskedColumns).toEqual(['payment_token'])
+    expect(order.relationships.map(r => `${r.kind}:${r.target}->${r.targetTable}`)).toEqual([
+      'belongsTo:Customer->customers',
+      'hasMany:OrderItem->order_items',
+    ])
+    expect(legalNextStates(order, 'status', 'draft')).toEqual(['draft', 'paid', 'cancelled'])
+    expect(legalNextStates(order, 'status', 'paid')).toEqual(['paid', 'shipped', 'refunded'])
+    expect(classifyTable('orders')).toBe('app')
+    expect(classifyTable('tags')).toBe('trait')
+    expect(classifyTable('query_logs')).toBe('framework')
+  })
+
+  test('Rule 10: masks hidden/sensitive/encrypted cells until revealed while preserving NULL', () => {
+    const columns = [
+      { name: 'id', type: 'int', kind: 'number' as const },
+      { name: 'payment_token', type: 'text', kind: 'text' as const },
+    ]
+    const rows = [
+      ['1', 'tok_live_secret_123'],
+      ['2', null],
+    ]
+    const masked = maskRowCells(columns, rows, new Set(['payment_token']))
+    expect(masked.maskedIndexes).toEqual([1])
+    expect(masked.rows).toEqual([
+      ['1', MASKED_PLACEHOLDER],
+      ['2', null],
+    ])
+    const revealed = maskRowCells(columns, rows, new Set(['payment_token']), new Set(['payment_token']))
+    expect(revealed.maskedIndexes).toEqual([])
+    expect(revealed.rows).toEqual(rows)
+  })
+
+  test('converts SQL queries to Stacks Model/db code and notes non-mappable queries', () => {
+    const models = readProjectModels(projectDir)
+    const simple = sqlToStacksCode(`SELECT id, status FROM orders WHERE status = 'paid' AND total_cents > 100 ORDER BY id DESC LIMIT 20`, models)
+    expect(simple.exact).toBe(true)
+    expect(simple.code).toContain('Order')
+    expect(simple.code).toContain(`.where("status", "=", "paid")`)
+    expect(simple.code).toContain(`.orderBy("id", "desc")`)
+    expect(simple.code).toContain('.limit(20)')
+
+    const cte = sqlToStacksCode('WITH totals AS (SELECT 1) SELECT * FROM totals', models)
+    expect(cte.exact).toBe(false)
+    expect(cte.code).toContain('db.rawQuery')
+    expect(cte.note).toContain('CTEs')
+  })
+
+  test('validates SSH arguments strictly and blocks option injection', () => {
+    const args = buildSshArgs({
+      id: 'c1',
+      host: 'db.example.com',
+      port: 2222,
+      user: 'deploy',
+      auth: 'key',
+      identityFile: '/Users/chris/.ssh/id_ed25519',
+      jumpHost: 'bastion.example.com',
+      hostKeyFingerprint: 'SHA256:abc',
+      remoteHost: '127.0.0.1',
+      remotePort: 5432,
+    }, 45432)
+    expect(args).toContain('StrictHostKeyChecking=yes')
+    expect(args).toContain('-L')
+    expect(args).toContain('127.0.0.1:45432:127.0.0.1:5432')
+    expect(args).toContain('-J')
+    expect(args).toContain('bastion.example.com')
+
+    expect(() => buildSshArgs({
+      id: 'c2',
+      host: '-oProxyCommand=evil',
+      port: 22,
+      user: 'deploy',
+      auth: 'agent',
+      remoteHost: '127.0.0.1',
+      remotePort: 5432,
+    }, 45432)).toThrow(/not allowed/)
+  })
+
+  test('inspects filesystem migrations, parses querybird:// URIs, and previews model column edits', async () => {
+    const migs = await inspectMigrations(projectDir, new Set(['0001-create-orders-table.sql', '0000-deleted.sql']))
+    expect(migs.applied.map(m => m.file)).toEqual(['0001-create-orders-table.sql'])
+    expect(migs.pending.map(m => m.file)).toEqual(['0002-create-order_items-table.sql'])
+    expect(migs.attention.map(m => m.file)).toEqual(['0000-deleted.sql'])
+
+    expect(parseQueryBirdUri('querybird://open?project=%2Ftmp%2Fshop&table=orders')).toEqual({
+      project: '/tmp/shop',
+      table: 'orders',
+    })
+
+    const preview = previewModelColumnAddition(join(projectDir, 'app/Models/Order.ts'), {
+      name: 'tracking_code',
+      type: 'TEXT',
+      nullable: true,
+    })
+    expect(preview.modelSnippet).toContain('trackingCode')
+    expect(preview.after).toContain('trackingCode')
+
+    const parsed = parseModelSource(preview.after, { name: 'Order', file: 'app/Models/Order.ts', absoluteFile: join(projectDir, 'app/Models/Order.ts'), source: 'app' })
+    expect(parsed.attributes.some(a => a.column === 'tracking_code')).toBe(true)
+  })
+})

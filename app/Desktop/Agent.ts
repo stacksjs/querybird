@@ -13,5 +13,7 @@ export default {
   },
   stop() {
     runtime.pool.closeAll()
+    runtime.tinker.closeAll()
+    runtime.ssh.closeAll()
   },
 } satisfies WebviewAgentModule
