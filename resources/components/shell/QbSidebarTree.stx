@@ -49,8 +49,13 @@ function menu({ item, x, y }) {
     return
   const { kind, schema, name } = item.value
   if (kind === 'query') {
+    const query = connectionsStore.queries().find(saved => saved.uuid === name)
     shellStore.menu({ x, y }, [
       { label: 'Open', run: () => openQuery(name) },
+      ...(query ? [
+        { label: query.favorite ? 'Remove Star' : 'Star', run: () => void connectionsStore.saveQuery({ id: query.uuid, title: query.title, body: query.body, favorite: !query.favorite }).catch(error => shellStore.say(error.message)) },
+        { label: 'Rename…', run: () => shellStore.show('save-query', { id: query.uuid, title: query.title, body: query.body }) },
+      ] : []),
       { separator: true },
       { label: 'Remove from Library', danger: true, run: () => void connectionsStore.removeQuery(name).catch(error => shellStore.say(error.message)) },
     ])

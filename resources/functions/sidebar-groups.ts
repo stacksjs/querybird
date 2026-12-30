@@ -29,8 +29,10 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
         groups.push({ id: `${label}:${schema}`, label: schema === main ? label : `${schema} ${label.toLowerCase()}`, expanded: schema === main, items })
     }
   }
-  if (queries.length)
-    groups.push({ id: 'queries', label: 'Saved queries', expanded: true, items: queries.map(({ uuid, title }) => ({ id: `query:${uuid}`, label: title, icon: 'i-hugeicons-source-code', value: { kind: 'query', name: uuid } })) })
+  if (queries.length) {
+    const ordered = [...queries].sort((one, other) => Number(Boolean(other.favorite)) - Number(Boolean(one.favorite)) || one.title.localeCompare(other.title))
+    groups.push({ id: 'queries', label: 'Saved queries', expanded: true, items: ordered.map(({ uuid, title, favorite }) => ({ id: `query:${uuid}`, label: title, icon: favorite ? 'i-hugeicons-star' : 'i-hugeicons-source-code', value: { kind: 'query', name: uuid } })) })
+  }
   return groups
 }
 

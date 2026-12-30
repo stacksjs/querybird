@@ -33,13 +33,14 @@ describe('commands', () => {
 describe('the sidebar', () => {
   test('the main schema first and open, others in groups of their own', () => {
     const catalog = { schema: 'public', tables: [table('audit', 'log'), table('public', 'orders', 'table', null), table('public', 'daily', 'materialized-view'), table('public', 'events', 'partition')] } as unknown as Catalog
-    const groups = databaseGroups(catalog, [{ uuid: 'q', title: 'Late orders', body: '' }])
+    const groups = databaseGroups(catalog, [{ uuid: 'q', title: 'Late orders', body: '' }, { uuid: 'f', title: 'Starred', body: '', favorite: true }])
     expect(groups.map(group => [group.label, group.expanded, group.items.map(item => item.label)])).toEqual([
       ['Tables', true, ['orders', 'events']],
       ['Views', true, ['daily']],
       ['audit tables', false, ['log']],
-      ['Saved queries', true, ['Late orders']],
+      ['Saved queries', true, ['Starred', 'Late orders']],
     ])
+    expect(groups[3]!.items.map(item => item.icon)).toEqual(['i-hugeicons-star', 'i-hugeicons-source-code'])
     expect(groups[0]!.items[0]!.count).toBeUndefined()
     expect(databaseGroups(null, [])).toEqual([])
   })

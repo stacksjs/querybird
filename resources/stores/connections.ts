@@ -18,7 +18,7 @@ export interface ConnectionInfo {
   last_opened_at?: string
   open?: boolean
 }
-export interface SavedQueryInfo { uuid: string, title: string, body: string, engine?: string }
+export interface SavedQueryInfo { uuid: string, title: string, body: string, engine?: string, favorite?: boolean }
 
 export const connectionsStore = defineStore('qb-connections', () => {
   const list = state<ConnectionInfo[]>([])
@@ -48,7 +48,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
     await load()
   }
 
-  async function saveQuery(query: { id?: string, title: string, body: string, connection?: string }): Promise<SavedQueryInfo> {
+  async function saveQuery(query: { id?: string, title: string, body: string, connection?: string, favorite?: boolean }): Promise<SavedQueryInfo> {
     const saved = await agent.post<{ query: SavedQueryInfo }>('/queries', query)
     await load()
     return saved.query
