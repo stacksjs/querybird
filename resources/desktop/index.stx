@@ -1,6 +1,6 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
-import { agent } from '../functions/agent-client'
+import { agent, onAgentStatus } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
 import { focusLandmark, hasMenuBar, initialConnectionParam, installMenus, keepWindowUsable, matchWindowAppearance, setWindowTitle, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
@@ -27,6 +27,7 @@ const TAB_ICONS = {
 const dark = useDark()
 const colorMode = useColorMode()
 const failed = state('')
+const reconnecting = state(false)
 const tabsReady = state(false)
 const commands = shellCommands()
 const hasNativeMenu = hasMenuBar()
@@ -124,10 +125,30 @@ async function start() {
   }
 }
 
+async function reconnectAgent() {
+  if (reconnecting())
+    return
+  reconnecting.set(true)
+  try {
+    await agent.get('/connections')
+    shellStore.agentOffline.set(false)
+    shellStore.say('Reconnected to the local QueryBird agent.')
+    if (!connectionsStore.loaded())
+      await start()
+    else if (workspaceStore.connection() && workspaceStore.phase() !== 'open')
+      await workspaceStore.connect()
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+  reconnecting.set(false)
+}
+
 onMount(() => {
   shellStore.actions['refresh-all'] = () => run('refresh')
   keepWindowUsable()
   watchFileDrop(paths => void openDroppedPaths(paths))
+  const stopAgentStatus = onAgentStatus(offline => shellStore.agentOffline.set(offline))
   const stopSync = subscribeSync((topic) => {
     if (topic === 'preferences')
       void preferencesStore.load().then(() => shellStore.sidebarWidth.set(preferencesStore.values().sidebarWidth)).catch(() => {})
@@ -139,7 +160,10 @@ onMount(() => {
   void installMenus(commands, () => shellStore.show('settings'))
   nextTick(() => tabsReady.set(true))
   void start()
-  return () => stopSync()
+  return () => {
+    stopAgentStatus()
+    stopSync()
+  }
 })
 
 useEventListener('focus', () => {
@@ -461,6 +485,12 @@ function pin(id, pinned) {
         <div slot="sidebar-footer" class="qb-wide"><QbSidebarFooter /></div>
 
         <QbTopBar />
+        <div :if="shellStore.agentOffline()" class="qb-notice" data-kind="warning" role="alert">
+          <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+          <span class="qb-notice-text">Lost contact with the local QueryBird engine. Your open drafts and tabs are kept.</span>
+          <span class="flex-1"></span>
+          <button type="button" class="qb-button" data-kind="main" :disabled="reconnecting()" @click="reconnectAgent()" :text="reconnecting() ? 'Reconnecting…' : 'Reconnect'"></button>
+        </div>
         <div :if="failed()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="failed()"></span><span class="flex-1"></span><button type="button" class="qb-button" @click="start()">Try Again</button></div>
         <div :show="!connected()" class="qb-work"><QbConnections /></div>
         <div :show="connected() && hasTabs()"><DocumentTabs id="qb-tabs" panelId="qb-panel" contextMenu @select="workspaceStore.active.set($event.id)" @close="workspaceStore.close($event.id)" @keep="workspaceStore.keepTab($event.id)" @reorder="workspaceStore.reorder($event.ids)" @context="tabMenu($event)" /></div>

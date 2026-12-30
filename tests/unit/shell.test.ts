@@ -1,6 +1,6 @@
 import type { ConnectionInfo } from '../../resources/stores/connections'
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { agent } from '../../resources/functions/agent-client'
+import { agent, onAgentStatus } from '../../resources/functions/agent-client'
 import { shellCommands } from '../../resources/functions/commands'
 import { changesStore } from '../../resources/stores/changes'
 import { shellStore } from '../../resources/stores/shell'
@@ -116,4 +116,21 @@ describe('staged changes', () => {
     changesStore.stageDelete(ref, ['id'], cols, before)
     expect(changesStore.entries()).toEqual([])
   })
+})
+
+test('agent connectivity listener toggles offline and online states cleanly', async () => {
+  const states: boolean[] = []
+  const stop = onAgentStatus(offline => states.push(offline))
+  const realFetch = globalThis.fetch
+  try {
+    globalThis.fetch = (() => Promise.reject(new TypeError('connection refused'))) as unknown as typeof fetch
+    await expect(agent.get('/connections')).rejects.toThrow('lost touch')
+    globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify({ connections: [] }), { status: 200, headers: { 'content-type': 'application/json' } }))) as unknown as typeof fetch
+    await agent.get('/connections')
+    expect(states).toEqual([true, false])
+  }
+  finally {
+    globalThis.fetch = realFetch
+    stop()
+  }
 })

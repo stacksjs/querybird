@@ -1,6 +1,22 @@
 import type { EngineError, RunEvent } from '../../app/QueryBird/engines/types'
 
 const BASE = '/api/desktop'
+const statusListeners = new Set<(offline: boolean) => void>()
+let lastOffline = false
+
+function reportAgentOffline(offline: boolean): void {
+  if (offline === lastOffline)
+    return
+  lastOffline = offline
+  for (const listener of statusListeners)
+    listener(offline)
+}
+
+/** Subscribes to local agent connectivity changes so the window can show a recovery banner. */
+export function onAgentStatus(listener: (offline: boolean) => void): () => void {
+  statusListeners.add(listener)
+  return () => statusListeners.delete(listener)
+}
 
 /** A request the agent turned down, with what the database said where it was the one to object. */
 export class AgentError extends Error {
@@ -15,6 +31,8 @@ export type StreamLine = RunEvent
 | { t: 'refused', reason: string }
 
 function token(): string {
+  if (typeof document === 'undefined')
+    return ''
   return decodeURIComponent(/(?:^|;\s*)X-CSRF-Token=([^;]+)/.exec(document.cookie)?.[1] ?? '')
 }
 
@@ -28,6 +46,7 @@ async function ask(method: string, path: string, body?: unknown, signal?: AbortS
   let response: Response
   try {
     response = await send()
+    reportAgentOffline(false)
     // The token goes stale when the agent has been away. Any read brings a new one.
     if (method !== 'GET' && (response.status === 403 || response.status === 419)) {
       await fetch(`${BASE}/connections`)
@@ -37,6 +56,7 @@ async function ask(method: string, path: string, body?: unknown, signal?: AbortS
   catch (error) {
     if (signal?.aborted)
       throw error
+    reportAgentOffline(true)
     throw new AgentError('QueryBird lost touch with its own engine. Quit the app and open it again. Your tabs are kept.', { code: 'AGENT_GONE' })
   }
   if (response.ok)

@@ -1,6 +1,6 @@
 import type { ContextMenuItem, MenuItem } from '@stacksjs/desktop/browser'
 import type { Command } from './commands'
-import { clipboard, contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, shell, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
+import { clipboard, contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, shell, showOpenDialog, showSaveDialog, standardMenus, updater } from '@stacksjs/desktop/browser'
 
 /**
  * What the page asks of the window around it, in one place. In a browser
@@ -351,6 +351,26 @@ export function downloadSvgFile(filename: string, svgText: string): void {
   link.download = filename
   link.click()
   URL.revokeObjectURL(url)
+}
+
+export interface AppUpdateStatus {
+  supported: boolean
+  info?: { version: string, releaseDate?: string, releaseNotes?: string } | null
+  error?: string
+}
+
+/** Checks for a newer packaged desktop release via Craft's native updater. */
+export async function checkAppUpdates(): Promise<AppUpdateStatus> {
+  if (!hasMenuBar())
+    return { supported: false }
+  try {
+    await updater.checkForUpdates()
+    const info = await updater.getUpdateInfo().catch(() => null)
+    return { supported: true, info }
+  }
+  catch (error) {
+    return { supported: true, info: null, error: (error as Error).message }
+  }
 }
 
 /** Saves an SVG file with a native OS Save dialog in Craft, or falls back to a browser download. */

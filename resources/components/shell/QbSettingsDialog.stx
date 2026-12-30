@@ -1,6 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
-import { copyText } from '../../functions/desktop-bridge'
+import { checkAppUpdates, copyText, hasMenuBar } from '../../functions/desktop-bridge'
 import { connectionsStore } from '../../stores/connections'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
@@ -46,6 +46,18 @@ const license = state(null)
 const licenseKey = state('')
 const licenseProblem = state('')
 const confirmDeactivate = state(false)
+
+// Updates
+const checkingUpdates = state(false)
+const updateStatus = state(null)
+
+async function checkUpdatesNow() {
+  if (checkingUpdates())
+    return
+  checkingUpdates.set(true)
+  updateStatus.set(await checkAppUpdates())
+  checkingUpdates.set(false)
+}
 
 const loadedSections = new Set()
 
@@ -231,6 +243,7 @@ async function deactivateLicense() {
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'ai' ? 'true' : 'false'" @click="section.set('ai')">AI</button>
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'mcp' ? 'true' : 'false'" @click="section.set('mcp')">MCP</button>
       <button type="button" class="qb-quiet" :aria-pressed="section() === 'license' ? 'true' : 'false'" @click="section.set('license')">License</button>
+      <button type="button" class="qb-quiet" :aria-pressed="section() === 'updates' ? 'true' : 'false'" @click="section.set('updates')">Updates</button>
     </span>
   </div>
 
@@ -397,6 +410,23 @@ async function deactivateLicense() {
       </label>
       <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="submit" class="qb-button" data-kind="main">Activate License</button></div>
     </form>
+  </div>
+
+  <div :if="section() === 'updates'" class="qb-form-part">
+    <p :if="!hasMenuBar()" class="qb-hint">Running from source in a browser. Automatic updates are active in packaged macOS, Windows, and Linux builds.</p>
+    <div :if="hasMenuBar()" class="qb-review-card">
+      <div class="qb-field-head">
+        <strong>Desktop App Updates</strong>
+        <button type="button" class="qb-button" data-kind="main" :disabled="checkingUpdates()" @click="checkUpdatesNow()" :text="checkingUpdates() ? 'Checking…' : 'Check for Updates'"></button>
+      </div>
+      <p :if="!updateStatus()" class="qb-hint">Checks for signed releases directly through Craft.</p>
+      <p :if="updateStatus()?.error" class="qb-problem" role="alert" :text="updateStatus().error"></p>
+      <p :if="updateStatus()?.supported && !updateStatus()?.error && !updateStatus()?.info" class="qb-good">You are up to date.</p>
+      <div :if="updateStatus()?.info" class="qb-form-part">
+        <strong :text="'Version ' + updateStatus().info.version + ' is available'"></strong>
+        <p :if="updateStatus().info.releaseNotes" class="qb-hint" :text="updateStatus().info.releaseNotes"></p>
+      </div>
+    </div>
   </div>
 
   <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="button" class="qb-button" @click="shellStore.dialog.set('')">Close</button></div>
