@@ -1,0 +1,38 @@
+<script client>
+import { preferencesStore } from '../../stores/preferences'
+import { shellStore } from '../../stores/shell'
+
+const dialog = useRef('settings-dialog')
+const values = derived(() => preferencesStore.values())
+const looks = [['system', 'Like the system'], ['light', 'Light'], ['dark', 'Dark']]
+const heights = [[24, 'Compact'], [28, 'Normal'], [34, 'Roomy']]
+const limits = [[100, '100'], [1000, '1,000'], [10000, '10,000'], [100000, '100,000'], [0, 'No limit']]
+
+effect(() => {
+  const open = shellStore.dialog() === 'settings'
+  peek(() => open ? dialog.current?.open || dialog.current?.showModal() : dialog.current?.close())
+})
+</script>
+
+<dialog ref="settings-dialog" class="qb-dialog" aria-labelledby="qb-settings-title" @close="shellStore.dialog.set('')">
+  <h2 id="qb-settings-title">Settings</h2>
+  <div class="qb-form-part">
+    <label class="qb-setting">Appearance
+      <select @change="preferencesStore.change({ appearance: $event.target.value })"><option :for="entry in looks" :key="entry[0]" :value="entry[0]" :selected="entry[0] === values().appearance">{{ entry[1] }}</option></select>
+    </label>
+    <label class="qb-setting">Row height
+      <select @change="preferencesStore.change({ rowHeight: Number($event.target.value) })"><option :for="entry in heights" :key="entry[0]" :value="entry[0]" :selected="entry[0] === values().rowHeight">{{ entry[1] }}</option></select>
+    </label>
+    <label class="qb-setting">Editor text size
+      <input type="number" min="10" max="24" :value="values().editorSize" @change="preferencesStore.change({ editorSize: Math.min(24, Math.max(10, Number($event.target.value) || 13)) })">
+    </label>
+    <label class="qb-setting">Suggest names while typing
+      <input type="checkbox" :checked="values().completion" @change="preferencesStore.change({ completion: $event.target.checked })">
+    </label>
+    <label class="qb-setting">Rows a query shows at most
+      <select @change="preferencesStore.change({ queryLimit: Number($event.target.value) })"><option :for="entry in limits" :key="entry[0]" :value="entry[0]" :selected="entry[0] === values().queryLimit">{{ entry[1] }}</option></select>
+    </label>
+  </div>
+  <p class="qb-hint">Row height applies the next time the app opens.</p>
+  <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="button" class="qb-button" data-kind="main" @click="shellStore.dialog.set('')">Done</button></div>
+</dialog>

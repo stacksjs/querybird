@@ -1,60 +1,266 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
-import { orderColumns, sampleOrders } from '../../functions/sample-data'
+import { agent } from '../../functions/agent-client'
+import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
+import { exportMenu } from '../../functions/export-result'
+import { plural } from '../../functions/places'
+import { TableSession } from '../../functions/table-session'
+import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
 
-const orders = sampleOrders(100000)
-const paidOnly = state(true)
-const selectedRow = state(null)
-const details = derived(() => Object.entries(selectedRow() ?? {}))
+/** One grid serves every table tab: the rows of the tab in front are handed to it. */
+const grid = () => componentApi('qb-rows')
+const sessions = new Map()
+const lastRow = new Map()
+let shown = ''
 
-// Rows go to the grid directly and never through a signal: a bound list is
-// also written to the page as text.
-function showRows() {
-  const rows = paidOnly() ? orders.filter(order => order.status === 'paid') : orders
-  componentApi('qb-rows')?.setRows(rows)
-  shellStore.rowCount.set(rows.length)
-}
+const ready = state(false)
+const query = state({ filters: [], sorts: [], where: '' })
+const columns = state([])
+const problem = state('')
+const loading = state(false)
+const missing = state(false)
 
+effect(() => {
+  const tab = workspaceStore.activeTab()
+  const phase = workspaceStore.phase()
+  const catalog = workspaceStore.catalog()
+  const open = new Set(workspaceStore.tabs().map(({ id }) => id))
+  if (!ready())
+    return
+  peek(() => {
+    for (const [id, session] of sessions) {
+      if (!open.has(id)) {
+        session.stop()
+        sessions.delete(id)
+        lastRow.delete(id)
+      }
+    }
+    if (tab?.kind === 'table')
+      show(tab, phase, catalog)
+    else
+      leave()
+  })
+})
 // The grid mounts after this component, so it is asked for on the next tick.
-onMount(() => nextTick(() => {
-  componentApi('qb-rows')?.setColumns(orderColumns)
-  showRows()
-}))
+onMount(() => nextTick(() => ready.set(true)))
 
-function clearFilter() {
-  paidOnly.set(false)
-  showRows()
+function leave() {
+  if (shown)
+    lastRow.set(shown, grid()?.grid()?.getActiveCell()?.row ?? 0)
+  shown = ''
 }
 
-function showRow(detail) {
-  if (detail.rowIndex >= 0) selectedRow.set(detail.row)
+function show(tab, phase, catalog) {
+  if (shown !== tab.id) {
+    leave()
+    shown = tab.id
+    shellStore.inspected.set(null)
+    Object.assign(shellStore.actions, { 'filter': () => startFilter(), 'stop': () => sessions.get(shown)?.stop(), 'refresh': () => refresh(), 'export': () => exportMenu(sessions.get(shown)?.table.name ?? 'table', { page: sessions.get(shown).page }) })
+    draw(sessions.get(tab.id))
+  }
+  const table = workspaceStore.tableOf(tab.target)
+  missing.set(phase === 'open' && Boolean(catalog) && !table)
+  if (sessions.has(tab.id) || !table || phase !== 'open')
+    return
+  const session = new TableSession(agent, workspaceStore.connection().uuid, table, { filters: [], sorts: [], where: '', ...workspaceStore.looks[tab.id] }, {
+    onRows: changed => changed === sessions.get(shown) && draw(changed),
+    onMore: (changed, rows) => changed === sessions.get(shown) && grid()?.appendRows(rows),
+    onState: changed => changed === sessions.get(shown) && report(changed),
+  })
+  sessions.set(tab.id, session)
+  draw(session)
+  void session.reload()
+}
+
+function draw(session) {
+  const api = grid()
+  if (!api)
+    return
+  const links = new Map()
+  for (const key of session?.table.foreignKeys ?? []) {
+    if (key.columns.length === 1)
+      links.set(String(session.columns.findIndex(({ name }) => name === key.columns[0])), key.table)
+  }
+  const place = name => String(session.columns.findIndex(column => column.name === name))
+  api.setCellMeta(cellMeta(links))
+  api.setColumns(gridColumns(session?.columns ?? []))
+  if (session?.columns.length) {
+    const saved = workspaceStore.columnsOf(session.table).filter(({ key }) => place(key) !== '-1')
+    if (saved.length)
+      api.setColumnState(saved.map(column => ({ ...column, key: place(column.key) })))
+    api.setSort(session.query.sorts.map(({ column, direction }) => ({ key: place(column), direction })))
+  }
+  api.setRows(session?.rows ?? [])
+  const row = lastRow.get(shown)
+  if (row > 0 && row < (session?.rows.length ?? 0))
+    api.scrollToRow(row)
+  columns.set(session?.columns ?? [])
+  report(session)
+}
+
+function report(session) {
+  const api = grid()
+  api?.setLoading(Boolean(session?.loading))
+  api?.setRowTotal(session?.total ?? null)
+  loading.set(Boolean(session?.loading))
+  problem.set(session?.problem ?? '')
+  query.set(session?.query ?? { filters: [], sorts: [], where: '' })
+  if (!session)
+    return shellStore.status.set({})
+  const loaded = session.rows.length.toLocaleString('en-US')
+  const filtered = session.query.filters.length || session.query.where.trim()
+  const total = session.total ?? (filtered ? null : session.table.rows)
+  shellStore.status.set({
+    rows: session.complete ? plural(session.rows.length, 'row') : total === null ? `First ${loaded} rows` : `${loaded} of ${session.total === null ? 'about ' : ''}${total.toLocaleString('en-US')} rows`,
+    ms: session.rows.length ? session.ms : undefined,
+  })
+}
+
+function ask(changes) {
+  const session = sessions.get(shown)
+  if (!session)
+    return
+  lastRow.delete(shown)
+  shellStore.inspected.set(null)
+  query.set({ ...session.query, ...changes })
+  workspaceStore.looks[shown] = { ...session.query, ...changes }
+  // Someone who filters or sorts a table is no longer only looking.
+  workspaceStore.keepTab(shown)
+  void session.ask(changes)
+}
+
+function refresh() {
+  const session = sessions.get(shown)
+  const tab = workspaceStore.activeTab()
+  if (!session || !tab)
+    return
+  session.stop()
+  // Asked again from scratch, because its columns or key may have changed.
+  sessions.delete(shown)
+  lastRow.set(shown, grid()?.grid()?.getActiveCell()?.row ?? 0)
+  show(tab, workspaceStore.phase(), workspaceStore.catalog())
+}
+
+const sorted = sorts => ask({ sorts: sorts.map(({ key, direction }) => ({ column: columns()[Number(key)].name, direction })) })
+const saveColumns = list => workspaceStore.saveColumns(sessions.get(shown).table, list.map(({ key, ...facts }) => ({ key: columns()[Number(key)].name, ...facts })))
+
+function inspect({ row, rowIndex }) {
+  const session = sessions.get(shown)
+  if (rowIndex < 0 || !session)
+    return
+  const links = new Map(session.table.foreignKeys.filter(key => key.columns.length === 1).map(key => [String(session.columns.findIndex(({ name }) => name === key.columns[0])), key.table]))
+  shellStore.inspected.set({ title: session.table.name, columns: session.columns, row, lane: 'browse', links, follow: column => follow({ row, column: { key: column } }) })
+}
+
+function follow({ row, column }) {
+  const session = sessions.get(shown)
+  const { name, kind } = session.columns[Number(column.key)]
+  const key = session.table.foreignKeys.find(({ columns: from }) => from.length === 1 && from[0] === name)
+  const value = row[Number(column.key)]
+  if (key && typeof value === 'string')
+    workspaceStore.openTable({ schema: key.schema, name: key.table }, false, { filters: [{ column: key.references[0], kind, operator: '=', value }] })
+}
+
+function cellMenu({ row, rowIndex, column, x, y }) {
+  if (rowIndex < 0 || !column)
+    return
+  const { name, kind } = columns()[Number(column.key)]
+  const value = row[Number(column.key)]
+  const whole = value === null || typeof value === 'string'
+  const add = operator => () => ask({ filters: [...query().filters, value === null ? { column: name, kind, operator: operator === '=' ? 'is null' : 'is not null' } : { column: name, kind, operator, value }] })
+  const text = cellText(value)
+  const short = text === null ? 'NULL' : text.length > 24 ? `${text.slice(0, 24)}…` : text || 'empty'
+  shellStore.menu({ x, y }, [
+    { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
+    { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
+    { separator: true },
+    { label: `Only ${name} = ${short}`, disabled: !whole, run: add('=') },
+    { label: `Leave Out ${name} = ${short}`, disabled: !whole, run: add('!=') },
+    { separator: true },
+    { label: 'Keep Column at the Left', run: () => grid()?.pinColumn(column.key, !grid().getColumnState().find(({ key }) => key === column.key)?.pinned) },
+    { label: 'Hide Column', run: () => grid()?.hideColumn(column.key) },
+  ])
+}
+
+function columnMenu(at) {
+  const hidden = new Map(grid()?.getColumnState().map(column => [column.key, column.hidden]))
+  shellStore.menu(at, columns().map(({ name }, index) => ({ label: name, checked: !hidden.get(String(index)), run: () => grid()?.hideColumn(String(index), !hidden.get(String(index))) })))
+}
+
+// The filter being written.
+const OPERATORS = [['=', 'is'], ['!=', 'is not'], ['contains', 'contains'], ['not contains', 'does not contain'], ['starts with', 'starts with'], ['ends with', 'ends with'], ['<', 'is less than'], ['<=', 'is at most'], ['>', 'is more than'], ['>=', 'is at least'], ['between', 'is between'], ['in', 'is one of'], ['is null', 'is NULL'], ['is not null', 'is not NULL']]
+const WORDS = Object.fromEntries(OPERATORS)
+const adding = state(false)
+const byHand = state(false)
+const column = state('')
+const operator = state('=')
+const value = state('')
+const to = state('')
+const where = state('')
+const needsValue = derived(() => !operator().endsWith('null'))
+const valueField = useRef('filter-value')
+const whereField = useRef('filter-where')
+
+function startFilter() {
+  if (!columns().length)
+    return
+  if (!columns().some(({ name }) => name === column()))
+    column.set(columns()[0].name)
+  value.set('')
+  to.set('')
+  adding.set(true)
+  nextTick(() => valueField.current?.focus())
+}
+
+function addFilter() {
+  const kind = columns().find(({ name }) => name === column())?.kind ?? 'text'
+  adding.set(false)
+  ask({ filters: [...query().filters, { column: column(), kind, operator: operator(), ...(needsValue() ? { value: value() } : {}), ...(operator() === 'between' ? { to: to() } : {}) }] })
+}
+
+const removeFilter = index => ask({ filters: query().filters.filter((_, at) => at !== index) })
+
+function startByHand() {
+  where.set(query().where)
+  byHand.set(true)
+  nextTick(() => whereField.current?.focus())
+}
+function applyByHand() {
+  byHand.set(false)
+  ask({ where: where() })
 }
 </script>
 
 <div class="qb-table">
-  <div class="qb-filters">
-    <button :if="paidOnly()" type="button" class="qb-chip" aria-label="Remove filter: status is paid" @click="clearFilter()">
-      <span class="qb-muted">status</span> is <strong>paid</strong>
+  <div class="qb-filters" role="toolbar" aria-label="Filters">
+    <button :for="(filter, index) in query().filters" :key="index + filter.column + filter.operator" type="button" class="qb-chip" :aria-label="'Remove filter: ' + filter.column + ' ' + WORDS[filter.operator] + ' ' + (filter.value ?? '')" @click="removeFilter(index)">
+      <span :text="filter.column"></span><span class="qb-muted" :text="WORDS[filter.operator]"></span><strong :if="filter.value !== undefined" :text="filter.value === '' ? 'empty' : filter.value + (filter.to ? ' and ' + filter.to : '')"></strong>
       <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
     </button>
-    <button type="button" class="qb-quiet"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
+    <button :if="query().where && !byHand()" type="button" class="qb-chip" title="Edit this condition" @click="startByHand()"><code :text="query().where"></code></button>
+    <form :show="adding()" class="qb-filter-form" @submit.prevent="addFilter()" @keydown.escape="adding.set(false)">
+      <select aria-label="Column" x-model="column"><option :for="known in columns()" :key="known.name" :value="known.name" :selected="known.name === column()">{{ known.name }}</option></select>
+      <select aria-label="Comparison" x-model="operator"><option :for="entry in OPERATORS" :key="entry[0]" :value="entry[0]" :selected="entry[0] === operator()">{{ entry[1] }}</option></select>
+      <input :show="needsValue()" ref="filter-value" type="text" aria-label="Value" :placeholder="operator() === 'in' ? 'one, two, three' : 'Value'" x-model="value" autocomplete="off" spellcheck="false">
+      <input :show="operator() === 'between'" type="text" aria-label="Up to" placeholder="Up to" x-model="to" autocomplete="off">
+      <button type="submit" class="qb-button" data-kind="main">Filter</button>
+      <button type="button" class="qb-button" @click="adding.set(false)">Cancel</button>
+    </form>
+    <form :show="byHand()" class="qb-filter-form" @submit.prevent="applyByHand()" @keydown.escape="byHand.set(false)">
+      <code>WHERE</code><input ref="filter-where" class="qb-where" type="text" aria-label="Condition in SQL" placeholder="total > 100 AND status = 'paid'" x-model="where" autocomplete="off" spellcheck="false">
+      <button type="submit" class="qb-button" data-kind="main">Apply</button>
+      <button type="button" class="qb-button" @click="byHand.set(false)">Cancel</button>
+    </form>
+    <button :show="!adding() && !byHand()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
+    <button :show="!adding() && !byHand() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
     <span class="flex-1"></span>
-    <button type="button" class="qb-quiet"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
+    <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
   </div>
-  <div class="qb-work">
-    <div class="qb-grid">
-      <DataGrid id="qb-rows" label="orders" height="100%" filterable="false" exportable="false" @cell="showRow($event)" />
-    </div>
-    <aside :if="shellStore.inspectorOpen()" class="qb-inspector" aria-label="Row details">
-      <h2>Row</h2>
-      <p :if="!details().length" class="qb-muted">Select a cell to see its row.</p>
-      <dl>
-        <div :for="entry in details()" :key="entry[0]">
-          <dt>{{ entry[0] }}</dt>
-          <dd :data-null="entry[1] === null ? 'true' : 'false'">{{ entry[1] === null ? 'NULL' : entry[1] }}</dd>
-        </div>
-      </dl>
-    </aside>
+  <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span><span class="flex-1"></span><button type="button" class="qb-button" @click="refresh()">Try Again</button></div>
+  <div :if="missing()" class="qb-notice" role="status"><span class="qb-notice-text">This table is no longer in the database.</span></div>
+  <div class="qb-grid">
+    <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.values().rowHeight" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
   </div>
 </div>

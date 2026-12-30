@@ -1,0 +1,106 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { cellText, sizeOf } from '../../functions/cell-format'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const inspected = derived(() => shellStore.inspected())
+/** Whole values that were fetched for the row on show, by column. */
+const whole = state({})
+effect(() => {
+  inspected()
+  whole.set({})
+})
+
+const fields = derived(() => {
+  const about = inspected()
+  if (!about)
+    return []
+  return about.columns.map(({ name, type, kind }, index) => {
+    const cell = about.row[index]
+    const short = cell !== null && typeof cell === 'object'
+    const full = whole()[index]
+    const text = full ?? cellText(cell)
+    return {
+      id: `${index}:${name}`, index, name, type, short: short && full === undefined,
+      size: !short ? '' : 'text' in cell ? `${cell.length.toLocaleString('en-US')} characters` : sizeOf(cell.bytes),
+      empty: text === null || text === '',
+      text: text === null ? 'NULL' : text === '' ? 'empty' : kind === 'json' && !(short && full === undefined) ? pretty(text) : text,
+      link: cell !== null && about.links.has(String(index)) && about.follow ? about.links.get(String(index)) : '',
+    }
+  })
+})
+
+// Only spaces are added: parsing and writing again would round long numbers.
+function pretty(text) {
+  let depth = 0
+  let quoted = false
+  let out = ''
+  for (let at = 0; at < text.length; at++) {
+    const letter = text[at]
+    if (quoted) {
+      out += letter
+      if (letter === '\\')
+        out += text[++at] ?? ''
+      else if (letter === '"')
+        quoted = false
+    }
+    else if (letter === '"') {
+      quoted = true
+      out += letter
+    }
+    else if (letter === '{' || letter === '[') {
+      const next = text.slice(at + 1).trimStart()[0]
+      out += letter
+      if (next !== '}' && next !== ']')
+        out += `\n${'  '.repeat(++depth)}`
+      else
+        depth++
+    }
+    else if (letter === '}' || letter === ']') {
+      const bare = /[[{]$/.test(out)
+      depth--
+      out += bare ? letter : `\n${'  '.repeat(Math.max(0, depth))}${letter}`
+    }
+    else if (letter === ',') {
+      out += `,\n${'  '.repeat(Math.max(0, depth))}`
+    }
+    else if (letter === ':') {
+      out += ': '
+    }
+    else if (!/\s/.test(letter)) {
+      out += letter
+    }
+  }
+  return out
+}
+
+async function fetchWhole(index) {
+  const about = inspected()
+  const { ref } = about.row[index]
+  try {
+    const { value } = await agent.get(`/connections/${workspaceStore.connection().uuid}/value?lane=${encodeURIComponent(about.lane)}&ref=${encodeURIComponent(ref)}`)
+    if (inspected() !== about)
+      return
+    if (!value)
+      return shellStore.say('This value is no longer at hand. Refresh to load it again.')
+    whole.set({ ...whole(), [index]: 'text' in value ? value.text : `0x${Array.from(atob(value.base64), letter => letter.charCodeAt(0).toString(16).padStart(2, '0')).join('')}` })
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+</script>
+
+<aside class="qb-inspector" aria-label="Row details">
+  <h2 :text="inspected()?.title ?? 'Row'"></h2>
+  <p :if="!inspected()" class="qb-muted">Select a cell to see its whole row.</p>
+  <dl>
+    <div :for="field in fields()" :key="field.id">
+      <dt><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span></dt>
+      <dd :data-empty="field.empty ? 'true' : 'false'"><span :text="field.text"></span></dd>
+      <button :if="field.short" type="button" class="qb-link" @click="fetchWhole(field.index)">Show all, <span :text="field.size"></span></button>
+      <button :if="field.link" type="button" class="qb-link" @click="inspected().follow(String(field.index))">Open in <span :text="field.link"></span></button>
+    </div>
+  </dl>
+</aside>

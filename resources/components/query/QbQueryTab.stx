@@ -1,0 +1,263 @@
+<script client>
+import { componentApi } from '@stacksjs/components/component-api'
+import { complete } from '../../../app/QueryBird/sql/complete'
+import { formatSql } from '../../../app/QueryBird/sql/format'
+import { agent } from '../../functions/agent-client'
+import { cellMeta, gridColumns } from '../../functions/cell-format'
+import { exportMenu } from '../../functions/export-result'
+import { plural } from '../../functions/places'
+import { QuerySession, statementAt } from '../../functions/query-session'
+import { connectionsStore } from '../../stores/connections'
+import { preferencesStore } from '../../stores/preferences'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+/** One editor and one grid serve every query tab. A tab keeps its document and results while another is in front. */
+const editor = () => componentApi('qb-editor')
+const grid = () => componentApi('qb-results')
+const sessions = new Map()
+const documents = new Map()
+const chosen = new Map()
+let shown = ''
+
+const ready = state(false)
+const running = state(false)
+const results = state([])
+const which = state(0)
+const asking = state(null)
+const refused = state('')
+const transaction = state(false)
+const result = derived(() => results()[which()])
+const writes = derived(() => asking()?.writes ?? [])
+const dialect = () => workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+
+effect(() => {
+  const tab = workspaceStore.activeTab()
+  const open = new Set(workspaceStore.tabs().map(({ id }) => id))
+  if (!ready())
+    return
+  peek(() => {
+    for (const [id, session] of sessions) {
+      if (!open.has(id)) {
+        void session.stop().then(() => session.close())
+        sessions.delete(id)
+        documents.delete(id)
+        chosen.delete(id)
+      }
+    }
+    if (shown && !open.has(shown))
+      shown = ''
+    if (tab?.kind === 'query')
+      show(tab)
+    else if (shown)
+      leave()
+  })
+})
+onMount(() => nextTick(() => ready.set(true)))
+
+function leave() {
+  documents.set(shown, editor()?.getDocument())
+  shown = ''
+}
+
+function show(tab) {
+  if (shown === tab.id)
+    return
+  if (shown)
+    leave()
+  // Set first: the editor reports the new text at once, and it belongs to the new tab.
+  shown = tab.id
+  shellStore.inspected.set(null)
+  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
+  if (!sessions.has(tab.id)) {
+    const session = new QuerySession(agent, workspaceStore.connection().uuid, tab.id, (changed, what) => {
+      if (changed === sessions.get(shown))
+        report(changed, what === 'rows')
+    })
+    sessions.set(tab.id, session)
+  }
+  editor()?.setDocument(documents.get(tab.id) ?? { value: workspaceStore.drafts[tab.id] ?? '' })
+  report(sessions.get(tab.id), true)
+  nextTick(() => editor()?.focus())
+}
+
+function report(session, rows) {
+  running.set(session.running)
+  asking.set(session.asking)
+  refused.set(session.refused)
+  transaction.set(session.transaction)
+  if (rows) {
+    results.set([...session.results])
+    // The statement that failed is the one to look at, or else the last.
+    pick(session.running ? session.results.length - 1 : chosen.get(shown) ?? (session.results.findIndex(({ problem }) => problem) + 1 || session.results.length) - 1)
+    const problem = session.results.find(({ problem }) => problem?.offset !== undefined)?.problem
+    editor()?.setDiagnostics(problem ? [diagnosticAt(problem)] : [])
+  }
+  status(session)
+}
+
+function diagnosticAt({ offset, message }) {
+  const text = editor().getValue()
+  const before = text.slice(0, offset).split('\n')
+  const line = before.length - 1
+  const column = before.at(-1).length
+  const word = /^[\w$]+|^[^\s\w]+/.exec(text.slice(offset))?.[0].length ?? 1
+  return { from: { line, column }, to: { line, column: column + word }, message }
+}
+
+function status(session) {
+  const shownResult = session.results[which()]
+  shellStore.status.set(session.running ? { rows: 'Running…' } : !shownResult ? {} : {
+    rows: shownResult.problem ? '' : shownResult.affected === null ? plural(shownResult.rows.length, 'row') : `${plural(shownResult.affected, 'row')} changed`,
+    ms: shownResult.ms,
+    note: shownResult.more ? `Only the first ${plural(shownResult.rows.length, 'row')}. The limit is in Settings.` : '',
+  })
+}
+
+function pick(index, byHand = false) {
+  which.set(Math.max(0, index))
+  if (byHand)
+    chosen.set(shown, index)
+  const session = sessions.get(shown)
+  const { columns = [], rows = [] } = session?.results[which()] ?? {}
+  shellStore.inspected.set(null)
+  nextTick(() => {
+    const api = grid()
+    api?.setCellMeta(cellMeta(new Map()))
+    api?.setColumns(gridColumns(columns))
+    api?.setRows(rows)
+  })
+  if (session)
+    status(session)
+}
+
+function run(sql, base) {
+  const session = sessions.get(shown)
+  if (!session || session.running)
+    return
+  chosen.delete(shown)
+  editor()?.setDiagnostics([])
+  void session.run(sql, base, preferencesStore.values().queryLimit || null)
+}
+
+/** What is selected, or else the statement the caret is in. */
+function runHere() {
+  const text = editor().getValue()
+  const { from, to } = editor().getSelection()
+  if (from !== to)
+    return run(text.slice(from, to), from)
+  const statement = statementAt(text, to, dialect())
+  if (statement)
+    run(statement.sql, statement.start)
+}
+
+function format() {
+  const text = editor().getValue()
+  const { from, to } = editor().getSelection()
+  const [start, end] = from === to ? [0, text.length] : [from, to]
+  const formatted = formatSql(text.slice(start, end), dialect())
+  if (formatted === text.slice(start, end))
+    return
+  editor().setValue(text.slice(0, start) + formatted + text.slice(end))
+  editor().setSelection(start, from === to ? start : start + formatted.length)
+}
+
+function changed(text) {
+  const tab = workspaceStore.activeTab()
+  if (!shown || tab?.id !== shown || workspaceStore.drafts[shown] === text)
+    return
+  workspaceStore.drafts[shown] = text
+  workspaceStore.changed()
+  editor()?.setDiagnostics([])
+  const unsaved = Boolean(tab.saved) && connectionsStore.queries().find(({ uuid }) => uuid === tab.saved)?.body !== text
+  if (unsaved !== Boolean(tab.unsaved))
+    workspaceStore.update(shown, { unsaved })
+}
+
+async function save() {
+  const tab = workspaceStore.activeTab()
+  const body = editor().getValue()
+  if (!body.trim())
+    return
+  if (!tab.saved || !connectionsStore.queries().some(({ uuid }) => uuid === tab.saved))
+    return shellStore.show('save-query', { tab: tab.id, title: tab.title, body })
+  try {
+    await connectionsStore.saveQuery({ id: tab.saved, title: tab.title, body })
+    workspaceStore.update(tab.id, { unsaved: false })
+    shellStore.say('Saved.')
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
+function suggest(request) {
+  if (!request.explicit && !preferencesStore.values().completion)
+    return
+  const found = complete(editor().getValue(), request.to, workspaceStore.catalog(), dialect())
+  if (found?.items.length)
+    editor().showCompletions(found.items, { from: found.from })
+  else
+    editor().closeCompletions()
+}
+
+function exportResult() {
+  const sql = result()?.sql
+  if (sql && !result().problem)
+    exportMenu(workspaceStore.activeTab().title, { sql })
+  else
+    shellStore.say('Run a query first. Its whole result can then be exported.')
+}
+
+function inspect({ row, rowIndex }) {
+  if (rowIndex >= 0 && result())
+    shellStore.inspected.set({ title: `Row ${(rowIndex + 1).toLocaleString('en-US')}`, columns: result().columns, row, lane: `tab:${shown}`, links: new Map() })
+}
+
+const cellMenu = ({ rowIndex, x, y }) => rowIndex >= 0 && shellStore.menu({ x, y }, [
+  { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
+  { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
+])
+const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
+</script>
+
+<div class="qb-query" :style="'--qb-editor-size:' + preferencesStore.values().editorSize + 'px;--qb-editor-line:' + Math.round(preferencesStore.values().editorSize * 1.55) + 'px'">
+  <div class="qb-filters" role="toolbar" aria-label="Query">
+    <button :show="!running()" type="button" class="qb-button" data-kind="main" title="Run the statement at the caret, or what is selected" @click="runHere()"><span class="i-hugeicons-play" aria-hidden="true"></span>Run</button>
+    <button :show="running()" type="button" class="qb-button" data-kind="danger" @click="sessions.get(shown)?.stop()"><span class="i-hugeicons-stop" aria-hidden="true"></span>Stop</button>
+    <button type="button" class="qb-quiet" :disabled="running()" @click="run(editor().getValue(), 0)">Run Everything</button>
+    <span :if="transaction()" class="qb-tag" data-kind="production" title="What it changed is not final until you run COMMIT.">Transaction open</span>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-quiet" @click="format()">Format</button>
+    <button type="button" class="qb-quiet" @click="componentApi('qb-history')?.open()"><span class="i-hugeicons-clock-01" aria-hidden="true"></span>History</button>
+    <button type="button" class="qb-quiet" @click="save()"><span class="i-hugeicons-bookmark-02" aria-hidden="true"></span>Save</button>
+  </div>
+  <div class="qb-split">
+    <SplitPane direction="vertical" sizes="40,60" minSize="90" label="Resize editor and results">
+      <div class="qb-editor">
+        <CodeEditor id="qb-editor" label="SQL" language="sql" height="100%" hover="false" signatureHelp="false" placeholder="Write a query, then press Cmd or Ctrl and Enter" @input="changed($event)" @run="runHere()" @run-selection="run(editor().getValue(), 0)" @complete="suggest($event)" />
+      </div>
+      <div class="qb-results">
+        <div :if="asking()" class="qb-notice" data-kind="warning" role="alertdialog" aria-label="Confirm writing">
+          <div class="qb-notice-text">
+            <strong :text="writes().length === 1 ? 'This would change the database.' : writes().length + ' statements would change the database.'"></strong>
+            <div :for="(write, index) in writes().slice(0, 5)" :key="index"><code :text="brief(write.sql)"></code> <strong :if="write.everyRow" class="qb-danger">every row</strong></div>
+          </div>
+          <span class="flex-1"></span>
+          <button type="button" class="qb-button" @click="asking.set(null)">Cancel</button>
+          <button type="button" class="qb-button" data-kind="danger" @click="asking().again()">Run It</button>
+        </div>
+        <div :if="refused()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span><span class="qb-notice-text" :text="refused()"></span></div>
+        <div :if="results().length > 1" class="qb-result-tabs" role="toolbar" aria-label="Results">
+          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="'Result ' + (index + 1)"></span></button>
+        </div>
+        <div :if="result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
+        <div :show="result()?.columns.length" class="qb-grid">
+          <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.values().rowHeight" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @context="cellMenu($event)" />
+        </div>
+        <div :if="!result() && !asking() && !refused()" class="qb-empty"><p class="qb-muted" :text="running() ? 'Running…' : 'Results appear here.'"></p></div>
+        <div :if="result() && !result().problem && !result().columns.length && !running()" class="qb-empty"><strong :text="result().affected === null ? 'Done' : plural(result().affected, 'row') + ' changed'"></strong></div>
+      </div>
+    </SplitPane>
+  </div>
+</div>

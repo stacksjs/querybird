@@ -1,28 +1,37 @@
 <script client>
 import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
 
-const mode = useColorMode()
-const title = derived(() => shellStore.tabs().find(tab => tab.id === shellStore.activeTab())?.title ?? 'No tab open')
+const connection = derived(() => workspaceStore.connection())
+const title = derived(() => workspaceStore.activeTab()?.title ?? '')
+const busy = derived(() => workspaceStore.phase() === 'opening')
+const exporter = useRef('export-button')
+
+function exportMenu() {
+  shellStore.exportFrom.current = exporter.current
+  shellStore.act('export')
+}
 </script>
 
-<header class="qb-topbar" data-craft-drag :data-sidebar="shellStore.sidebarOpen() ? 'open' : 'closed'">
+<header class="qb-topbar" data-craft-drag>
   <button :if="!shellStore.sidebarOpen()" type="button" class="qb-icon-button" aria-label="Show sidebar" title="Show sidebar" @click="shellStore.sidebarOpen.set(true)">
     <span class="i-hugeicons-sidebar-left" aria-hidden="true"></span>
   </button>
   <div class="qb-crumb">
     <span class="i-hugeicons-database" aria-hidden="true"></span>
-    <span class="qb-muted">shop</span>
-    <span class="qb-muted" aria-hidden="true">/</span>
-    <strong :text="title()"></strong>
+    <strong :if="!connection()">Connections</strong>
+    <span :if="connection()" class="qb-muted" :text="connection().name"></span>
+    <span :if="title()" class="qb-muted" aria-hidden="true">/</span>
+    <strong :if="title()" :text="title()"></strong>
   </div>
-  <button type="button" class="qb-icon-button" aria-label="Refresh" title="Refresh">
+  <span :if="busy()" class="qb-connecting" role="status"><span class="i-hugeicons-loading-03 qb-spin" aria-hidden="true"></span>Connecting</span>
+  <button :show="title()" ref="export-button" type="button" class="qb-icon-button" aria-label="Export" title="Export" aria-haspopup="menu" @click="exportMenu()">
+    <span class="i-hugeicons-download-04" aria-hidden="true"></span>
+  </button>
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="Refresh" title="Refresh" @click="shellStore.act('refresh-all')">
     <span class="i-hugeicons-refresh" aria-hidden="true"></span>
   </button>
-  <button type="button" class="qb-icon-button" aria-label="Switch between light and dark" title="Switch between light and dark" @click="mode.toggle()">
-    <span class="i-hugeicons-moon-02 qb-when-light" aria-hidden="true"></span>
-    <span class="i-hugeicons-sun-03 qb-when-dark" aria-hidden="true"></span>
-  </button>
-  <button type="button" class="qb-icon-button" aria-label="Row details" title="Row details" :aria-pressed="shellStore.inspectorOpen() ? 'true' : 'false'" @click="shellStore.inspectorOpen.set(!shellStore.inspectorOpen())">
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="Row details" title="Row details" :aria-pressed="shellStore.inspectorOpen() ? 'true' : 'false'" @click="shellStore.inspectorOpen.set(!shellStore.inspectorOpen())">
     <span class="i-hugeicons-sidebar-right" aria-hidden="true"></span>
   </button>
 </header>

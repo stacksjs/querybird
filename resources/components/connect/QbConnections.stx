@@ -1,0 +1,79 @@
+<script client>
+import { openDatabaseFile } from '../../functions/commands'
+import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS, placeOf } from '../../functions/places'
+import { connectionsStore } from '../../stores/connections'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const search = state('')
+const opening = state('')
+const removing = state(null)
+
+const shown = derived(() => {
+  const words = search().toLowerCase().split(/\s+/).filter(Boolean)
+  return connectionsStore.list().filter((connection) => {
+    const text = `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)}`.toLowerCase()
+    return (shellStore.environment() === 'all' || connection.environment === shellStore.environment()) && words.every(word => text.includes(word))
+  })
+})
+
+async function open(connection) {
+  if (!OPENS.includes(connection.engine))
+    return shellStore.say(`This version does not open ${ENGINE_NAMES[connection.engine]} yet.`)
+  opening.set(connection.uuid)
+  await workspaceStore.open(connection).catch(error => shellStore.say(error.message))
+  opening.set('')
+}
+
+function menu(at, connection) {
+  shellStore.menu(at, [
+    { label: 'Open', run: () => void open(connection) },
+    { label: 'Edit…', run: () => shellStore.show('connection', { connection }) },
+    { label: 'Duplicate…', run: () => shellStore.show('connection', { connection: { ...connection, uuid: undefined, name: `${connection.name} copy` } }) },
+    { separator: true },
+    { label: 'Remove…', danger: true, run: () => removing.set(connection) },
+  ])
+}
+
+async function remove() {
+  const { uuid } = removing()
+  removing.set(null)
+  await connectionsStore.remove(uuid).catch(error => shellStore.say(error.message))
+}
+</script>
+
+<section class="qb-connections" aria-label="Connections">
+  <div class="qb-connections-bar">
+    <label class="qb-field-search"><span class="i-hugeicons-search-01" aria-hidden="true"></span><input type="search" placeholder="Search connections" aria-label="Search connections" x-model="search"></label>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="openDatabaseFile()">Open File</button>
+    <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('connection')"><span class="i-hugeicons-add-01" aria-hidden="true"></span>New Connection</button>
+  </div>
+  <div :if="removing()" class="qb-notice" role="alertdialog" aria-label="Remove connection">
+    <span>Remove <strong :text="removing().name"></strong> from QueryBird, with its tabs, history and password? The database itself is not touched.</span>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="removing.set(null)">Keep</button>
+    <button type="button" class="qb-button" data-kind="danger" @click="remove()">Remove</button>
+  </div>
+  <ul class="qb-connection-list">
+    <li :for="connection in shown()" :key="connection.uuid">
+      <button type="button" class="qb-connection" :aria-busy="opening() === connection.uuid ? 'true' : 'false'" @click="open(connection)" @contextmenu.prevent="menu({ x: $event.clientX, y: $event.clientY }, connection)">
+        <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
+        <span class="qb-connection-text">
+          <strong :text="connection.name"></strong>
+          <small :text="ENGINE_NAMES[connection.engine] + '  ·  ' + placeOf(connection)"></small>
+        </span>
+        <span :if="connection.environment === 'production'" class="qb-tag" data-kind="production"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Production</span>
+        <span :if="connection.environment !== 'production'" class="qb-tag" :text="ENVIRONMENT_NAMES[connection.environment]"></span>
+        <small class="qb-connection-time" :text="ago(connection.last_opened_at) || 'Not opened yet'"></small>
+      </button>
+      <button type="button" class="qb-icon-button" :aria-label="'More for ' + connection.name" title="More" aria-haspopup="menu" @click="menu($event.currentTarget, connection)"><span class="i-hugeicons-more-horizontal" aria-hidden="true"></span></button>
+    </li>
+  </ul>
+  <div :if="connectionsStore.loaded() && !connectionsStore.list().length" class="qb-empty">
+    <span class="i-hugeicons-database" aria-hidden="true"></span>
+    <strong>Open your first database</strong>
+    <p class="qb-muted">Choose a SQLite file, or add a MySQL or PostgreSQL server.</p>
+  </div>
+  <div :if="connectionsStore.list().length && !shown().length" class="qb-empty"><strong>No connection matches</strong></div>
+</section>

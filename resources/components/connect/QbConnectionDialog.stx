@@ -1,0 +1,193 @@
+<script client>
+import { guessEnvironment, parseConnectionUrl } from '../../../app/QueryBird/connection-url'
+import { startingAccessMode } from '../../../app/QueryBird/connection'
+import { agent } from '../../functions/agent-client'
+import { pickDatabaseFile } from '../../functions/desktop-bridge'
+import { ACCESS_NAMES, DEFAULT_PORTS, ENGINE_NAMES, ENVIRONMENT_NAMES, fileName, OPENS } from '../../functions/places'
+import { connectionsStore } from '../../stores/connections'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('connection-dialog')
+const id = state('')
+const address = useRef('address')
+const name = state('')
+const engine = state('postgres')
+const filePath = state('')
+const host = state('')
+const port = state('')
+const username = state('')
+const password = state('')
+const database = state('')
+const tlsMode = state('prefer')
+const environment = state('local')
+const accessMode = state('confirm')
+const busy = state('')
+const problem = state('')
+const result = state('')
+const environments = Object.entries(ENVIRONMENT_NAMES)
+const modes = Object.entries(ACCESS_NAMES)
+/** The fields that are only guessed until someone chooses. */
+let chosen = new Set()
+
+const isFile = derived(() => engine() === 'sqlite')
+const portHint = derived(() => String(DEFAULT_PORTS[engine()] ?? ''))
+
+effect(() => {
+  const open = shellStore.dialog() === 'connection'
+  peek(() => open ? show(shellStore.subject().connection) : dialog.current?.close())
+})
+
+function show(connection) {
+  id.set(connection?.uuid ?? '')
+  if (address.current)
+    address.current.value = ''
+  name.set(connection?.name ?? '')
+  engine.set(connection?.engine ?? 'postgres')
+  filePath.set(connection?.file_path ?? '')
+  host.set(connection?.host ?? (connection ? '' : '127.0.0.1'))
+  port.set(connection?.port ? String(connection.port) : '')
+  username.set(connection?.username ?? '')
+  password.set('')
+  database.set(connection?.database ?? '')
+  tlsMode.set(connection?.tls_mode ?? 'prefer')
+  environment.set(connection?.environment ?? 'local')
+  accessMode.set(connection?.access_mode ?? startingAccessMode('local'))
+  chosen = new Set(connection ? ['environment', 'accessMode'] : [])
+  problem.set('')
+  result.set('')
+  if (!dialog.current?.open)
+    dialog.current?.showModal()
+}
+
+function readUrl(field) {
+  const text = field.value
+  const fields = parseConnectionUrl(text)
+  if (!fields)
+    return problem.set(text.trim() ? 'This is not a database address QueryBird knows. It looks like postgres://user@host/name.' : '')
+  problem.set('')
+  for (const [field, target] of Object.entries({ engine, filePath, host, username, password, database, tlsMode })) {
+    if (fields[field] !== undefined)
+      target.set(fields[field])
+  }
+  port.set(fields.port ? String(fields.port) : '')
+  // The password is in the address, so it does not stay on screen.
+  field.value = ''
+  guess()
+}
+
+/** A paste reaches the field just after its event. */
+const readSoon = field => setTimeout(() => readUrl(field))
+
+/** Anything that looks like production starts read-only, until someone says otherwise. */
+function guess() {
+  if (!chosen.has('environment'))
+    environment.set(isFile() ? 'local' : guessEnvironment(host(), name(), database()))
+  if (!chosen.has('accessMode'))
+    accessMode.set(startingAccessMode(environment()))
+}
+
+function choose(field) {
+  chosen.add(field)
+  if (field === 'environment')
+    guess()
+}
+
+const form = () => ({
+  id: id() || undefined,
+  name: name().trim() || (isFile() ? fileName(filePath()) : database() || host()),
+  engine: engine(),
+  filePath: filePath(),
+  host: host(),
+  port: port(),
+  username: username(),
+  password: password() || undefined,
+  database: database(),
+  tlsMode: tlsMode(),
+  environment: environment(),
+  accessMode: accessMode(),
+})
+
+async function attempt(what, work) {
+  if (busy())
+    return
+  busy.set(what)
+  problem.set('')
+  result.set('')
+  try {
+    await work()
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  busy.set('')
+}
+
+const test = () => attempt('test', async () => {
+  const { about } = await agent.post('/connections/test', form())
+  result.set(`It works. ${ENGINE_NAMES[engine()]} ${about.version.split(/[\s-]/)[0]}${about.encrypted === null ? '' : about.encrypted ? ', encrypted' : ', not encrypted'}.`)
+})
+
+const save = () => attempt('save', async () => {
+  const editing = id()
+  const connection = await connectionsStore.save(form(), editing || undefined)
+  shellStore.dialog.set('')
+  if (!editing || workspaceStore.connection()?.uuid === editing)
+    await workspaceStore.open(connection)
+})
+
+async function browse() {
+  const path = await pickDatabaseFile()
+  if (path)
+    filePath.set(path)
+}
+</script>
+
+<dialog ref="connection-dialog" class="qb-dialog" aria-labelledby="qb-connection-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="save()" @input="guess()">
+    <h2 id="qb-connection-title" :text="id() ? 'Edit Connection' : 'New Connection'"></h2>
+    <label :show="!id()">Paste a database address<input type="text" placeholder="postgres://user:password@host:5432/name" autocomplete="off" spellcheck="false" ref="address" @change="readUrl($event.target)" @paste="readSoon($event.target)"></label>
+    <div class="qb-form-row">
+      <label>Database
+        <select x-model="engine"><option :for="known in OPENS" :key="known" :value="known" :selected="known === engine()">{{ ENGINE_NAMES[known] }}</option></select>
+      </label>
+      <label class="qb-wide">Name<input type="text" x-model="name" maxlength="120" placeholder="Shop" autocomplete="off"></label>
+    </div>
+    <label :show="isFile()">File
+      <span class="qb-form-row"><input class="qb-wide" type="text" x-model="filePath" autocomplete="off" spellcheck="false"><button type="button" class="qb-button" @click="browse()">Choose…</button></span>
+    </label>
+    <div :show="!isFile()" class="qb-form-part">
+      <div class="qb-form-row">
+        <label class="qb-wide">Host<input type="text" x-model="host" autocomplete="off" spellcheck="false"></label>
+        <label class="qb-narrow">Port<input type="text" inputmode="numeric" x-model="port" :placeholder="portHint()"></label>
+      </div>
+      <div class="qb-form-row">
+        <label class="qb-wide">User<input type="text" x-model="username" autocomplete="off" spellcheck="false"></label>
+        <label class="qb-wide">Password<input type="password" x-model="password" autocomplete="new-password" :placeholder="id() ? 'Unchanged' : ''"></label>
+      </div>
+      <div class="qb-form-row">
+        <label class="qb-wide">Database name<input type="text" x-model="database" autocomplete="off" spellcheck="false"></label>
+        <label class="qb-wide">Encryption
+          <select x-model="tlsMode"><option value="prefer">When the server offers it</option><option value="require">Always</option><option value="verify">Always, and check the certificate</option><option value="off">Never</option></select>
+        </label>
+      </div>
+      <p class="qb-hint">The password is kept in this computer's keychain, never in QueryBird's own files.</p>
+    </div>
+    <div class="qb-form-row">
+      <label class="qb-wide">Used for
+        <select x-model="environment" @change="choose('environment')"><option :for="entry in environments" :key="entry[0]" :value="entry[0]" :selected="entry[0] === environment()">{{ entry[1] }}</option></select>
+      </label>
+      <label class="qb-wide">Writing
+        <select x-model="accessMode" @change="choose('accessMode')"><option :for="entry in modes" :key="entry[0]" :value="entry[0]" :selected="entry[0] === accessMode()">{{ entry[1] }}</option></select>
+      </label>
+    </div>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <p :if="result()" class="qb-good" role="status"><span class="i-hugeicons-tick-02" aria-hidden="true"></span><span :text="result()"></span></p>
+    <div class="qb-dialog-buttons">
+      <button type="button" class="qb-button" :disabled="busy() !== ''" @click="test()" :text="busy() === 'test' ? 'Testing…' : 'Test'"></button>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="shellStore.dialog.set('')">Cancel</button>
+      <button type="submit" class="qb-button" data-kind="main" :disabled="busy() !== ''" :text="busy() === 'save' ? 'Connecting…' : id() ? 'Save' : 'Save and Open'"></button>
+    </div>
+  </form>
+</dialog>

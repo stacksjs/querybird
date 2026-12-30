@@ -1,0 +1,45 @@
+<script client>
+import { componentApi } from '@stacksjs/components/component-api'
+import { ENGINE_NAMES, OPENS, placeOf } from '../../functions/places'
+import { connectionsStore } from '../../stores/connections'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const apple = /Mac/.test(navigator.platform)
+const button = useRef('switcher')
+const connection = derived(() => workspaceStore.connection())
+
+function find() {
+  componentApi('qb-palette')?.open()
+}
+
+function choose() {
+  const current = connection()
+  shellStore.menu(button.current, [
+    ...connectionsStore.list().filter(({ engine }) => OPENS.includes(engine)).slice(0, 20).map(other => ({
+      label: other.name,
+      checked: other.uuid === current?.uuid,
+      run: () => { if (other.uuid !== workspaceStore.connection()?.uuid) void workspaceStore.open(other).catch(error => shellStore.say(error.message)) },
+    })),
+    { separator: true },
+    { label: 'All Connections', run: () => void workspaceStore.leave().then(connectionsStore.load) },
+    { label: 'New Connection…', shortcut: 'Mod+N', run: () => shellStore.show('connection') },
+  ])
+}
+</script>
+
+<div class="qb-sidebar-top">
+  <button type="button" class="qb-search" @click="find()">
+    <span class="i-hugeicons-search-01" aria-hidden="true"></span>
+    <span>Search</span>
+    <kbd :text="apple ? '⌘P' : 'Ctrl+P'"></kbd>
+  </button>
+  <button :show="connection()" ref="switcher" type="button" class="qb-switcher" aria-haspopup="menu" @click="choose()">
+    <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
+    <span class="qb-switcher-text">
+      <strong :text="connection()?.name ?? ''"></strong>
+      <small :text="connection() ? ENGINE_NAMES[connection().engine] : ''" :title="connection() ? placeOf(connection()) : ''"></small>
+    </span>
+    <span class="i-hugeicons-unfold-more" aria-hidden="true"></span>
+  </button>
+</div>

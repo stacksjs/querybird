@@ -1,0 +1,71 @@
+<script client>
+import { componentApi } from '@stacksjs/components/component-api'
+import { connectionGroups, databaseGroups, tableId } from '../../functions/sidebar-groups'
+import { connectionsStore } from '../../stores/connections'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const tree = () => componentApi('qb-tree')
+const ready = state(false)
+
+const selected = derived(() => {
+  if (!workspaceStore.connection())
+    return `environment:${shellStore.environment()}`
+  const tab = workspaceStore.activeTab()
+  return tab?.target ? tableId(tab.target.schema, tab.target.name) : tab?.saved ? `query:${tab.saved}` : ''
+})
+
+// Handed over directly: thousands of tables bound as a prop would also be written into the page.
+effect(() => {
+  const groups = workspaceStore.connection() ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries()) : connectionGroups(connectionsStore.list())
+  if (ready())
+    tree()?.setGroups(groups)
+})
+effect(() => {
+  const id = selected()
+  if (ready())
+    tree()?.setSelected(id)
+})
+onMount(() => nextTick(() => ready.set(true)))
+
+function open({ item, keep }) {
+  const { kind, schema, name } = item.value
+  if (kind === 'table')
+    workspaceStore.openTable({ schema, name }, keep)
+  else if (kind === 'environment')
+    shellStore.environment.set(name)
+  else if (!keep)
+    openQuery(name)
+}
+
+function openQuery(uuid) {
+  const opened = workspaceStore.tabs().find(tab => tab.saved === uuid)
+  const query = connectionsStore.queries().find(saved => saved.uuid === uuid)
+  if (opened)
+    workspaceStore.active.set(opened.id)
+  else if (query)
+    workspaceStore.newQuery(query.body, query.title, uuid)
+}
+
+function menu({ item, x, y }) {
+  if (!item || item.value.kind === 'environment')
+    return
+  const { kind, schema, name } = item.value
+  if (kind === 'query') {
+    shellStore.menu({ x, y }, [
+      { label: 'Open', run: () => openQuery(name) },
+      { separator: true },
+      { label: 'Remove from Library', danger: true, run: () => void connectionsStore.removeQuery(name).catch(error => shellStore.say(error.message)) },
+    ])
+    return
+  }
+  shellStore.menu({ x, y }, [
+    { label: 'Open', run: () => workspaceStore.openTable({ schema, name }, true) },
+    { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery({ schema, name })) },
+    { separator: true },
+    { label: 'Copy Name', run: () => void navigator.clipboard.writeText(name) },
+  ])
+}
+</script>
+
+<SidebarTree id="qb-tree" label="Database" contextMenu @open="open($event)" @context="menu($event)" />

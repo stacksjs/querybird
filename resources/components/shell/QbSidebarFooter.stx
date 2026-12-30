@@ -1,0 +1,18 @@
+<script client>
+import { ACCESS_ICONS, ACCESS_NAMES, ENVIRONMENT_NAMES } from '../../functions/places'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const connection = derived(() => workspaceStore.connection())
+</script>
+
+<div class="qb-sidebar-footer">
+  <button type="button" class="qb-icon-button" aria-label="Settings" title="Settings" @click="shellStore.show('settings')">
+    <span class="i-hugeicons-settings-01" aria-hidden="true"></span>
+  </button>
+  <span class="flex-1"></span>
+  <button :if="connection()" type="button" class="qb-quiet" :title="ACCESS_NAMES[connection().access_mode] + '. Click to change.'" @click="shellStore.show('connection', { connection: connection() })">
+    <span :class="ACCESS_ICONS[connection().access_mode]" aria-hidden="true"></span>
+    <span :text="ENVIRONMENT_NAMES[connection().environment]"></span>
+  </button>
+</div>

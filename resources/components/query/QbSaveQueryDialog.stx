@@ -1,0 +1,41 @@
+<script client>
+import { connectionsStore } from '../../stores/connections'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('save-query-dialog')
+const title = state('')
+const problem = state('')
+
+effect(() => {
+  const open = shellStore.dialog() === 'save-query'
+  peek(() => {
+    if (!open)
+      return dialog.current?.close()
+    title.set(/^Query \d+$/.test(shellStore.subject().title) ? '' : shellStore.subject().title)
+    problem.set('')
+    dialog.current?.showModal()
+  })
+})
+
+async function save() {
+  const { tab, body } = shellStore.subject()
+  try {
+    const query = await connectionsStore.saveQuery({ title: title().trim(), body, connection: workspaceStore.connection().uuid })
+    workspaceStore.update(tab, { title: query.title, saved: query.uuid, unsaved: false })
+    shellStore.dialog.set('')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+</script>
+
+<dialog ref="save-query-dialog" class="qb-dialog" data-size="small" aria-labelledby="qb-save-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="save()">
+    <h2 id="qb-save-title">Save Query</h2>
+    <label>Name<input type="text" x-model="title" required maxlength="120" placeholder="Late orders" autocomplete="off"></label>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="button" class="qb-button" @click="shellStore.dialog.set('')">Cancel</button><button type="submit" class="qb-button" data-kind="main">Save</button></div>
+  </form>
+</dialog>
