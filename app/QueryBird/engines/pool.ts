@@ -79,6 +79,7 @@ interface OpenConnection {
  */
 export class EnginePool {
   private readonly connections = new Map<string, OpenConnection>()
+  private readonly laneReapers = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor(private readonly start: StartEngine) {}
 
@@ -126,6 +127,7 @@ export class EnginePool {
   }
 
   async closeLane(id: string, lane: string): Promise<void> {
+    this.cancelLaneReap(id, lane)
     const connection = this.connections.get(id)
     const key = connection && keyOf(connection.target, lane)
     const process = key !== undefined ? await connection!.processes.get(key) : undefined
@@ -140,7 +142,37 @@ export class EnginePool {
     }
   }
 
+  /** Keeps an ephemeral lane warm briefly for back-to-back ops, then closes it when idle. */
+  releaseEphemeralLane(id: string, lane: string, idleMs = 30_000): void {
+    const reaperKey = `${id}\0${lane}`
+    const prev = this.laneReapers.get(reaperKey)
+    if (prev)
+      clearTimeout(prev)
+    const timer = setTimeout(() => {
+      this.laneReapers.delete(reaperKey)
+      void this.closeLane(id, lane).catch(() => {})
+    }, idleMs)
+    timer.unref?.()
+    this.laneReapers.set(reaperKey, timer)
+  }
+
+  private cancelLaneReap(id: string, lane: string): void {
+    const reaperKey = `${id}\0${lane}`
+    const prev = this.laneReapers.get(reaperKey)
+    if (prev) {
+      clearTimeout(prev)
+      this.laneReapers.delete(reaperKey)
+    }
+  }
+
   close(id: string): void {
+    const prefix = `${id}\0`
+    for (const [key, timer] of this.laneReapers) {
+      if (key.startsWith(prefix)) {
+        clearTimeout(timer)
+        this.laneReapers.delete(key)
+      }
+    }
     const connection = this.connections.get(id)
     this.connections.delete(id)
     for (const process of [...connection?.processes.values() ?? [], ...connection?.spare ? [connection.spare] : []])
@@ -153,6 +185,7 @@ export class EnginePool {
   }
 
   private async process(id: string, lane: string): Promise<EngineProcess> {
+    this.cancelLaneReap(id, lane)
     const connection = this.connections.get(id)
     if (!connection)
       throw new EngineFailure({ message: 'This connection is not open.', code: 'NOT_OPEN' })

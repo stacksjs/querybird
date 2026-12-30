@@ -24,17 +24,24 @@ export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<Result
   let jsonKeys: string[] | undefined
   let sqlPrefix = ''
   let maskedFlags: boolean[] | undefined
-  let chunk = ''
+  let lines: string[] = []
+  let bufferedChars = 0
+  const FLUSH_THRESHOLD = 262_144
   const flush = async (): Promise<void> => {
-    if (!chunk)
+    if (!lines.length)
       return
-    const encoded = Buffer.from(chunk, 'utf8')
-    chunk = ''
+    const joined = lines.join('')
+    lines = []
+    bufferedChars = 0
+    const encoded = Buffer.from(joined, 'utf8')
     await handle.write(encoded)
     bytes += encoded.byteLength
   }
   const write = (text: string): void => {
-    chunk += text
+    if (!text)
+      return
+    lines.push(text)
+    bufferedChars += text.length
   }
   try {
     for await (const part of parts) {
@@ -49,10 +56,9 @@ export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<Result
       }
       for (const row of part.rows) {
         write(formatRow(row, columns, jsonKeys, sqlPrefix, maskedFlags, rows++, dialect, format))
-        if (chunk.length >= 65_536)
+        if (bufferedChars >= FLUSH_THRESHOLD)
           await flush()
       }
-      await flush()
     }
     if (!columns && format === 'json')
       write('[]\n')

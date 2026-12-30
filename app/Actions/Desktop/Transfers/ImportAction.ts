@@ -80,8 +80,8 @@ export default new Action({
         throw error
       }
       finally {
-        // Release ephemeral import SQLite worker so idle processes don't accumulate after imports.
-        void runtime.pool.closeLane(id, 'import').catch(() => {})
+        // Keep ephemeral import worker warm briefly for back-to-back imports, then reap when idle.
+        runtime.pool.releaseEphemeralLane(id, 'import')
       }
     })
   },

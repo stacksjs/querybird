@@ -4,7 +4,7 @@ import { Action } from '@stacksjs/actions'
 import { answer } from '../../../QueryBird/answer'
 import { ensureOpen, findConnection } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
-import { COUNT } from '../../../QueryBird/engines/protocol'
+import { BROWSE, COUNT } from '../../../QueryBird/engines/protocol'
 import { runtime } from '../../../QueryBird/runtime'
 import { browseSql } from '../../../QueryBird/sql/browse'
 import { countSql } from '../../../QueryBird/sql/select'
@@ -21,11 +21,17 @@ export default new Action({
     return answer(async () => {
       const id = request.getParam('id')
       await ensureOpen(findConnection(id))
-      const sql = browseSql(dialect => countSql(request.all() as unknown as PageRequest, dialect), runtime.pool.about(id)!.dialect)
+      const about = runtime.pool.about(id)!
+      const page = request.all() as unknown as PageRequest
+      const sql = browseSql(dialect => countSql(page, dialect), about.dialect)
+      // Unfiltered SQLite COUNT(*) uses a covering B-tree scan (~1ms) on the already-open BROWSE lane
+      // instead of spawning a second 200ms child process; filtered counts keep their own cancellable lane.
+      const unfiltered = !page.filters?.length && !page.where?.trim()
+      const lane = (about.dialect === 'sqlite' && unfiltered) ? BROWSE : COUNT
       const events: RunEvent[] = []
-      const timer = setTimeout(() => void runtime.pool.cancel(id, COUNT).catch(() => {}), PATIENCE)
+      const timer = setTimeout(() => void runtime.pool.cancel(id, lane).catch(() => {}), PATIENCE)
       try {
-        await runtime.pool.run(id, { lane: COUNT, sql, limit: null }, event => events.push(event))
+        await runtime.pool.run(id, { lane, sql, limit: null }, event => events.push(event))
       }
       catch (error) {
         if (!(error instanceof EngineFailure) || !error.detail.cancelled)
@@ -33,6 +39,8 @@ export default new Action({
       }
       finally {
         clearTimeout(timer)
+        if (lane === COUNT)
+          runtime.pool.releaseEphemeralLane(id, COUNT)
       }
       const rows = events.find(event => event.t === 'rows')
       const failed = events.find(event => event.t === 'error')
