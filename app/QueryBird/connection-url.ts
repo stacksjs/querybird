@@ -22,13 +22,19 @@ const TLS: Record<string, ConnectionFields['tlsMode']> = {
   'verify-ca': 'verify', 'verify_ca': 'verify', 'verify-full': 'verify', 'verify_identity': 'verify',
 }
 
-/** Everything a pasted database address says, or null when it is not one. */
+/** Everything a pasted database address or `.env` snippet says, or null when it is not one. */
 export function parseConnectionUrl(text: string): ConnectionFields | null {
-  const address = text.trim().replace(/^["']|["']$/g, '')
+  const trimmed = text.trim()
+  if (!trimmed)
+    return null
+  const fromEnv = parseEnvBlock(trimmed)
+  if (fromEnv)
+    return fromEnv
+  const unwrapped = trimmed.replace(/^(?:export\s+)?[A-Z_][A-Z0-9_]*\s*=\s*/, '')
+  const address = unwrapped.trim().replace(/^["']|["']$/g, '')
   const scheme = /^([a-z][a-z\d]*):/i.exec(address)?.[1]?.toLowerCase()
-  if (!scheme) {
+  if (!scheme)
     return /\.(?:sqlite3?|db3?)$/i.test(address) ? fileFields(address) : null
-  }
   const engine = SCHEMES[scheme]
   if (!engine)
     return null
@@ -60,6 +66,61 @@ export function parseConnectionUrl(text: string): ConnectionFields | null {
     ...(database ? { database } : {}),
     ...(tls && TLS[tls.toLowerCase()] ? { tlsMode: TLS[tls.toLowerCase()] } : {}),
     environment: guessEnvironment(host, database),
+  }
+}
+
+const ENV_ENGINES: Record<string, Engine> = { ...SCHEMES, pg: 'postgres' }
+
+/** Reads a pasted `.env` snippet with `DB_*`, `PG*`, or `DATABASE_URL` lines. */
+function parseEnvBlock(text: string): ConnectionFields | null {
+  if (!text.includes('\n'))
+    return null
+  const values = new Map<string, string>()
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#'))
+      continue
+    const match = /^(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=\s*(.*)$/.exec(line)
+    if (!match)
+      continue
+    const value = match[2]!.trim().replace(/^["']|["']$/g, '')
+    if (value)
+      values.set(match[1]!, value)
+  }
+  for (const key of ['DATABASE_URL', 'DB_URL', 'POSTGRES_URL', 'MYSQL_URL']) {
+    const url = values.get(key)
+    if (url) {
+      const parsed = parseConnectionUrl(url)
+      if (parsed)
+        return parsed
+    }
+  }
+  const rawEngine = (values.get('DB_CONNECTION') ?? values.get('DB_DRIVER') ?? values.get('DATABASE_DRIVER') ?? '').toLowerCase()
+  const engine = ENV_ENGINES[rawEngine] ?? (values.has('PGHOST') || values.has('PGDATABASE') ? 'postgres' : undefined)
+  if (!engine)
+    return null
+  if (engine === 'sqlite') {
+    const path = values.get('DB_DATABASE_PATH') ?? values.get('DB_DATABASE')
+    return path ? fileFields(path) : null
+  }
+  const host = values.get('DB_HOST') ?? values.get('PGHOST')
+  const database = values.get('DB_DATABASE') ?? values.get('DB_NAME') ?? values.get('PGDATABASE')
+  if (!host && !database)
+    return null
+  const port = Number(values.get('DB_PORT') ?? values.get('PGPORT')) || undefined
+  const username = values.get('DB_USERNAME') ?? values.get('DB_USER') ?? values.get('PGUSER')
+  const password = values.get('DB_PASSWORD') ?? values.get('PGPASSWORD')
+  const tls = (values.get('DB_SSLMODE') ?? values.get('PGSSLMODE') ?? '').toLowerCase()
+  return {
+    engine,
+    name: database || host || engine,
+    ...(host ? { host } : {}),
+    ...(port ? { port } : {}),
+    ...(username ? { username } : {}),
+    ...(password ? { password } : {}),
+    ...(database ? { database } : {}),
+    ...(tls && TLS[tls] ? { tlsMode: TLS[tls] } : {}),
+    environment: guessEnvironment(host, database ?? ''),
   }
 }
 

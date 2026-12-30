@@ -26,4 +26,16 @@ describe('a pasted database address', () => {
       .toEqual(['local', 'local', 'local', 'production', 'unknown', 'staging'])
     expect([guessEnvironment('localhost', 'shop_production'), guessEnvironment('db.example.com', 'products')]).toEqual(['production', 'unknown'])
   })
+
+  test('reads DATABASE_URL assignments and multi-line .env blocks', () => {
+    expect(parseConnectionUrl('DATABASE_URL="postgres://ada:secret@db.shop.test:5432/shop"')).toMatchObject({
+      engine: 'postgres', host: 'db.shop.test', port: 5432, username: 'ada', password: 'secret', database: 'shop', environment: 'local',
+    })
+    expect(parseConnectionUrl('# local config\nDB_CONNECTION=mysql\nDB_HOST=prod.shop.io\nDB_PORT=3306\nDB_DATABASE=shop\nDB_USERNAME=root\nDB_PASSWORD="s3cr3t"\n')).toEqual({
+      engine: 'mysql', name: 'shop', host: 'prod.shop.io', port: 3306, username: 'root', password: 's3cr3t', database: 'shop', environment: 'production',
+    })
+    expect(parseConnectionUrl('DB_CONNECTION=sqlite\nDB_DATABASE_PATH=/tmp/shop.sqlite\n')).toEqual({
+      engine: 'sqlite', name: 'shop.sqlite', filePath: '/tmp/shop.sqlite', environment: 'local',
+    })
+  })
 })

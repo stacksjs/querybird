@@ -60,24 +60,37 @@ function show(connection) {
     dialog.current?.showModal()
 }
 
-function readUrl(field) {
-  const text = field.value
+function applyUrl(text, field) {
   const fields = parseConnectionUrl(text)
-  if (!fields)
-    return problem.set(text.trim() ? 'This is not a database address QueryBird knows. It looks like postgres://user@host/name.' : '')
+  if (!fields) {
+    problem.set(text.trim() ? 'This is not a database address or .env block QueryBird knows. It looks like postgres://user@host/name.' : '')
+    return false
+  }
   problem.set('')
-  for (const [field, target] of Object.entries({ engine, filePath, host, username, password, database, tlsMode })) {
-    if (fields[field] !== undefined)
-      target.set(fields[field])
+  for (const [key, target] of Object.entries({ engine, filePath, host, username, password, database, tlsMode })) {
+    if (fields[key] !== undefined)
+      target.set(fields[key])
   }
   port.set(fields.port ? String(fields.port) : '')
   // The password is in the address, so it does not stay on screen.
-  field.value = ''
+  if (field)
+    field.value = ''
   guess()
+  return true
 }
 
-/** A paste reaches the field just after its event. */
-const readSoon = field => setTimeout(() => readUrl(field))
+const readUrl = field => applyUrl(field.value, field)
+
+/** Reads pasted URLs or multi-line `.env` blocks directly from the clipboard so passwords never sit in the field. */
+function onPaste(event) {
+  const pasted = event.clipboardData?.getData('text/plain')
+  if (pasted !== undefined) {
+    if (applyUrl(pasted, event.target))
+      event.preventDefault()
+    return
+  }
+  setTimeout(() => readUrl(event.target))
+}
 
 /** Anything that looks like production starts read-only, until someone says otherwise. */
 function guess() {
@@ -146,7 +159,7 @@ async function browse() {
 <dialog ref="connection-dialog" class="qb-dialog" aria-labelledby="qb-connection-title" @close="shellStore.dialog.set('')">
   <form @submit.prevent="save()" @input="guess()">
     <h2 id="qb-connection-title" :text="id() ? 'Edit Connection' : 'New Connection'"></h2>
-    <label :show="!id()">Paste a database address<input type="text" placeholder="postgres://user:password@host:5432/name" autocomplete="off" spellcheck="false" ref="address" @change="readUrl($event.target)" @paste="readSoon($event.target)"></label>
+    <label :show="!id()">Paste a database address or .env<input type="text" placeholder="postgres://user:password@host:5432/name" autocomplete="off" spellcheck="false" ref="address" @change="readUrl($event.target)" @paste="onPaste($event)"></label>
     <div class="qb-form-row">
       <label>Database
         <select x-model="engine"><option :for="known in OPENS" :key="known" :value="known" :selected="known === engine()">{{ ENGINE_NAMES[known] }}</option></select>
