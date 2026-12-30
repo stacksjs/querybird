@@ -121,6 +121,23 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
   return groups
 }
 
+/** Filters sidebar groups in place by space-separated search terms, auto-expanding matching groups. */
+export function filterTreeGroups(groups: TreeGroup[], rawQuery: string): TreeGroup[] {
+  const words = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length)
+    return groups
+  const filtered: TreeGroup[] = []
+  for (const group of groups) {
+    const items = group.items.filter((item) => {
+      const text = `${item.label} ${item.value.schema ?? ''}`.toLowerCase()
+      return words.every(word => text.includes(word))
+    })
+    if (items.length)
+      filtered.push({ ...group, expanded: true, items })
+  }
+  return filtered
+}
+
 /** The sidebar before a database is open: which connections to list. */
 export function connectionGroups(connections: ConnectionInfo[]): TreeGroup[] {
   const item = (id: Environment | 'all', label: string, icon: string, count: number): TreeItem => ({ id: `environment:${id}`, label, icon, count, value: { kind: 'environment', name: id } })

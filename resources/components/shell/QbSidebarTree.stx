@@ -1,7 +1,7 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
 import { agent } from '../../functions/agent-client'
-import { connectionGroups, databaseGroups, tableId } from '../../functions/sidebar-groups'
+import { connectionGroups, databaseGroups, filterTreeGroups, tableId } from '../../functions/sidebar-groups'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -9,8 +9,15 @@ import { workspaceStore } from '../../stores/workspace'
 const tree = () => componentApi('qb-tree')
 const ready = state(false)
 const confirmingDeleteQuery = state(null)
+const filterText = state('')
+const filterInput = useRef('sidebar-filter')
 
 const connected = derived(() => workspaceStore.connection() !== null, { equals: Object.is })
+
+effect(() => {
+  workspaceStore.connection()
+  peek(() => filterText.set(''))
+})
 
 const selected = derived(() => {
   if (!connected())
@@ -25,12 +32,13 @@ const selected = derived(() => {
 effect(() => {
   if (!ready())
     return
-  const groups = connected()
+  const rawGroups = connected()
     ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries(), {
         isStacksProject: Boolean(workspaceStore.project()),
         categories: workspaceStore.modelCategories(),
       })
     : connectionGroups(connectionsStore.list())
+  const groups = connected() ? filterTreeGroups(rawGroups, filterText()) : rawGroups
   tree()?.setGroups(groups)
 })
 effect(() => {
@@ -105,6 +113,13 @@ async function confirmRemoveQuery() {
 }
 </script>
 
+<div :if="connected()" class="qb-sidebar-filter">
+  <span class="i-hugeicons-filter-horizontal" aria-hidden="true"></span>
+  <input ref="sidebar-filter" type="search" placeholder="Filter tables…" aria-label="Filter tables and queries" x-model="filterText" autocomplete="off" spellcheck="false" @keydown.escape="filterText.set('')">
+  <button :if="filterText()" type="button" class="qb-chip-clear" aria-label="Clear filter" @click="filterText.set(''); filterInput.current?.focus()">
+    <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
+  </button>
+</div>
 <div :if="confirmingDeleteQuery()" class="qb-notice" data-kind="warning" role="alertdialog" style="margin: 4px 2px">
   <span class="qb-notice-text">Delete <strong :text="confirmingDeleteQuery().title"></strong>?</span>
   <button type="button" class="qb-quiet" @click="confirmingDeleteQuery.set(null)">Keep</button>

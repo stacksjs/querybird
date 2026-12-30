@@ -4,6 +4,7 @@ import { complete } from '../../../app/QueryBird/sql/complete'
 import { formatSql } from '../../../app/QueryBird/sql/format'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
+import { haptic, notifyIfAway } from '../../functions/desktop-bridge'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { QuerySession, statementAt } from '../../functions/query-session'
@@ -34,6 +35,7 @@ const dialect = () => workspaceStore.catalog()?.dialect ?? workspaceStore.about(
 const plan = state(null)
 const planError = state('')
 const pane = state('results')
+const QUERY_LIMITS = [[100, 'Limit 100'], [1000, 'Limit 1,000'], [10000, 'Limit 10,000'], [100000, 'Limit 100,000'], [0, 'No limit']]
 
 let startedAt = 0
 let ticker
@@ -211,7 +213,20 @@ function run(sql, base) {
   chosen.delete(shown)
   pane.set('results')
   setEditorDiagnostics([])
-  void session.run(sql, base, preferencesStore.values().queryLimit || null)
+  const started = performance.now()
+  const connName = workspaceStore.connection()?.name ?? 'QueryBird'
+  void session.run(sql, base, preferencesStore.values().queryLimit || null).then(() => {
+    const durationMs = Math.round(performance.now() - started)
+    const failed = session.results.find(entry => entry.problem)
+    if (failed) {
+      haptic('error')
+      notifyIfAway(`${connName} query failed`, failed.problem.message, durationMs)
+    }
+    else if (session.results.length) {
+      const totalRows = session.results.reduce((sum, entry) => sum + (entry.affected ?? entry.rows.length), 0)
+      notifyIfAway(`${connName} query finished`, `${plural(totalRows, 'row')} in ${(durationMs / 1000).toFixed(1)} s`, durationMs)
+    }
+  })
 }
 
 async function explainHere() {
@@ -370,6 +385,9 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
     <button type="button" class="qb-quiet" :disabled="running()" title="Show the execution plan without running writes" @click="explainHere()">Explain</button>
     <span :if="transaction()" class="qb-tag" data-kind="production" title="What it changed is not final until you run COMMIT.">Transaction open</span>
     <span class="flex-1"></span>
+    <select class="qb-limit-select" aria-label="Maximum rows to fetch" title="Maximum rows to return per SELECT" @change="preferencesStore.change({ queryLimit: Number($event.target.value) })">
+      <option :for="entry in QUERY_LIMITS" :key="entry[0]" :value="entry[0]" :selected="entry[0] === preferencesStore.values().queryLimit">{{ entry[1] }}</option>
+    </select>
     <button type="button" class="qb-quiet" title="Copy this query as Stacks Model or db code" @click="copyAsStacks()">Copy as Stacks</button>
     <button type="button" class="qb-quiet" @click="format()">Format</button>
     <button type="button" class="qb-quiet" @click="componentApi('qb-history')?.open()"><span class="i-hugeicons-clock-01" aria-hidden="true"></span>History</button>
@@ -391,9 +409,22 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
           <button type="button" class="qb-button" data-kind="danger" @click="asking().again()">Run It</button>
         </div>
         <div :if="refused()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span><span class="qb-notice-text" :text="refused()"></span></div>
-        <div :if="results().length > 1 || plan() || planError()" class="qb-result-tabs" role="toolbar" aria-label="Results">
-          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="pane() === 'results' && which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pane.set('results'); pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="'Result ' + (index + 1)"></span></button>
+        <div :if="results().length > 0 || plan() || planError()" class="qb-result-tabs" role="toolbar" aria-label="Results">
+          <button :for="(entry, index) in results()" :key="index" type="button" class="qb-quiet" :aria-pressed="pane() === 'results' && which() === index ? 'true' : 'false'" :title="brief(entry.sql)" @click="pane.set('results'); pick(index, true)"><span :if="entry.problem" class="i-hugeicons-alert-circle qb-danger" aria-hidden="true"></span><span :text="results().length === 1 ? 'Results' : 'Result ' + (index + 1)"></span></button>
+          <button :if="results().length > 0" type="button" class="qb-quiet" :aria-pressed="pane() === 'messages' ? 'true' : 'false'" @click="pane.set('messages')">Messages</button>
           <button :if="plan() || planError()" type="button" class="qb-quiet" :aria-pressed="pane() === 'plan' ? 'true' : 'false'" @click="pane.set('plan')">Plan</button>
+        </div>
+        <div :if="pane() === 'messages'" class="qb-messages" role="log" aria-label="Query messages">
+          <div :for="(entry, index) in results()" :key="index" class="qb-message-row" :data-status="entry.problem ? 'error' : 'ok'">
+            <div class="qb-message-head">
+              <strong :text="'Statement ' + (index + 1)"></strong>
+              <span :if="entry.problem" class="qb-danger" :text="entry.problem.message"></span>
+              <span :if="!entry.problem" :text="entry.affected === null ? plural(entry.rows.length, 'row') + (entry.more ? ' (limit reached)' : '') : plural(entry.affected, 'row') + ' changed'"></span>
+              <span class="flex-1"></span>
+              <span class="qb-muted" :text="(entry.ms < 10 ? entry.ms.toFixed(1) : Math.round(entry.ms)) + ' ms'"></span>
+            </div>
+            <div class="qb-message-sql" :text="brief(entry.sql)"></div>
+          </div>
         </div>
         <div :if="pane() === 'plan' && planError()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="planError()"></span></div>
         <pre :if="pane() === 'plan' && plan()" class="qb-plan" :text="planText()"></pre>

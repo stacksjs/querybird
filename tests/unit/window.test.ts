@@ -5,7 +5,7 @@ import { cleanPreferences } from '../../app/QueryBird/preferences'
 import { droppedDatabaseFile, droppedSqlFile, pressed, shellCommands } from '../../resources/functions/commands'
 import { formatNativeShortcut } from '../../resources/functions/desktop-bridge'
 import { ago, plural } from '../../resources/functions/places'
-import { connectionGroups, databaseGroups } from '../../resources/functions/sidebar-groups'
+import { connectionGroups, databaseGroups, filterTreeGroups } from '../../resources/functions/sidebar-groups'
 
 const table = (schema: string, name: string, kind = 'table', rows: number | null = 1): CatalogTable => ({ schema, name, kind, rows }) as unknown as CatalogTable
 
@@ -58,6 +58,19 @@ describe('the sidebar', () => {
   test('lists only the environments that are used', () => {
     const items = connectionGroups([{ environment: 'local' }, { environment: 'production' }, { environment: 'local' }] as ConnectionInfo[])[0]!.items
     expect(items.map(item => [item.label, item.count])).toEqual([['All', 3], ['Local', 2], ['Production', 1]])
+  })
+
+  test('instant sidebar filter matches words across schemas and expands matching groups', () => {
+    const catalog = { schema: 'public', tables: [table('audit', 'order_events'), table('public', 'orders'), table('public', 'customers')] } as unknown as Catalog
+    const groups = databaseGroups(catalog, [{ uuid: 'q', title: 'Late orders', body: '' }])
+    expect(filterTreeGroups(groups, '')).toBe(groups)
+    const narrowed = filterTreeGroups(groups, 'ord')
+    expect(narrowed.map(g => [g.label, g.expanded, g.items.map(i => i.label)])).toEqual([
+      ['Tables', true, ['orders']],
+      ['audit tables', true, ['order_events']],
+      ['Saved queries', true, ['Late orders']],
+    ])
+    expect(filterTreeGroups(groups, 'audit event').map(g => g.items.map(i => i.label))).toEqual([['order_events']])
   })
 })
 

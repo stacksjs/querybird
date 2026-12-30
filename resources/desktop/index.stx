@@ -262,7 +262,18 @@ function pin(id, pinned) {
       .qb-switcher-text small { font-size: 11px; color: var(--qb-muted); }
       .qb-switcher > span:last-child { width: 14px; height: 14px; color: var(--qb-muted); }
       .qb-tree { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; contain: layout style; }
-      .qb-tree > * { flex: 1; min-height: 0; }
+      .qb-tree > [data-stx-sidebar-tree] { flex: 1; min-height: 0; }
+      .qb-sidebar-filter { display: flex; align-items: center; gap: 6px; flex: none; height: 28px; margin: 0 10px 6px; padding: 0 7px 0 8px; border-radius: 8px; background: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .06)); }
+      .qb-sidebar-filter > span:first-child { flex: none; width: 13px; height: 13px; color: var(--qb-muted); }
+      .qb-app .qb-sidebar-filter input { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: none; font-size: 12px; outline: none; }
+      .qb-sidebar-filter:focus-within { outline: 2px solid var(--qb-accent); }
+      .qb-limit-select { height: 26px; padding: 0 22px 0 8px; border-radius: 999px; font-size: 12px; }
+      .qb-messages { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--qb-border); padding: 8px 12px; display: grid; align-content: start; gap: 6px; }
+      .qb-message-row { display: grid; gap: 2px; padding: 7px 10px; border-radius: 8px; background: var(--qb-surface-muted); font-size: 12px; }
+      .qb-message-row[data-status="error"] { box-shadow: inset 2px 0 0 var(--qb-danger); }
+      .qb-message-row[data-status="ok"] { box-shadow: inset 2px 0 0 var(--qb-ok); }
+      .qb-message-head { display: flex; align-items: center; gap: 8px; }
+      .qb-message-sql { font-family: var(--qb-mono); font-size: 11px; color: var(--qb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
       .qb-sidebar-footer { display: flex; align-items: center; height: 46px; padding: 0 0 2px; }
 
       /* The card the work happens on. It never scrolls; what is inside it does. */
