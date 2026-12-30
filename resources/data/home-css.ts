@@ -116,14 +116,20 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
     transform: translateY(-110%);
   }
 }
-.site-nav a {
+.site-nav a:not(.qb-cta-btn) {
   color: inherit;
   text-decoration: none;
   font-size: 13.5px;
   font-weight: 500;
 }
-.site-nav a:hover,
-.site-nav a[aria-current="page"] { color: var(--bento-accent); }
+.site-nav a:not(.qb-cta-btn):hover,
+.site-nav a:not(.qb-cta-btn)[aria-current="page"] { color: var(--bento-accent); }
+.site-nav a.qb-cta-btn--main {
+  color: var(--bento-btn-fg);
+}
+.site-nav a.qb-cta-btn--main:hover {
+  color: var(--bento-btn-fg);
+}
 .site-mobile-menu {
   display: none;
   position: relative;
@@ -196,7 +202,7 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
 /* Band 1: 3-column Hero */
 .home-hero {
   display: grid;
-  grid-template-columns: minmax(310px, 380px) minmax(0, 2.35fr) minmax(250px, 0.92fr);
+  grid-template-columns: minmax(305px, 370px) minmax(0, 2.15fr) minmax(275px, 1.08fr);
   gap: var(--pane-gap);
   min-height: var(--row-h);
   position: relative;
@@ -312,13 +318,16 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: url('/images/logo-querybird.svg') no-repeat 92% 110% / 360px 360px;
-  opacity: 0.08;
+  background: url('/images/querybird-watermark.svg') no-repeat 92% 108% / 340px 340px;
+  opacity: 0.10;
 }
 .hero-backdrop--right {
   background-image:
     radial-gradient(circle at 0% 18%, rgba(47, 95, 230, 0.48), transparent 52%),
     linear-gradient(148deg, #173585 0%, #10204d 50%, #0b0f1a 100%);
+}
+.hero-model-card .demo-window {
+  font-size: 11.5px;
 }
 .hero-pause-btn {
   position: absolute;

@@ -57,6 +57,7 @@ effect(() => {
   startedAt = performance.now()
   elapsed.set('0.0 s')
   ticker = setInterval(() => elapsed.set(formatElapsed(performance.now() - startedAt)), 100)
+  return () => clearInterval(ticker)
 })
 
 effect(() => {
@@ -82,7 +83,6 @@ effect(() => {
   })
 })
 onMount(() => nextTick(() => ready.set(true)))
-onUnmount(() => clearInterval(ticker))
 
 function leave() {
   documents.set(shown, editor()?.getDocument())

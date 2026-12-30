@@ -19,6 +19,7 @@ const grid = () => componentApi('qb-rows')
 const sessions = new Map()
 const lastRow = new Map()
 let shown = ''
+let reinspectRowIndex = -1
 
 const ready = state(false)
 const query = state({ filters: [], sorts: [], where: '', revealedColumns: [] })
@@ -100,7 +101,16 @@ function show(tab, phase, catalog) {
   if (sessions.has(tab.id) || !table || phase !== 'open')
     return
   const session = new TableSession(agent, workspaceStore.connection().uuid, table, { filters: [], sorts: [], where: '', revealedColumns: [], ...workspaceStore.looks[tab.id] }, {
-    onRows: changed => changed === sessions.get(shown) && draw(changed),
+    onRows: (changed) => {
+      if (changed !== sessions.get(shown))
+        return
+      draw(changed)
+      if (reinspectRowIndex >= 0 && changed.columns.length > 0 && reinspectRowIndex < changed.rows.length) {
+        const idx = reinspectRowIndex
+        reinspectRowIndex = -1
+        inspect(changed, changed.rows[idx])
+      }
+    },
     onMore: (changed, rows) => {
       if (changed === sessions.get(shown)) {
         grid()?.appendRows(rows)
@@ -197,6 +207,8 @@ function toggleReveal(colName) {
   const current = query().revealedColumns ?? []
   const exists = current.some(c => c.toLowerCase() === colName.toLowerCase())
   const next = exists ? current.filter(c => c.toLowerCase() !== colName.toLowerCase()) : [...current, colName]
+  const activeRow = grid()?.grid()?.getActiveCell()?.row
+  reinspectRowIndex = typeof activeRow === 'number' && activeRow >= 0 ? activeRow : 0
   ask({ revealedColumns: next })
 }
 

@@ -92,7 +92,7 @@ const snippetHtml = highlightCli('buddy db:open orders')
         <div class="demo-body">
           @foreach(heroWindow as cue)
             <div
-              class="demo-line demo-line--{{ cue.kind }} term-anim"
+              class="demo-line demo-line--{{ cue.kind }} {{ cue.delayMs > 0 ? 'term-anim' : '' }}"
               style="--delay: {{ cue.delayMs }}ms; --dur: {{ cue.durMs }}ms; --chars: {{ cue.chars }}"
             >{!! cue.html !!}</div>
           @endforeach

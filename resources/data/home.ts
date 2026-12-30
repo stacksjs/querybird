@@ -19,28 +19,28 @@ export interface HeroModelLine {
  * and the Order.ts model pane beside it (<= 28 chars/line).
  */
 export const HERO_WINDOW_CUES: readonly HeroWindowCue[] = [
-  { delayMs: 600, kind: 'info', text: 'Open project: shop (6 tables, 4 models)' },
-  { delayMs: 1400, kind: 'row', text: '#1042  Ada ->  paid    $120.00' },
-  { delayMs: 2200, kind: 'row', text: '#1043  Grace   draft   $80.00' },
-  { delayMs: 3000, kind: 'info', text: 'Follow customer_id -> customers #1' },
-  { delayMs: 3900, kind: 'info', text: 'Edit #1042 status: paid -> draft', typed: true },
-  { delayMs: 4700, kind: 'error', text: 'Refused: paid cannot move to draft.' },
-  { delayMs: 5500, kind: 'info', text: 'Edit #1042 status: paid -> shipped', typed: true },
-  { delayMs: 6200, kind: 'sql', text: 'UPDATE orders SET status=\'shipped\'' },
-  { delayMs: 7100, kind: 'ok', text: 'Applied: 1 row updated in 4 ms' },
+  { delayMs: 0, kind: 'info', text: 'Open project: shop (6 tables, 4 models)' },
+  { delayMs: 0, kind: 'row', text: '#1042  Ada ->  paid    $120.00' },
+  { delayMs: 0, kind: 'row', text: '#1043  Grace   draft   $80.00' },
+  { delayMs: 700, kind: 'info', text: 'Follow customer_id -> customers #1' },
+  { delayMs: 1500, kind: 'info', text: 'Edit #1042 status: paid -> draft', typed: true },
+  { delayMs: 2300, kind: 'error', text: 'Refused: paid cannot move to draft.' },
+  { delayMs: 3100, kind: 'info', text: 'Edit #1042 status: paid -> shipped', typed: true },
+  { delayMs: 3900, kind: 'sql', text: 'UPDATE orders SET status=\'shipped\'' },
+  { delayMs: 4700, kind: 'ok', text: 'Applied: 1 row updated in 4 ms' },
 ] as const
 
 export const HERO_MODEL_LINES: readonly HeroModelLine[] = [
   { line: 1, code: 'export default defineModel({' },
   { line: 2, code: '  name: \'Order\',' },
-  { line: 3, code: '  belongsTo: [\'Customer\'],', highlightAtMs: 2200, tone: 'accent' },
+  { line: 3, code: '  belongsTo: [\'Customer\'],', highlightAtMs: 700, tone: 'accent' },
   { line: 4, code: '  states: {' },
   { line: 5, code: '    status: {' },
-  { line: 6, code: '      paid: [\'shipped\'],', highlightAtMs: 4700, tone: 'danger' },
+  { line: 6, code: '      paid: [\'shipped\'],', highlightAtMs: 2300, tone: 'danger' },
   { line: 7, code: '    },' },
   { line: 8, code: '  },' },
   { line: 9, code: '  traits: {' },
-  { line: 10, code: '    useAudit: true,', highlightAtMs: 7100, tone: 'ok' },
+  { line: 10, code: '    useAudit: true,', highlightAtMs: 4700, tone: 'ok' },
   { line: 11, code: '  },' },
   { line: 12, code: '})' },
 ] as const
