@@ -39,12 +39,9 @@ function open({ item, keep }) {
 }
 
 function openQuery(uuid) {
-  const opened = workspaceStore.tabs().find(tab => tab.saved === uuid)
   const query = connectionsStore.queries().find(saved => saved.uuid === uuid)
-  if (opened)
-    workspaceStore.active.set(opened.id)
-  else if (query)
-    workspaceStore.newQuery(query.body, query.title, uuid)
+  if (query)
+    workspaceStore.openQuery(query)
 }
 
 function menu({ item, x, y }) {

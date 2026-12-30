@@ -83,4 +83,12 @@ describe('tabs', () => {
     expect(titles()).toEqual(['Query 2', 'Query 1'])
     workspaceStore.connection.set(null)
   })
+
+  test('opening a saved query reuses its tab instead of opening a second one', () => {
+    const saved = { uuid: 'q-1', title: 'Late orders', body: 'SELECT 1' }
+    workspaceStore.openQuery(saved)
+    workspaceStore.openTable(table('orders'), true)
+    workspaceStore.openQuery(saved)
+    expect([titles(), workspaceStore.activeTab()?.title]).toEqual([['Late orders', 'orders'], 'Late orders'])
+  })
 })

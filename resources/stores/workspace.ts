@@ -150,6 +150,14 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     changed()
   }
 
+  function openQuery(query: { uuid: string, title: string, body: string }): void {
+    const opened = tabs().find(tab => tab.saved === query.uuid)
+    if (opened)
+      active.set(opened.id)
+    else
+      newQuery(query.body, query.title, query.uuid)
+  }
+
   /** A query to start from, with a limit so a large table does not flood the window. */
   function startingQuery({ schema, name }: TableTarget): string {
     const structure = catalog()
@@ -209,7 +217,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, tabs, active, drafts, looks, activeTab, tableOf, open, connect, refresh, leave, openTable, newQuery, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, tabs, active, drafts, looks, activeTab, tableOf, open, connect, refresh, leave, openTable, newQuery, openQuery, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

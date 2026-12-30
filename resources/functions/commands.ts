@@ -74,6 +74,7 @@ export function shellCommands(): Command[] {
     { id: 'query.history', title: 'History', menu: 'Query', shortcut: 'cmd+y', when: connected, run: () => connected() && componentApi<{ open: () => void }>('qb-history')?.open() },
 
     { id: 'palette.open', title: 'Open Anything…', menu: 'Go', shortcut: 'cmd+p', run: () => componentApi<{ open: () => void }>('qb-palette')?.open() },
+    { id: 'palette.connections', title: 'Switch Connection…', menu: 'Go', shortcut: 'cmd+k', run: () => componentApi<{ open: () => void }>('qb-connections-palette')?.open() },
     { id: 'tab.next', title: 'Next Tab', menu: 'Go', shortcut: 'cmd+shift+]', when: inTab, run: () => step(1) },
     { id: 'tab.previous', title: 'Previous Tab', menu: 'Go', shortcut: 'cmd+shift+[', when: inTab, run: () => step(-1) },
   ]

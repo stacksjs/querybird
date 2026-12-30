@@ -20,15 +20,34 @@ function look(query) {
   componentApi('qb-palette')?.setResults([best('Tables and views', tables, 40), best('Saved queries', queries, 10), best('Connections', connections, 10), best('Commands', commands, query ? 10 : 6)].filter(group => group.items.length), { query })
 }
 
-function go({ table, query, connection, command }, keep) {
+function lookConnections(query) {
+  const current = workspaceStore.connection()?.uuid
+  const connections = connectionsStore.list().filter(({ engine }) => OPENS.includes(engine)).map(connection => ({
+    id: connection.uuid,
+    label: connection.name,
+    icon: 'i-hugeicons-database',
+    detail: [connection.uuid === current ? 'Open' : '', placeOf(connection)].filter(Boolean).join(' · '),
+    value: { connection },
+  }))
+  const extras = current ? [{ id: 'all', label: 'All Connections', icon: 'i-hugeicons-arrow-left-02', value: { leave: true } }] : []
+  const items = rankItems(query, [...connections, ...extras], { limit: 30 }).map(({ item, matches }) => ({ ...item, matches }))
+  componentApi('qb-connections-palette')?.setResults(items.length ? [{ id: 'connections', label: 'Connections', items }] : [], { query })
+}
+
+function go({ table, query, connection, command, leave }, keep) {
   if (table)
     workspaceStore.openTable(table, keep)
   else if (query)
-    workspaceStore.newQuery(query.body, query.title, query.uuid)
-  else if (connection)
-    void workspaceStore.open(connection).catch(error => shellStore.say(error.message))
-  else
+    workspaceStore.openQuery(query)
+  else if (leave)
+    void workspaceStore.leave().then(connectionsStore.load)
+  else if (connection) {
+    if (connection.uuid !== workspaceStore.connection()?.uuid)
+      void workspaceStore.open(connection).catch(error => shellStore.say(error.message))
+  }
+  else {
     shellCommands().find(({ id }) => id === command)?.run()
+  }
 }
 
 const STATUS_ICONS = { ok: 'i-hugeicons-tick-02', failed: 'i-hugeicons-alert-circle', cancelled: 'i-hugeicons-stop', running: 'i-hugeicons-loading-03' }
@@ -58,5 +77,6 @@ async function searchHistory(query) {
 
 <div>
   <QuickPalette id="qb-palette" label="Open anything" placeholder="Tables, queries, connections and commands" @query="look($event.query)" @pick="go($event.item.value, $event.modifiers.mod)" />
+  <QuickPalette id="qb-connections-palette" label="Switch connection" placeholder="Search connections" emptyText="No matching connections" @query="lookConnections($event.query)" @pick="go($event.item.value, $event.modifiers.mod)" />
   <QuickPalette id="qb-history" label="History" placeholder="Search what ran on this connection" emptyText="Nothing here yet" @query="searchHistory($event.query)" @pick="workspaceStore.newQuery($event.item.value.body)" />
 </div>
