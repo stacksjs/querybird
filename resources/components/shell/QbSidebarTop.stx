@@ -35,7 +35,7 @@ function choose() {
     <kbd :text="apple ? '⌘P' : 'Ctrl+P'"></kbd>
   </button>
   <button :show="connection()" ref="switcher" type="button" class="qb-switcher" aria-haspopup="menu" @click="choose()">
-    <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
+    <span class="qb-switcher-icon" :data-badge-color="connection()?.color || ''" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
     <span class="qb-switcher-text">
       <strong :text="connection()?.name ?? ''"></strong>
       <small :text="connection() ? ENGINE_NAMES[connection().engine] : ''" :title="connection() ? placeOf(connection()) : ''"></small>

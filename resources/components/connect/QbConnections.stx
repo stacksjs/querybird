@@ -58,7 +58,7 @@ async function remove() {
   <ul class="qb-connection-list">
     <li :for="connection in shown()" :key="connection.uuid">
       <button type="button" class="qb-connection" :aria-busy="opening() === connection.uuid ? 'true' : 'false'" @click="open(connection)" @contextmenu.prevent="menu({ x: $event.clientX, y: $event.clientY }, connection)">
-        <span class="qb-switcher-icon" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
+        <span class="qb-switcher-icon" :data-badge-color="connection.color || ''" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
         <span class="qb-connection-text">
           <strong :text="connection.name"></strong>
           <small :text="ENGINE_NAMES[connection.engine] + '  ·  ' + placeOf(connection)"></small>

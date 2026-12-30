@@ -1,6 +1,6 @@
 <script client>
 import { guessEnvironment, parseConnectionUrl } from '../../../app/QueryBird/connection-url'
-import { startingAccessMode } from '../../../app/QueryBird/connection'
+import { BADGE_COLORS, startingAccessMode } from '../../../app/QueryBird/connection'
 import { agent } from '../../functions/agent-client'
 import { pickDatabaseFile } from '../../functions/desktop-bridge'
 import { ACCESS_NAMES, DEFAULT_PORTS, ENGINE_NAMES, ENVIRONMENT_NAMES, fileName, OPENS } from '../../functions/places'
@@ -22,11 +22,13 @@ const database = state('')
 const tlsMode = state('prefer')
 const environment = state('local')
 const accessMode = state('confirm')
+const color = state('')
 const busy = state('')
 const problem = state('')
 const result = state('')
 const environments = Object.entries(ENVIRONMENT_NAMES)
 const modes = Object.entries(ACCESS_NAMES)
+const colors = [['', 'Default'], ...BADGE_COLORS.map(name => [name, name[0].toUpperCase() + name.slice(1)])]
 /** The fields that are only guessed until someone chooses. */
 let chosen = new Set()
 
@@ -53,6 +55,7 @@ function show(connection) {
   tlsMode.set(connection?.tls_mode ?? 'prefer')
   environment.set(connection?.environment ?? 'local')
   accessMode.set(connection?.access_mode ?? startingAccessMode('local'))
+  color.set(connection?.color ?? '')
   chosen = new Set(connection ? ['environment', 'accessMode'] : [])
   problem.set('')
   result.set('')
@@ -119,6 +122,7 @@ const form = () => ({
   tlsMode: tlsMode(),
   environment: environment(),
   accessMode: accessMode(),
+  color: color() || null,
 })
 
 async function attempt(what, work) {
@@ -194,6 +198,11 @@ async function browse() {
         <select x-model="accessMode" @change="choose('accessMode')"><option :for="entry in modes" :key="entry[0]" :value="entry[0]" :selected="entry[0] === accessMode()">{{ entry[1] }}</option></select>
       </label>
     </div>
+    <label>Badge color
+      <span class="qb-swatches" role="group" aria-label="Badge color">
+        <button :for="entry in colors" :key="entry[0] || 'default'" type="button" class="qb-swatch" :data-badge-color="entry[0]" :aria-label="entry[1]" :title="entry[1]" :aria-pressed="color() === entry[0] ? 'true' : 'false'" @click="color.set(entry[0])"></button>
+      </span>
+    </label>
     <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
     <p :if="result()" class="qb-good" role="status"><span class="i-hugeicons-tick-02" aria-hidden="true"></span><span :text="result()"></span></p>
     <div class="qb-dialog-buttons">

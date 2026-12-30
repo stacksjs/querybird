@@ -8,9 +8,11 @@ export const TLS_MODES = ['off', 'prefer', 'require', 'verify'] as const
 export const ACCESS_MODES = ['readonly', 'confirm', 'full'] as const
 export const AI_ACCESS = ['off', 'schema', 'rows'] as const
 export const MCP_ACCESS = ['off', 'read', 'write'] as const
+export const BADGE_COLORS = ['teal', 'green', 'amber', 'coral', 'purple', 'slate'] as const
 
 export type Environment = typeof ENVIRONMENTS[number]
 export type AccessMode = typeof ACCESS_MODES[number]
+export type BadgeColor = typeof BADGE_COLORS[number]
 
 /** A value from outside as an environment; anything unrecognised is `unknown`, never `local`. */
 export function environmentOf(value: unknown): Environment {

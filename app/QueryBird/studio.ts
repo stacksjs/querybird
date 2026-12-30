@@ -32,9 +32,11 @@ const library = `
 
 export const studioCss: string = `
 html[data-qb] { color-scheme: light; --qb-radius: ${STUDIO_THEME.radius}px; ${palette('light')}
-  --qb-ok: #18794b; --qb-warn: #8a5a00; --qb-danger: #b3263a; }
+  --qb-ok: #18794b; --qb-warn: #8a5a00; --qb-danger: #b3263a;
+  --qb-badge-teal: #0e7c7b; --qb-badge-green: #1e7d4f; --qb-badge-amber: #b4690e; --qb-badge-coral: #c44536; --qb-badge-purple: #6b46c1; --qb-badge-slate: #4b5563; }
 html[data-qb].dark { color-scheme: dark; ${palette('dark')}
-  --qb-ok: #58c48d; --qb-warn: #e3b341; --qb-danger: #f08592; }
+  --qb-ok: #58c48d; --qb-warn: #e3b341; --qb-danger: #f08592;
+  --qb-badge-teal: #189998; --qb-badge-green: #2c9661; --qb-badge-amber: #c97d1d; --qb-badge-coral: #d4594a; --qb-badge-purple: #805ad5; --qb-badge-slate: #64748b; }
 html[data-qb][data-qb], html[data-qb].dark .dark { ${library} }
 html[data-qb] {
   --qb-hover: color-mix(in srgb, var(--qb-text) 6.5%, transparent);

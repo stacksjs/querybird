@@ -142,6 +142,12 @@ function pin(id, pinned) {
       .qb-app .qb-switcher { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: 10px; text-align: left; }
       .qb-app .qb-switcher:hover { background: var(--qb-hover); }
       .qb-switcher-icon { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: var(--qb-accent-fill); color: var(--qb-accent-text); }
+      .qb-switcher-icon[data-badge-color="teal"] { background: var(--qb-badge-teal); }
+      .qb-switcher-icon[data-badge-color="green"] { background: var(--qb-badge-green); }
+      .qb-switcher-icon[data-badge-color="amber"] { background: var(--qb-badge-amber); }
+      .qb-switcher-icon[data-badge-color="coral"] { background: var(--qb-badge-coral); }
+      .qb-switcher-icon[data-badge-color="purple"] { background: var(--qb-badge-purple); }
+      .qb-switcher-icon[data-badge-color="slate"] { background: var(--qb-badge-slate); }
       .qb-switcher-icon > span { width: 15px; height: 15px; }
       .qb-switcher-text { flex: 1; min-width: 0; line-height: 1.25; }
       .qb-switcher-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -256,6 +262,15 @@ function pin(id, pinned) {
       .qb-good { display: flex; align-items: center; gap: 6px; color: var(--qb-ok); }
       .qb-good > span:first-child { width: 14px; height: 14px; }
       .qb-dialog-buttons { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+      .qb-swatches { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+      .qb-swatch { width: 20px; height: 20px; border-radius: 999px; border: 2px solid transparent; padding: 0; background: var(--qb-accent-fill); cursor: default; }
+      .qb-swatch[data-badge-color="teal"] { background: var(--qb-badge-teal); }
+      .qb-swatch[data-badge-color="green"] { background: var(--qb-badge-green); }
+      .qb-swatch[data-badge-color="amber"] { background: var(--qb-badge-amber); }
+      .qb-swatch[data-badge-color="coral"] { background: var(--qb-badge-coral); }
+      .qb-swatch[data-badge-color="purple"] { background: var(--qb-badge-purple); }
+      .qb-swatch[data-badge-color="slate"] { background: var(--qb-badge-slate); }
+      .qb-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--qb-canvas), 0 0 0 4px var(--qb-text); }
 
       .qb-empty { display: grid; place-content: center; justify-items: center; gap: 6px; flex: 1; padding: 24px; text-align: center; }
       .qb-empty > span { width: 28px; height: 28px; color: var(--qb-muted); }

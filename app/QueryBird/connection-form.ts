@@ -1,7 +1,7 @@
 import type { ConnectionRow } from './connections'
 import type { ConnectionTarget } from './engines/types'
 import Connection from '../Models/Desktop/Connection'
-import { ACCESS_MODES, ENGINES, environmentOf, startingAccessMode, TLS_MODES } from './connection'
+import { ACCESS_MODES, BADGE_COLORS, ENGINES, environmentOf, startingAccessMode, TLS_MODES } from './connection'
 import { findConnection, secretName, targetOf } from './connections'
 import { runtime } from './runtime'
 
@@ -25,7 +25,7 @@ export function columnsOf(form: ConnectionForm) {
     tls_mode: TLS_MODES.find(mode => mode === form.tlsMode) ?? 'prefer',
     environment,
     access_mode: ACCESS_MODES.find(mode => mode === form.accessMode) ?? startingAccessMode(environment),
-    color: text(form.color),
+    color: BADGE_COLORS.find(color => color === form.color) ?? null,
   }
 }
 
