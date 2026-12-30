@@ -1,9 +1,12 @@
 import type { ConnectionTarget } from './engines/types'
 import CatalogSnapshot from '../Models/Desktop/CatalogSnapshot'
+import ChangeOperation from '../Models/Desktop/ChangeOperation'
+import ChangeSet from '../Models/Desktop/ChangeSet'
 import Connection from '../Models/Desktop/Connection'
 import QueryRun from '../Models/Desktop/QueryRun'
 import SavedQuery from '../Models/Desktop/SavedQuery'
 import TableView from '../Models/Desktop/TableView'
+import Transfer from '../Models/Desktop/Transfer'
 import Workspace from '../Models/Desktop/Workspace'
 import WorkspaceTab from '../Models/Desktop/WorkspaceTab'
 import { EngineFailure } from './engines/errors'
@@ -48,6 +51,10 @@ export async function deleteConnection(connection: ConnectionRow): Promise<void>
   if (connection.secret_ref)
     await runtime.secrets.delete(connection.secret_ref)
   const { id } = connection
+  for (const changeSet of ChangeSet.where('connection_id', id).get())
+    ChangeOperation.where('change_set_id', changeSet.id).delete()
+  ChangeSet.where('connection_id', id).delete()
+  Transfer.where('connection_id', id).delete()
   for (const workspace of Workspace.where('connection_id', id).get())
     WorkspaceTab.where('workspace_id', workspace.id).delete()
   Workspace.where('connection_id', id).delete()

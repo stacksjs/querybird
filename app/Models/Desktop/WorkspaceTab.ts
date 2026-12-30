@@ -20,6 +20,7 @@ export default defineModel({
   },
 
   belongsTo: ['Workspace'],
+  hasMany: ['ChangeSet'],
 
   attributes: {
     kind: {

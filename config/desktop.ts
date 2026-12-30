@@ -25,6 +25,7 @@ export default {
     },
     agent: {
       entry: 'app/Desktop/Agent.ts',
+      prepare: 'app/Desktop/Prepare.ts',
       // Every open database runs outside the app, so a query can be stopped and cannot take the window with it.
       processes: { engine: 'app/Desktop/Engine.ts' },
       views: 'resources/desktop',
