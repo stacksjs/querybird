@@ -2,10 +2,13 @@
 @section('content')
 <script server>
 import { DOWNLOAD_ARTIFACTS, DOWNLOAD_VERSION } from '../data/changelog'
+import { highlightCli } from '../data/highlight'
 
 const pageTitle = 'Download QueryBird - macOS, Windows, and Linux'
 const pageDescription = 'Download QueryBird for macOS, Windows, and Linux. Free for every local database.'
 const pageCanonical = 'https://querybird.org/download'
+
+const cliSnippet = highlightCli('buddy db:open orders')
 </script>
 
 <div class="inner-shell">
@@ -18,23 +21,45 @@ const pageCanonical = 'https://querybird.org/download'
   <section class="bento-pane">
     <div class="inner-grid-3">
       @foreach(DOWNLOAD_ARTIFACTS as item)
-        <article class="inner-card">
+        <article class="inner-card" data-qb-platform="{{ item.platform.toLowerCase() }}">
           <div style="display: flex; align-items: center; justify-content: space-between">
             <strong>{{ item.platform }}</strong>
             <span class="{{ item.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
           </div>
-          <span class="engine-status">{{ item.state }}</span>
+          <span class="engine-status" data-qb-platform-badge>{{ item.state }}</span>
           <p style="margin: 0; font-size: 13px; color: var(--bento-muted)">{{ item.arch }} · {{ item.size }}</p>
-          <code style="font: 12px/1.4 var(--bento-mono); color: var(--bento-muted)">{{ item.filename }}</code>
+          <code style="font: 12px/1.4 var(--bento-mono); color: var(--bento-muted); word-break: break-all">{{ item.filename }}</code>
           <span style="font-size: 12px; color: var(--bento-muted)">SHA-256: {{ item.checksum }}</span>
+          <div style="margin-top: auto; padding-top: 8px">
+            <span class="tab-pill" style="display: inline-block; cursor: default; font-size: 12px">Installer links open on release</span>
+          </div>
         </article>
       @endforeach
     </div>
     <p style="margin: 1rem 0 0; font-size: 13px; color: var(--bento-muted)">
-      Version {{ DOWNLOAD_VERSION }}. Public signed installers will be linked here once the first public release is approved.
+      Version {{ DOWNLOAD_VERSION }}. Public signed and notarized installers will be linked here once the first public release is approved.
     </p>
   </section>
 
-  <SiteFooter />
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      <div class="inner-card">
+        <strong>Open directly from a Stacks project</strong>
+        <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">
+          QueryBird registers the <code>querybird://</code> URL scheme and opens local SQLite files when dropped onto the window.
+        </p>
+        <pre class="hero-snippet" style="margin-top: 4px"><code>{!! cliSnippet !!}</code></pre>
+      </div>
+      <div class="inner-card">
+        <strong>System requirements</strong>
+        <ul style="margin: 0; padding-left: 1.15rem; font-size: 13.5px; color: var(--bento-muted); display: grid; gap: 6px">
+          <li>macOS 13 Ventura or newer (Apple Silicon arm64)</li>
+          <li>Windows 10/11 64-bit (WebView2 runtime)</li>
+          <li>Linux x64 with WebKitGTK 4.1</li>
+          <li>Zero external database CLI tools required for SQLite, MySQL, PostgreSQL, Turso, DynamoDB, or Redis</li>
+        </ul>
+      </div>
+    </div>
+  </section>
 </div>
 @endsection

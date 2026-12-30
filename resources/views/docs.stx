@@ -1,64 +1,155 @@
 @extends('site')
 @section('content')
 <script server>
+import { highlightCli, highlightSql } from '../data/highlight'
+
 const pageTitle = 'Documentation - QueryBird'
-const pageDescription = 'Quick start, keyboard shortcuts, safety rules, Stacks CLI integration, and MCP server reference for QueryBird.'
+const pageDescription = 'Quick start, keyboard shortcuts, 10 safety rules, Stacks CLI integration, AI assistant, and MCP server reference for QueryBird.'
 const pageCanonical = 'https://querybird.org/docs'
 
 const shortcuts = [
-  { keys: 'Cmd+P', action: 'Open anything (tables, queries, commands)' },
+  { keys: 'Cmd+P', action: 'Open anything (tables, saved queries, commands)' },
   { keys: 'Cmd+K', action: 'Switch databases' },
-  { keys: 'Cmd+T / Cmd+W', action: 'New query tab / Close current tab' },
+  { keys: 'Cmd+N', action: 'New connection' },
+  { keys: 'Cmd+O', action: 'Open a local SQLite file' },
+  { keys: 'Cmd+T / Cmd+W', action: 'New query tab / Close active tab' },
+  { keys: 'Cmd+Shift+W', action: 'Disconnect and return to Connections' },
+  { keys: 'Cmd+1-9', action: 'Jump directly to tab 1-9 (9 = last tab)' },
+  { keys: 'Cmd+Shift+[ / ]', action: 'Previous / next tab' },
   { keys: 'Cmd+Return', action: 'Run statement at cursor or selection' },
   { keys: 'Cmd+Shift+Return', action: 'Run entire SQL script' },
-  { keys: 'Cmd+.', action: 'Stop running query on the server' },
-  { keys: 'Cmd+S', action: 'Review staged edits or save query' },
-  { keys: 'Cmd+I', action: 'Toggle Row inspector' },
+  { keys: 'Cmd+.', action: 'Cancel running query on the server' },
+  { keys: 'Cmd+F', action: 'Filter rows on active table' },
+  { keys: 'Cmd+Shift+F', action: 'Format SQL in query editor' },
+  { keys: 'Cmd+S / Cmd+Shift+S', action: 'Review staged edits or save query / Save As' },
+  { keys: 'Cmd+E', action: 'Explain query plan without running writes' },
+  { keys: 'Cmd+R', action: 'Refresh current view and catalog' },
+  { keys: 'Cmd+Y', action: 'Open query history' },
+  { keys: 'Cmd+I', action: 'Toggle Row inspector pane' },
   { keys: 'Alt+Shift+B', action: 'Toggle sidebar' },
+  { keys: 'Cmd+,', action: 'Open Settings (General, SSH, AI, MCP, License)' },
   { keys: 'F6', action: 'Cycle keyboard focus across window landmarks' },
 ]
+
+const safetyRules = [
+  '1. Staged edits are reviewed as exact SQL and applied in a single transaction. Every UPDATE/DELETE matches the key and original values, rolling back cleanly if affected !== 1.',
+  '2. Tables with no primary or non-null unique key stay read-only in the grid.',
+  '3. Sharded engines (Vitess, SingleStore) display an explicit partial-transaction warning before applying.',
+  '4. Per-connection access modes: Read only, Ask before writing, and Full. Production connections start read-only.',
+  '5. Read-only mode is enforced at the database session layer where supported (e.g. default_transaction_read_only = on, TRANSACTION READ ONLY, SQLite query_only), plus a SQL policy layer.',
+  '6. AI, MCP, and model code share the same safety path. Every AI/MCP write requires explicit human approval in QueryBird.',
+  '7. UPDATE or DELETE without a WHERE clause always pauses for confirmation, even in Full mode.',
+  '8. 64-bit integers, arbitrary-precision decimals, timestamps, and binary blobs are transmitted and rendered without JS float rounding.',
+  '9. AI assistants default to Structure only (zero row data leaves your computer). Row sampling is opt-in per connection.',
+  '10. Columns marked hidden, sensitive, or encrypted stay masked across grids, query results, exports, AI, and MCP until explicitly revealed.',
+]
+
+const cliDeepLink = highlightCli('buddy db:open orders\nopen "querybird://open?project=/path/to/app&table=orders"')
+const mcpExample = highlightSql(`-- POST http://127.0.0.1:<port>/api/desktop/mcp\n-- Header: Authorization: Bearer qb_mcp_<token>\n-- Tools: list_connections, describe_schema, run_read_query, run_write_query`)
 </script>
 
 <div class="inner-shell">
   <PageHeading
     current="Docs"
     title="QueryBird Documentation"
-    summary="Keyboard shortcuts, safety guarantees, Stacks CLI integration, and local MCP configuration."
+    summary="Getting started, all keyboard shortcuts, the 10 safety guarantees, Stacks integration, AI BYOK setup, and the local MCP server."
   />
 
-  <section class="bento-pane">
+  <section class="bento-pane" id="getting-started">
+    <div class="inline-lead-group">
+      <h2>Quick start.</h2>
+      <p class="inline-lead-muted"> Connect in seconds without hunting for credentials.</p>
+    </div>
+    <div class="inner-grid-3">
+      <div class="inner-card">
+        <strong>Drop a file</strong>
+        <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">Drag any <code>.sqlite</code> or <code>.db</code> file onto QueryBird to open it immediately.</p>
+      </div>
+      <div class="inner-card">
+        <strong>Paste a URL or .env</strong>
+        <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">Click <strong>Paste URL</strong> and drop in a <code>DATABASE_URL</code>, <code>libsql://</code>, <code>rediss://</code>, or multi-line <code>.env</code> block.</p>
+      </div>
+      <div class="inner-card">
+        <strong>Click a Stacks project</strong>
+        <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">Local Stacks projects appear automatically with models, relations, migrations, and Tinker wired in.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="bento-pane" id="shortcuts">
     <div class="inline-lead-group">
       <h2>Keyboard shortcuts.</h2>
       <p class="inline-lead-muted"> Use Ctrl instead of Cmd on Windows and Linux.</p>
     </div>
-    <table class="inner-table">
-      <thead>
-        <tr>
-          <th>Shortcut</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        @foreach(shortcuts as sc)
+    <div class="inner-table-wrap">
+      <table class="inner-table">
+        <thead>
           <tr>
-            <td><code style="font: 12.5px var(--bento-mono)">{{ sc.keys }}</code></td>
-            <td>{{ sc.action }}</td>
+            <th>Shortcut</th>
+            <th>Action</th>
           </tr>
-        @endforeach
-      </tbody>
-    </table>
-  </section>
-
-  <section class="bento-pane">
-    <div class="inline-lead-group">
-      <h2>Local MCP server.</h2>
-      <p class="inline-lead-muted"> Off by default until you create a token and enable MCP per connection.</p>
+        </thead>
+        <tbody>
+          @foreach(shortcuts as sc)
+            <tr>
+              <td><code style="font: 12.5px var(--bento-mono)">{{ sc.keys }}</code></td>
+              <td>{{ sc.action }}</td>
+            </tr>
+          @endforeach
+        </tbody>
+      </table>
     </div>
-    <p style="margin: 0; color: var(--bento-muted)">
-      Create a read or write token in <strong>Settings -> MCP</strong>, enable MCP on the connections you want external agents to reach, and send JSON-RPC 2.0 requests to <code>/api/desktop/mcp</code> with <code>Authorization: Bearer qb_mcp_...</code>.
-    </p>
   </section>
 
-  <SiteFooter />
+  <section class="bento-pane" id="safety">
+    <div class="inline-lead-group">
+      <h2>Ten safety rules.</h2>
+      <p class="inline-lead-muted"> Built into the desktop agent from the first line of code.</p>
+    </div>
+    <ul style="margin: 0; padding-left: 1.15rem; display: grid; gap: 8px; color: var(--bento-muted); font-size: 14px">
+      @foreach(safetyRules as rule)
+        <li>{{ rule }}</li>
+      @endforeach
+    </ul>
+  </section>
+
+  <section class="bento-pane" id="stacks-cli">
+    <div class="inline-lead-group">
+      <h2>Stacks CLI &amp; deep links.</h2>
+      <p class="inline-lead-muted"> Jump straight from your terminal to a table or model.</p>
+    </div>
+    <p style="margin: 0 0 10px; color: var(--bento-muted)">
+      QueryBird registers the <code>querybird://</code> scheme so <code>buddy db:open [table]</code> opens the matching project connection and table directly. Inside a Stacks workspace, switch between <strong>Raw SQL</strong> and <strong>Model</strong> editing (via <code>buddy tinker --serve</code>), inspect <strong>Migrations</strong>, <strong>Queue</strong>, <strong>Slow queries</strong>, <strong>Audit</strong>, and <strong>Tinker</strong>, or turn column additions into generated migrations.
+    </p>
+    <div class="code-card">
+      <div class="code-card-head">CLI &amp; deep links</div>
+      <pre><code>{!! cliDeepLink !!}</code></pre>
+    </div>
+  </section>
+
+  <section class="bento-pane" id="mcp">
+    <div class="inline-lead-group">
+      <h2>Local MCP server &amp; AI BYOK.</h2>
+      <p class="inline-lead-muted"> Off by default; opt-in per connection with SHA-256 tokens.</p>
+    </div>
+    <div class="inner-grid-2" style="margin-bottom: 12px">
+      <div class="inner-card">
+        <strong>MCP JSON-RPC 2.0</strong>
+        <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">
+          Enable the local MCP server in <strong>Settings -> MCP</strong>, create a read or write token (optionally scoped to specific connections), and enable MCP per connection. Supports <code>initialize</code>, <code>notifications/initialized</code>, <code>ping</code>, <code>resources/list</code>, <code>resources/read</code>, <code>tools/list</code>, and <code>tools/call</code>. Write proposals are staged for human approval in QueryBird.
+        </p>
+      </div>
+      <div class="inner-card">
+        <strong>AI Assistant (BYOK)</strong>
+        <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">
+          Store your own Anthropic or OpenAI key in the OS keychain via <strong>Settings -> AI</strong>, or point at local Ollama (<code>http://127.0.0.1:11434</code>). Default visibility is <strong>Structure only</strong>; masked columns are never sent even when row sampling is enabled.
+        </p>
+      </div>
+    </div>
+    <div class="code-card">
+      <div class="code-card-head">MCP endpoint</div>
+      <pre><code>{!! mcpExample !!}</code></pre>
+    </div>
+  </section>
 </div>
 @endsection

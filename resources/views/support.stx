@@ -6,6 +6,7 @@ import { HOME_FAQS } from '../data/home'
 const pageTitle = 'Support - QueryBird'
 const pageDescription = 'Get help with QueryBird, report a database engine bug, or request a new database engine.'
 const pageCanonical = 'https://querybird.org/support'
+const pageHasFaqs = true
 </script>
 
 <div class="inner-shell">
@@ -29,30 +30,6 @@ const pageCanonical = 'https://querybird.org/support'
     </div>
   </section>
 
-  <section class="bento-pane">
-    <div class="inline-lead-group">
-      <h2>Request a database engine.</h2>
-      <p class="inline-lead-muted"> Requests are recorded via POST /api/engine-requests.</p>
-    </div>
-    <form action="/api/engine-requests" method="post" style="display: grid; gap: 10px; max-width: 30rem">
-      <label style="display: grid; gap: 4px; font-size: 13px">
-        <span>Database engine</span>
-        <input name="engine" type="text" required placeholder="ClickHouse, DuckDB, SQL Server..." style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane-2); color: inherit">
-      </label>
-      <label style="display: grid; gap: 4px; font-size: 13px">
-        <span>Email</span>
-        <input name="email" type="email" required placeholder="you@example.com" style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane-2); color: inherit">
-      </label>
-      <label style="display: grid; gap: 4px; font-size: 13px">
-        <span>Note (optional)</span>
-        <input name="note" type="text" placeholder="How you plan to use it" style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane-2); color: inherit">
-      </label>
-      <div>
-        <button type="submit" class="qb-cta-btn qb-cta-btn--main" style="cursor: pointer">Request Engine</button>
-      </div>
-    </form>
-  </section>
-
-  <SiteFooter />
+  <EngineRequestForm />
 </div>
 @endsection

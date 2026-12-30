@@ -51,22 +51,24 @@ const capabilities = [
       <h2>Everything declared in your model.</h2>
       <p class="inline-lead-muted"> Reflected immediately without extra configuration.</p>
     </div>
-    <table class="inner-table">
-      <thead>
-        <tr>
-          <th>Declared in the model</th>
-          <th>In QueryBird</th>
-        </tr>
-      </thead>
-      <tbody>
-        @foreach(capabilities as item)
+    <div class="inner-table-wrap">
+      <table class="inner-table">
+        <thead>
           <tr>
-            <td><strong>{{ item.declared }}</strong></td>
-            <td style="color: var(--bento-muted)">{{ item.behavior }}</td>
+            <th>Declared in the model</th>
+            <th>In QueryBird</th>
           </tr>
-        @endforeach
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @foreach(capabilities as item)
+            <tr>
+              <td><strong>{{ item.declared }}</strong></td>
+              <td style="color: var(--bento-muted)">{{ item.behavior }}</td>
+            </tr>
+          @endforeach
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <section class="bento-pane">
@@ -85,6 +87,5 @@ const capabilities = [
   </section>
 
   <SiteCta />
-  <SiteFooter />
 </div>
 @endsection

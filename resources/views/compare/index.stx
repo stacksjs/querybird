@@ -28,6 +28,5 @@ const pageCanonical = 'https://querybird.org/compare'
   </section>
 
   <SiteCta />
-  <SiteFooter />
 </div>
 @endsection

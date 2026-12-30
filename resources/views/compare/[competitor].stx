@@ -41,29 +41,30 @@ const pageCanonical = `https://querybird.org/compare/${comp.slug}`
   </section>
 
   <section class="bento-pane">
-    <table class="inner-table">
-      <thead>
-        <tr>
-          <th>Area</th>
-          <th>QueryBird</th>
-          <th>{{ comp.name }}</th>
-          <th>Source</th>
-        </tr>
-      </thead>
-      <tbody>
-        @foreach(comp.rows as row)
+    <div class="inner-table-wrap">
+      <table class="inner-table">
+        <thead>
           <tr>
-            <td><strong>{{ row.topic }}</strong></td>
-            <td>{{ row.querybird }}</td>
-            <td style="color: var(--bento-muted)">{{ row.competitor }}</td>
-            <td style="font-size: 12px; color: var(--bento-muted)">{{ row.source }}</td>
+            <th>Area</th>
+            <th>QueryBird</th>
+            <th>{{ comp.name }}</th>
+            <th>Source</th>
           </tr>
-        @endforeach
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          @foreach(comp.rows as row)
+            <tr>
+              <td><strong>{{ row.topic }}</strong></td>
+              <td>{{ row.querybird }}</td>
+              <td style="color: var(--bento-muted)">{{ row.competitor }}</td>
+              <td style="font-size: 12px; color: var(--bento-muted)">{{ row.source }}</td>
+            </tr>
+          @endforeach
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <SiteCta />
-  <SiteFooter />
 </div>
 @endsection

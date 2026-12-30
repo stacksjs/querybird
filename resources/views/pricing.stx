@@ -6,6 +6,25 @@ import { PRICING_CARDS } from '../data/home'
 const pageTitle = 'Pricing - QueryBird'
 const pageDescription = 'Free for local databases forever. Pay once for Pro ($39) or Lifetime ($149).'
 const pageCanonical = 'https://querybird.org/pricing'
+
+const planMatrix = [
+  { capability: 'All 8 database families locally', local: 'Included', pro: 'Included', lifetime: 'Included' },
+  { capability: 'Tabs, windows, filters & saved queries', local: 'Unlimited', pro: 'Unlimited', lifetime: 'Unlimited' },
+  { capability: 'Staged SQL review, rollback & undo', local: 'Included', pro: 'Included', lifetime: 'Included' },
+  { capability: 'Local Stacks discovery, models & Tinker', local: 'Included', pro: 'Included', lifetime: 'Included' },
+  { capability: 'Remote servers, SSH tunnels & cloud targets', local: '-', pro: 'Included', lifetime: 'Included' },
+  { capability: 'AI assistant (BYOK: Anthropic, OpenAI, Ollama)', local: '-', pro: 'Included', lifetime: 'Included' },
+  { capability: 'Opt-in local MCP server & scoped tokens', local: '-', pro: 'Included', lifetime: 'Included' },
+  { capability: 'Schema diagram SVG export', local: '-', pro: 'Included', lifetime: 'Included' },
+  { capability: 'Activated devices', local: 'Unlimited local', pro: '2 devices', lifetime: '4 devices' },
+  { capability: 'Updates', local: 'Included', pro: '12 months (keep forever)', lifetime: 'Lifetime' },
+]
+
+const pricingFaqs = [
+  { q: 'What happens after 12 months on Pro?', a: 'You keep every version of QueryBird released during your 12-month update window forever. Renewing is optional and only needed for newer updates.' },
+  { q: 'Does QueryBird work offline?', a: 'Yes. Licensed devices verify cryptographically with an offline grace window, and local databases never require a network connection or account.' },
+  { q: 'Can I move my license to a new laptop?', a: 'Yes. Deactivate a device in Settings -> License (or from the Account portal once checkout opens) to free up the seat immediately.' },
+]
 </script>
 
 <div class="inner-shell">
@@ -39,6 +58,49 @@ const pageCanonical = 'https://querybird.org/pricing'
     </div>
   </section>
 
-  <SiteFooter />
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Plan comparison.</h2>
+      <p class="inline-lead-muted"> Every local feature stays free with zero artificial caps.</p>
+    </div>
+    <div class="inner-table-wrap">
+      <table class="inner-table">
+        <thead>
+          <tr>
+            <th>Capability</th>
+            <th>Local (Free)</th>
+            <th>Pro ($39)</th>
+            <th>Lifetime ($149)</th>
+          </tr>
+        </thead>
+        <tbody>
+          @foreach(planMatrix as row)
+            <tr>
+              <td><strong>{{ row.capability }}</strong></td>
+              <td>{{ row.local }}</td>
+              <td>{{ row.pro }}</td>
+              <td>{{ row.lifetime }}</td>
+            </tr>
+          @endforeach
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Licensing questions.</h2>
+    </div>
+    <div class="faq-list">
+      @foreach(pricingFaqs as item)
+        <details name="pricing-faq">
+          <summary>{{ item.q }}</summary>
+          <p>{{ item.a }}</p>
+        </details>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteCta />
 </div>
 @endsection

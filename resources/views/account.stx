@@ -18,18 +18,31 @@ const pageCanonical = 'https://querybird.org/account'
       <div class="inner-card">
         <strong>Already have a license key?</strong>
         <p style="margin: 0; font-size: 14px; color: var(--bento-muted)">
-          Open QueryBird, press <code>Cmd+,</code> (or <code>Ctrl+,</code>), open the <strong>License</strong> tab, and paste your <code>QBPRO-...</code> or <code>QBLIFE-...</code> key.
+          Open QueryBird, press <code>Cmd+,</code> (or <code>Ctrl+,</code>), open the <strong>License</strong> tab, and paste your <code>QBPRO-...</code> or <code>QBLIFE-...</code> key. Keys are kept in your OS keychain with offline grace support.
         </p>
+        <form data-qb-license-checker style="display: grid; gap: 8px; margin-top: 6px">
+          <label style="display: grid; gap: 4px; font-size: 12.5px; color: var(--bento-muted)">
+            <span>Check license key format</span>
+            <input name="licenseKey" type="text" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" style="height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane); color: inherit; font-family: var(--bento-mono); font-size: 12.5px">
+          </label>
+          <div>
+            <button type="submit" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px; cursor: pointer">Verify Format</button>
+          </div>
+          <p class="form-status" data-qb-license-result role="status" aria-live="polite"></p>
+        </form>
       </div>
       <div class="inner-card">
         <strong>Checkout opens with public release</strong>
         <p style="margin: 0; font-size: 14px; color: var(--bento-muted)">
-          Local databases remain free forever with no account required. Sign-in and license management will activate when public checkout launches.
+          Local databases remain free forever with no account required. Sign-in, device seat release, renewals, and invoices activate here when public Pro checkout opens.
         </p>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 8px">
+          <a href="/pricing" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px">View Pricing</a>
+          <a href="/download" class="qb-cta-btn qb-cta-btn--main" style="height: 2.15rem; font-size: 12.5px">Download Free</a>
+          <a href="/support" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px">Support</a>
+        </div>
       </div>
     </div>
   </section>
-
-  <SiteFooter />
 </div>
 @endsection

@@ -30,7 +30,5 @@ const pageCanonical = 'https://querybird.org/changelog'
       </article>
     @endforeach
   </section>
-
-  <SiteFooter />
 </div>
 @endsection

@@ -2,7 +2,7 @@
 @section('content')
 <script server>
 import { ENGINE_CARDS } from '../data/engines'
-import { highlightCli, highlightSql, highlightTs } from '../data/highlight'
+import { escapeHtml, highlightCli, highlightSql, highlightTs } from '../data/highlight'
 import {
   COMPARISON_LINKS,
   EXPLORER_TABS,
@@ -15,11 +15,13 @@ import {
   WORKFLOW_STEPS,
 } from '../data/home'
 
+const pageHasFaqs = true
+
 const heroWindow = HERO_WINDOW_CUES.map(cue => ({
   ...cue,
   chars: cue.text.length,
   durMs: cue.typed ? 560 : 280,
-  html: cue.kind === 'sql' ? highlightSql(cue.text) : highlightCli(cue.text),
+  html: cue.kind === 'sql' ? highlightSql(cue.text) : escapeHtml(cue.text),
 }))
 
 const heroModel = HERO_MODEL_LINES.map(row => ({
@@ -41,10 +43,16 @@ const snippetHtml = highlightCli('buddy db:open orders')
     <input type="checkbox" id="hero-pause" class="hero-pause-input" aria-label="Pause hero animation">
 
     <div class="bento-pane hero-pitch">
-      <span class="hero-pill">
-        <span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
-        Free for local databases
-      </span>
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap">
+        <span class="site-brand" style="font-size: 14px">
+          <img src="/images/logo-querybird.svg" alt="" width="24" height="24" style="border-radius: 6px">
+          <span>QueryBird</span>
+        </span>
+        <span class="hero-pill">
+          <span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
+          Free for local databases
+        </span>
+      </div>
 
       <div class="hero-pitch-main">
         <h1 class="hero-title">The database app that knows your models.</h1>
@@ -72,7 +80,7 @@ const snippetHtml = highlightCli('buddy db:open orders')
     </div>
 
     <div class="bento-pane hero-backdrop hero-desktop-card">
-      <label for="hero-pause" class="hero-pause-btn"></label>
+      <label for="hero-pause" class="hero-pause-btn" aria-label="Pause or play hero animation"></label>
       <div class="demo-window" role="img" aria-label="QueryBird workspace editing shop orders with state validation and SQL review">
         <div class="demo-chrome">
           <span class="demo-dot"></span>
@@ -109,7 +117,7 @@ const snippetHtml = highlightCli('buddy db:open orders')
               class="model-line {{ row.tone ? 'model-glow model-glow--' + row.tone : '' }}"
               style="{{ row.highlightAtMs ? '--delay: ' + row.highlightAtMs + 'ms' : '' }}"
             >
-              <span class="model-ln">{{ row.line }}</span>
+              <span class="model-ln" aria-hidden="true">{{ row.line }}</span>
               <span>{!! row.html !!}</span>
             </div>
           @endforeach
@@ -132,7 +140,7 @@ const snippetHtml = highlightCli('buddy db:open orders')
       <input type="radio" name="qb-explorer" id="exp-{{ tab.id }}" class="tab-radio" {{ idx === 0 ? 'checked' : '' }}>
     @endforeach
 
-    <div class="tab-pills" role="tablist">
+    <div class="tab-pills" role="group" aria-label="Feature areas">
       @foreach(explorer as tab)
         <label for="exp-{{ tab.id }}" class="tab-pill">{{ tab.label }}</label>
       @endforeach
@@ -148,6 +156,9 @@ const snippetHtml = highlightCli('buddy db:open orders')
                 <li>{{ fact }}</li>
               @endforeach
             </ul>
+            <div>
+              <a href="{{ tab.href }}" style="font-size: 13.5px; font-weight: 550; color: var(--bento-accent); text-decoration: none">Explore {{ tab.label }} -></a>
+            </div>
           </div>
           <div class="code-card">
             <div class="code-card-head">{{ tab.panelTitle }}</div>
@@ -234,13 +245,13 @@ const snippetHtml = highlightCli('buddy db:open orders')
       </div>
       <div style="display: grid; gap: 10px">
         @foreach(PLATFORMS as platform)
-          <div class="engine-card" style="display: flex; align-items: center; justify-content: space-between">
+          <a href="/download" class="engine-card" style="display: flex; align-items: center; justify-content: space-between; text-decoration: none; color: inherit">
             <span style="display: inline-flex; align-items: center; gap: 8px">
               <span class="{{ platform.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
               <strong>{{ platform.name }}</strong>
             </span>
             <span class="engine-status">{{ platform.state }}</span>
-          </div>
+          </a>
         @endforeach
       </div>
     </div>
@@ -261,7 +272,11 @@ const snippetHtml = highlightCli('buddy db:open orders')
                 <li>{{ feat }}</li>
               @endforeach
             </ul>
-            <span style="margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 550; color: var(--bento-accent)">{{ plan.ctaLabel }}</span>
+            @if(plan.priceCents === 0)
+              <a href="/download" style="margin-top: auto; padding-top: 8px; font-size: 12.5px; font-weight: 600; color: var(--bento-accent); text-decoration: none">{{ plan.ctaLabel }} -></a>
+            @else
+              <a href="/pricing" style="margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 550; color: var(--bento-muted); text-decoration: none">{{ plan.ctaLabel }}</a>
+            @endif
           </article>
         @endforeach
       </div>
@@ -308,7 +323,7 @@ const snippetHtml = highlightCli('buddy db:open orders')
           <p class="inline-lead-muted"> Open a SQLite file, paste a DATABASE_URL, or click any Stacks project.</p>
         </div>
         <div class="hero-actions">
-          <a href="#download" class="qb-cta-btn qb-cta-btn--main">
+          <a href="/download" class="qb-cta-btn qb-cta-btn--main">
             <span>Download QueryBird</span>
             <span class="qb-cta-arrow" aria-hidden="true"><span class="i-hugeicons-arrow-right-01"></span></span>
           </a>
@@ -325,7 +340,5 @@ const snippetHtml = highlightCli('buddy db:open orders')
       </div>
     </div>
   </section>
-
-  <SiteFooter />
 </div>
 @endsection

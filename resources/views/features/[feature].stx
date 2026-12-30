@@ -68,6 +68,5 @@ const relatedItems = feature.related.map(r => featureBySlug(r)).filter(Boolean)
   @endif
 
   <SiteCta />
-  <SiteFooter />
 </div>
 @endsection

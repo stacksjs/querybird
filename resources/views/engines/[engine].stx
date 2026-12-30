@@ -46,6 +46,5 @@ const sampleHtml = highlightSql(eng.sampleSql)
   <ProductShot :title="eng.name + ' sample query'" :html="sampleHtml" />
 
   <SiteCta />
-  <SiteFooter />
 </div>
 @endsection

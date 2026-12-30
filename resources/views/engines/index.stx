@@ -31,7 +31,7 @@ const pageCanonical = 'https://querybird.org/engines'
     </div>
   </section>
 
+  <EngineRequestForm />
   <SiteCta />
-  <SiteFooter />
 </div>
 @endsection

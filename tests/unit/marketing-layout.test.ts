@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { formatPlanPrice, PLANS } from '../../app/Billing/plans'
+import appConfig from '../../config/app'
 import { CHANGELOG, DOWNLOAD_ARTIFACTS } from '../../resources/data/changelog'
 import { competitorBySlug, COMPETITORS } from '../../resources/data/competitors'
 import { ENGINE_CARDS, engineBySlug } from '../../resources/data/engines'
@@ -134,7 +135,7 @@ describe('Phase 6 marketing site contracts (Section 13.5 & 16)', () => {
         hrefs.add(m[1]!)
     }
     for (const href of hrefs) {
-      if (href.startsWith('/images/'))
+      if (href.startsWith('/images/') || href === '/site.webmanifest')
         expect(existsSync(join(root, 'public', href))).toBe(true)
       else
         expect(routeExists(href)).toBe(true)
@@ -148,6 +149,19 @@ describe('Phase 6 marketing site contracts (Section 13.5 & 16)', () => {
     expect(logo).toContain('<svg')
     expect(og).toContain('QueryBird')
     expect(og).toContain('<svg')
+    expect(existsSync(resolve(root, 'public/images/og-querybird.png'))).toBe(true)
+
+    // Web manifest & SEO sitemap completeness
+    const manifest = JSON.parse(readFileSync(resolve(root, 'public/site.webmanifest'), 'utf8')) as { name: string }
+    expect(manifest.name).toBe('QueryBird')
+    expect(appConfig.description.length).toBeGreaterThan(10)
+    expect(appConfig.seo?.sitemap?.include?.length).toBe(FEATURES.length + ENGINE_CARDS.length + USE_CASES.length + COMPETITORS.length)
+
+    // Focus-visible accessibility & Lifetime offer in JSON-LD
+    expect(homeCss).toContain(':focus-visible')
+    expect(homeCss).toContain('.inner-table-wrap')
+    const ld = buildHomeStructuredData()
+    expect((ld[0] as { offers: unknown[] }).offers).toHaveLength(3)
   })
 
   test('server syntax highlighters escape HTML tags safely', () => {
