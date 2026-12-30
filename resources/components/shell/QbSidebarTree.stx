@@ -37,6 +37,7 @@ effect(() => {
     ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries(), {
         isStacksProject: Boolean(workspaceStore.project()),
         categories: workspaceStore.modelCategories(),
+        favorites: workspaceStore.favorites(),
       })
     : connectionGroups(connectionsStore.list())
   const groups = connected() ? filterTreeGroups(rawGroups, filterText()) : rawGroups
@@ -47,7 +48,16 @@ effect(() => {
     return
   tree()?.setSelected(selected())
 })
-onMount(() => nextTick(() => ready.set(true)))
+onMount(() => {
+  shellStore.actions['focus-sidebar-filter'] = () => {
+    shellStore.sidebarOpen.set(true)
+    nextTick(() => {
+      filterInput.current?.focus()
+      filterInput.current?.select?.()
+    })
+  }
+  nextTick(() => ready.set(true))
+})
 
 function open({ item, keep }) {
   const { kind, schema, name } = item.value
@@ -92,14 +102,17 @@ function menu({ item, x, y }) {
     return
   }
   const model = workspaceStore.modelOf(name)
+  const target = { schema: schema ?? '', name }
+  const starred = workspaceStore.isFavorite(target)
   shellStore.menu({ x, y }, [
-    { label: 'Open', run: () => workspaceStore.openTable({ schema, name }, true) },
-    { label: 'Structure', run: () => workspaceStore.openStructure({ schema, name }) },
+    { label: 'Open', run: () => workspaceStore.openTable(target, true) },
+    { label: 'Structure', run: () => workspaceStore.openStructure(target) },
+    { label: starred ? 'Remove from Favorites' : 'Add to Favorites', run: () => { const added = workspaceStore.toggleFavorite(target); shellStore.say(added ? `Added ${name} to Favorites.` : `Removed ${name} from Favorites.`) } },
     ...(model ? [
       { label: `Open Model (${model.name}.ts)`, run: () => openModelFile(name) },
       { label: `Copy as ${model.name}.all()`, run: () => void copyText(`${model.name}.orderByDesc('${model.primaryKey}').limit(50).get()`).then(ok => shellStore.say(ok ? 'Copied model query.' : 'Could not copy to the clipboard.')) },
     ] : []),
-    { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery({ schema, name })) },
+    { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery(target)) },
     { separator: true },
     { label: 'Copy Name', run: () => void copyText(name).then(ok => ok && shellStore.say(`Copied "${name}".`)) },
   ])

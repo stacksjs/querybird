@@ -75,6 +75,17 @@ describe('the sidebar', () => {
     ])
     expect(filterTreeGroups(groups, 'audit event').map(g => g.items.map(i => i.label))).toEqual([['order_events']])
   })
+
+  test('favorite tables render in a top Favorites group above Tables', () => {
+    const catalog = { schema: 'public', tables: [table('public', 'orders'), table('public', 'users'), table('audit', 'logs')] } as unknown as Catalog
+    const groups = databaseGroups(catalog, [], { isStacksProject: false, favorites: ['table:public:users', 'table:audit:logs', 'table:public:missing'] })
+    expect(groups[0]!.label).toBe('Favorites')
+    expect(groups[0]!.expanded).toBe(true)
+    expect(groups[0]!.items.map(i => [i.label, i.icon])).toEqual([
+      ['users', 'i-hugeicons-star'],
+      ['logs', 'i-hugeicons-star'],
+    ])
+  })
 })
 
 test('settings keep only values that make sense', () => {

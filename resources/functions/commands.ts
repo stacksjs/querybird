@@ -126,9 +126,11 @@ export function shellCommands(): Command[] {
 
     { id: 'refresh', title: 'Refresh', menu: 'View', shortcut: 'cmd+r', when: connected, run: () => refresh() },
     { id: 'filter', title: 'Filter Rows', menu: 'View', shortcut: 'cmd+f', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('filter') },
+    { id: 'sidebar.filter', title: 'Filter Tables in Sidebar', menu: 'View', shortcut: 'cmd+shift+l', when: connected, run: act('focus-sidebar-filter') },
     { id: 'table.toggle-structure', title: 'Toggle Data and Structure', menu: 'View', shortcut: 'cmd+shift+d', when: () => { const k = workspaceStore.activeTab()?.kind; return k === 'table' || k === 'structure' }, run: () => toggleDataStructure() },
     { id: 'sidebar.toggle', title: 'Show or Hide Sidebar', menu: 'View', hint: 'Alt+Shift+B', run: () => shellStore.sidebarOpen.set(!shellStore.sidebarOpen()) },
     { id: 'inspector.toggle', title: 'Show or Hide Row Details', menu: 'View', shortcut: 'cmd+i', run: () => shellStore.inspectorOpen.set(!shellStore.inspectorOpen()) },
+    { id: 'assistant.toggle', title: 'Show or Hide AI Assistant', menu: 'View', shortcut: 'cmd+shift+a', when: connected, run: () => connected() && shellStore.assistantOpen.set(!shellStore.assistantOpen()) },
     { id: 'server.processes', title: 'Server Processes and Users', menu: 'View', when: connected, run: () => connected() && workspaceStore.openProcesses() },
 
     { id: 'query.run', title: 'Run Statement', menu: 'Query', hint: 'Mod+Enter', when: inQuery, run: act('run') },

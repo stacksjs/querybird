@@ -5,7 +5,7 @@ import { formatSql } from '../../../app/QueryBird/sql/format'
 import { quoteName, quoteTable, selectSql } from '../../../app/QueryBird/sql/select'
 import { isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/model-rules'
 import { agent } from '../../functions/agent-client'
-import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
+import { cellMeta, cellText, formatCsvRow, gridColumns } from '../../functions/cell-format'
 import { copyText, haptic } from '../../functions/desktop-bridge'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
@@ -450,6 +450,60 @@ function copyRowInsert(session, row) {
     .then(ok => shellStore.say(ok ? 'Copied row as SQL INSERT.' : 'Could not copy to the clipboard.'))
 }
 
+function copyRowCsv(session, row) {
+  const header = formatCsvRow(session.columns.map(c => c.name))
+  const line = formatCsvRow(session.columns.map((_, i) => cellText(row[i])))
+  void copyText(`${header}\n${line}`)
+    .then(ok => shellStore.say(ok ? 'Copied row as CSV.' : 'Could not copy to the clipboard.'))
+}
+
+function copyRowUpdate(session, row) {
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  const table = quoteTable({ schema: session.table.schema || null, name: session.table.name }, dialect)
+  const keySet = new Set(session.key)
+  const sets = session.columns
+    .map((c, i) => keySet.has(c.name) ? null : `${quoteName(c.name, dialect)} = ${sqlLiteral(cellText(row[i]), c.kind, dialect)}`)
+    .filter(Boolean)
+    .join(', ')
+  const whereClause = session.key
+    .map((k) => {
+      const idx = session.columns.findIndex(c => c.name === k)
+      if (idx < 0)
+        return null
+      const val = cellText(row[idx])
+      return val === null ? `${quoteName(k, dialect)} IS NULL` : `${quoteName(k, dialect)} = ${sqlLiteral(val, session.columns[idx].kind, dialect)}`
+    })
+    .filter(Boolean)
+    .join(' AND ')
+  const sql = `UPDATE ${table} SET ${sets || `${quoteName(session.columns[0].name, dialect)} = ${sqlLiteral(cellText(row[0]), session.columns[0].kind, dialect)}`}${whereClause ? ` WHERE ${whereClause}` : ''};`
+  void copyText(sql).then(ok => shellStore.say(ok ? 'Copied row as SQL UPDATE.' : 'Could not copy to the clipboard.'))
+}
+
+function copyCellWhere(name, kind, value) {
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  const col = quoteName(name, dialect)
+  const expr = value === null ? `${col} IS NULL` : `${col} = ${sqlLiteral(value, kind, dialect)}`
+  void copyText(expr).then(ok => shellStore.say(ok ? `Copied ${expr}` : 'Could not copy to the clipboard.'))
+}
+
+function revertRowChanges(session, row) {
+  if (!session.key.length)
+    return
+  const tableKey = `${session.table.schema || ''}\n${session.table.name}`
+  const sig = session.key.map((col) => {
+    const idx = session.columns.findIndex(c => c.name === col)
+    return `${col}=${idx >= 0 ? (cellText(row[idx]) ?? 'NULL') : 'NULL'}`
+  }).join('&')
+  const updId = `update:${tableKey}:${sig}`
+  const delId = `delete:${tableKey}:${sig}`
+  if (changesStore.entryById(updId))
+    changesStore.remove(updId)
+  if (changesStore.entryById(delId))
+    changesStore.remove(delId)
+  haptic('selection')
+  shellStore.say('Reverted staged changes for this row.')
+}
+
 function duplicateRow(session, row) {
   const after = {}
   session.columns.forEach((col, i) => {
@@ -591,17 +645,23 @@ function cellMenu({ row, rowIndex, column, x, y }) {
   const text = cellText(value)
   const short = text === null ? 'NULL' : text.length > 24 ? `${text.slice(0, 24)}…` : text || 'empty'
   const editable = Boolean(session && isWritable() && session.key.length)
+  const overlay = session ? buildStagedOverlay(session) : null
+  const rowHasStaged = Boolean(overlay?.stateOf(row, columnIndex))
   shellStore.menu({ x, y }, [
     ...(editable ? [{ label: `Edit ${name}`, shortcut: 'Enter', disabled: text === MASKED_PLACEHOLDER, run: () => startInlineCellEdit(rowIndex, columnIndex) }, { separator: true }] : []),
     { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
     { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
+    ...(whole ? [{ label: `Copy WHERE ${name} ${text === null ? 'IS NULL' : '= …'}`, run: () => copyCellWhere(name, kind, text) }] : []),
     ...(session ? [
       { label: 'Copy Row as JSON', run: () => copyRowJson(session, row) },
+      { label: 'Copy Row as CSV', run: () => copyRowCsv(session, row) },
       { label: 'Copy Row as SQL INSERT', run: () => copyRowInsert(session, row) },
+      ...(session.key.length ? [{ label: 'Copy Row as SQL UPDATE', run: () => copyRowUpdate(session, row) }] : []),
     ] : []),
     ...(relation ? [{ separator: true }, { label: `Open in ${relation.key.table}`, run: () => workspaceStore.openTable({ schema: relation.key.schema, name: relation.key.table }, false, { filters: relation.filters }) }] : []),
     ...(editable ? [
       { separator: true },
+      ...(rowHasStaged ? [{ label: 'Revert Staged Changes on Row', run: () => revertRowChanges(session, row) }] : []),
       { label: `Set ${name} to NULL`, disabled: text === MASKED_PLACEHOLDER, run: () => stageCellNull(session, row, name) },
       { label: 'Duplicate Row', run: () => duplicateRow(session, row) },
       { label: 'Stage Delete Row', danger: true, run: () => stageRowDelete(session, row) },
@@ -609,6 +669,9 @@ function cellMenu({ row, rowIndex, column, x, y }) {
     { separator: true },
     { label: `Only ${name} = ${short}`, disabled: !whole, run: add('=') },
     { label: `Leave Out ${name} = ${short}`, disabled: !whole, run: add('!=') },
+    ...(whole && typeof value === 'string' && value.length > 0 ? [{ label: `Only ${name} contains ${short}`, run: add('contains') }] : []),
+    { label: `Only ${name} IS NULL`, run: () => ask({ filters: [...query().filters, { column: name, kind, operator: 'is null' }] }) },
+    { label: `Only ${name} IS NOT NULL`, run: () => ask({ filters: [...query().filters, { column: name, kind, operator: 'is not null' }] }) },
     { separator: true },
     { label: 'Keep Column at the Left', run: () => grid()?.pinColumn(column.key, !grid().getColumnState().find(({ key }) => key === column.key)?.pinned) },
     { label: 'Hide Column', run: () => grid()?.hideColumn(column.key) },

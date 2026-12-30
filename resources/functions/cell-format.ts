@@ -32,6 +32,15 @@ export function sizeOf(bytes: number): string {
   return `${scaled.toFixed(scaled < 10 ? 1 : 0)} ${UNITS[step]}`
 }
 
+/** Escapes a list of cell values as an RFC 4180 CSV line. */
+export function formatCsvRow(values: readonly (string | null)[]): string {
+  return values.map((val) => {
+    if (val === null)
+      return ''
+    return /[",\r\n]/.test(val) ? `"${val.replaceAll('"', '""')}"` : val
+  }).join(',')
+}
+
 /** Result columns for the grid. A row is a list, so a column is known by its place: two may have the same name. */
 export function gridColumns(columns: ResultColumn[], overlay?: StagedOverlay | null): GridColumn[] {
   return columns.map(({ name, kind }, index) => ({

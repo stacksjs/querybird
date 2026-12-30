@@ -1,7 +1,7 @@
 import type { CatalogTable } from 'bun-query-builder/inspect'
 import type { Agent, StreamLine } from '../../resources/functions/agent-client'
 import { describe, expect, test } from 'bun:test'
-import { cellMeta, cellText, gridColumns, sizeOf } from '../../resources/functions/cell-format'
+import { cellMeta, cellText, formatCsvRow, gridColumns, sizeOf } from '../../resources/functions/cell-format'
 import { QuerySession, statementAt } from '../../resources/functions/query-session'
 import { PAGE, TableSession } from '../../resources/functions/table-session'
 
@@ -186,4 +186,8 @@ test('staged overlay displays edited values and marks edited or deleted cells', 
   expect(meta(['1', 'paid'], cols[1]!)).toEqual({ kind: 'edited', title: 'Original: paid' })
   expect(meta(['2', 'draft'], cols[0]!)).toEqual({ kind: 'deleted', title: 'Staged for deletion' })
   expect(meta(['3', 'draft'], cols[1]!)).toBeUndefined()
+})
+
+test('formatCsvRow escapes quotes, commas, newlines, and nulls per RFC 4180', () => {
+  expect(formatCsvRow(['1', 'Ada, "Lovelace"', 'line1\nline2', null, 'plain'])).toBe('1,"Ada, ""Lovelace""","line1\nline2",,plain')
 })

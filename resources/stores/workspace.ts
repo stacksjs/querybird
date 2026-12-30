@@ -41,6 +41,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const editMode = state<'raw' | 'model'>('raw')
   const tabs = state<WorkTab[]>([])
   const active = state('')
+  const favorites = state<string[]>([])
   /** Unsaved text by tab. Not a signal: it changes with every key. */
   const drafts: Record<string, string> = {}
   const looks: Record<string, Partial<TableQuery>> = {}
@@ -75,7 +76,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     const turn = ++opening
     if (connection())
       await flush()
-    const saved = await agent.get<{ tabs: SavedTab[], layout: { active?: string }, catalog: Catalog | null, about: About | null, views: SavedView[] }>(`/connections/${chosen.uuid}/workspace`)
+    const saved = await agent.get<{ tabs: SavedTab[], layout: { active?: string, favorites?: string[] }, catalog: Catalog | null, about: About | null, views: SavedView[] }>(`/connections/${chosen.uuid}/workspace`)
     if (turn !== opening)
       return
     for (const known of [drafts, looks]) {
@@ -99,6 +100,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       catalog.set(saved.catalog)
       connection.set(chosen)
       tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure' || kind === 'key' || kind === 'item') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
+      favorites.set(Array.isArray(saved.layout?.favorites) ? saved.layout.favorites.filter((item): item is string => typeof item === 'string') : [])
       // Before connecting, so a table picked in the meantime stays in front.
       active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
     })
@@ -172,6 +174,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       phase.set('closed')
       active.set('')
       tabs.set([])
+      favorites.set([])
       catalog.set(null)
       project.set(null)
       models.set([])
@@ -338,6 +341,17 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     saving = setTimeout(() => void flush(), 1200)
   }
 
+  const favoriteKey = ({ schema, name }: TableTarget): string => `table:${schema}:${name}`
+  const isFavorite = (target: TableTarget): boolean => favorites().includes(favoriteKey(target))
+  function toggleFavorite(target: TableTarget): boolean {
+    const key = favoriteKey(target)
+    const current = favorites()
+    const exists = current.includes(key)
+    favorites.set(exists ? current.filter(item => item !== key) : [...current, key])
+    changed()
+    return !exists
+  }
+
   async function flush(): Promise<void> {
     clearTimeout(saving)
     const id = connection()?.uuid
@@ -352,7 +366,8 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       viewState: looks[tab.id] ?? {},
       pinned: tab.pinned,
     }))
-    await agent.put(`/connections/${id}/workspace`, { tabs: kept, layout: { active: active() } }).catch(error => shellStore.say(`Your tabs could not be saved. ${error.message}`))
+    const favs = favorites()
+    await agent.put(`/connections/${id}/workspace`, { tabs: kept, layout: { active: active(), ...(favs.length ? { favorites: favs } : {}) } }).catch(error => shellStore.say(`Your tabs could not be saved. ${error.message}`))
   }
 
   function saveColumns(target: TableTarget, columns: ColumnState[]): void {
@@ -361,7 +376,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, closeMany, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, favorites, isFavorite, toggleFavorite, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

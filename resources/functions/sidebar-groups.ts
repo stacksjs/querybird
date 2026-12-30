@@ -14,6 +14,7 @@ export const tableId = (schema: string, name: string): string => `table:${schema
 export interface ProjectSidebarMeta {
   isStacksProject: boolean
   categories?: Record<string, string>
+  favorites?: readonly string[]
 }
 
 function categoryOf(name: string, categories?: Record<string, string>): 'app' | 'trait' | 'framework' {
@@ -37,16 +38,19 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
   // Single-pass O(Tables) bucketing by schema and view vs table.
   const tablesBySchema = new Map<string, TreeItem[]>()
   const viewsBySchema = new Map<string, TreeItem[]>()
+  const itemsById = new Map<string, TreeItem>()
   const schemaSet = new Set<string>()
   for (const { schema, name, kind, rows } of tables) {
     schemaSet.add(schema)
+    const id = tableId(schema, name)
     const item: TreeItem = {
-      id: tableId(schema, name),
+      id,
       label: name,
       icon: iconOfTable(kind),
       ...(rows === null ? {} : { count: rows }),
       value: { kind: 'table', schema, name },
     }
+    itemsById.set(id, item)
     const bucket = isView(kind) ? viewsBySchema : tablesBySchema
     let list = bucket.get(schema)
     if (!list) {
@@ -54,6 +58,17 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
       bucket.set(schema, list)
     }
     list.push(item)
+  }
+
+  if (project?.favorites?.length) {
+    const favoriteItems: TreeItem[] = []
+    for (const favId of project.favorites) {
+      const found = itemsById.get(favId)
+      if (found)
+        favoriteItems.push({ ...found, id: `fav:${favId}`, icon: 'i-hugeicons-star' })
+    }
+    if (favoriteItems.length)
+      groups.push({ id: 'favorites', label: 'Favorites', expanded: true, items: favoriteItems })
   }
 
   const schemas = [...schemaSet].sort((one, other) => Number(other === main) - Number(one === main) || one.localeCompare(other))
