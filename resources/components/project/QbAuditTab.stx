@@ -29,15 +29,24 @@ const timeline = derived(() => {
   return [...(current.audits ?? []), ...(current.activities ?? [])]
 })
 
+let lastLoadedKey = ''
+
 effect(() => {
   const tab = workspaceStore.activeTab()
   const phase = workspaceStore.phase()
   if (tab?.kind === 'audit' && phase === 'open') {
+    const key = `${tab.id}:${workspaceStore.connection()?.uuid ?? ''}`
     peek(() => {
       shellStore.actions.refresh = () => void load()
       shellStore.actions.export = undefined
-      void load()
+      if (lastLoadedKey !== key) {
+        lastLoadedKey = key
+        void load()
+      }
     })
+  }
+  else {
+    lastLoadedKey = ''
   }
 })
 </script>

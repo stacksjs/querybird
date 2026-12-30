@@ -124,7 +124,8 @@ export class TableSession {
         this.events.onRows(this)
       }
       else {
-        this.rows = this.rows.concat(rows)
+        for (let i = 0; i < rows.length; i++)
+          this.rows.push(rows[i]!)
         this.events.onMore(this, rows)
       }
       if (this.complete)

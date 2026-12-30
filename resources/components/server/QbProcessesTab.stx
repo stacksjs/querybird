@@ -13,15 +13,24 @@ const confirmKillPid = state('')
 
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
 
+let lastLoadedKey = ''
+
 effect(() => {
   const tab = workspaceStore.activeTab()
   const phase = workspaceStore.phase()
   if (tab?.kind === 'processes' && phase === 'open') {
+    const key = `${tab.id}:${workspaceStore.connection()?.uuid ?? ''}`
     peek(() => {
       shellStore.actions.refresh = () => void load()
       shellStore.actions.export = undefined
-      void load()
+      if (lastLoadedKey !== key) {
+        lastLoadedKey = key
+        void load()
+      }
     })
+  }
+  else {
+    lastLoadedKey = ''
   }
 })
 

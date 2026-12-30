@@ -48,15 +48,15 @@ async function ask(method: string, path: string, body?: unknown, signal?: AbortS
   throw new AgentError(detail.message ?? (typeof rule === 'string' ? rule : rule?.message) ?? answer.message ?? (typeof answer.error === 'string' ? answer.error : 'Something went wrong.'), detail, response.status)
 }
 
-const json = async <T>(method: string, path: string, body?: unknown): Promise<T> => await (await ask(method, path, body)).json() as T
+const json = async <T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => await (await ask(method, path, body, signal)).json() as T
 
 /** The only way the page talks to the agent. */
 export const agent = {
-  get: <T>(path: string): Promise<T> => json<T>('GET', path),
-  post: <T>(path: string, body: unknown = {}): Promise<T> => json<T>('POST', path, body),
-  put: <T>(path: string, body: unknown): Promise<T> => json<T>('PUT', path, body),
-  patch: <T>(path: string, body: unknown): Promise<T> => json<T>('PATCH', path, body),
-  delete: <T>(path: string): Promise<T> => json<T>('DELETE', path),
+  get: <T>(path: string, signal?: AbortSignal): Promise<T> => json<T>('GET', path, undefined, signal),
+  post: <T>(path: string, body: unknown = {}, signal?: AbortSignal): Promise<T> => json<T>('POST', path, body, signal),
+  put: <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> => json<T>('PUT', path, body, signal),
+  patch: <T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> => json<T>('PATCH', path, body, signal),
+  delete: <T>(path: string, signal?: AbortSignal): Promise<T> => json<T>('DELETE', path, undefined, signal),
 
   /** Runs something whose answer arrives in lines. Aborting the signal stops it in the database too. */
   async stream(path: string, body: unknown, onLine: (line: StreamLine) => void, signal?: AbortSignal): Promise<void> {

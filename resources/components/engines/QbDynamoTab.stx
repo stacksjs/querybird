@@ -28,17 +28,17 @@ const editing = state(false)
 const pendingDelete = state(null)
 const confirmProd = state('')
 
+const formattedItems = derived(() => items().map(item => ({ item, json: JSON.stringify(item, null, 2) })))
+
 effect(() => {
-  const tbl = tableMeta()
   const tab = workspaceStore.activeTab()
-  if (tab?.kind === 'item') {
-    peek(() => {
-      shellStore.actions.refresh = () => void runQuery(Boolean(meta()?.isFullScan), false)
-      shellStore.actions.export = undefined
-    })
-  }
-  if (tbl) {
-    peek(() => {
+  if (tab?.kind !== 'item')
+    return
+  const tbl = tableMeta()
+  peek(() => {
+    shellStore.actions.refresh = () => void runQuery(Boolean(meta()?.isFullScan), false)
+    shellStore.actions.export = undefined
+    if (tbl) {
       pkName.set(tbl.primaryKey[0] ?? '')
       skName.set(tbl.primaryKey[1] ?? '')
       items.set([])
@@ -46,8 +46,8 @@ effect(() => {
       problem.set('')
       confirmScan.set(false)
       pendingDelete.set(null)
-    })
-  }
+    }
+  })
 })
 
 async function runQuery(allowFullScan = false, append = false) {
@@ -196,14 +196,14 @@ async function confirmDeleteItem() {
       <button :if="meta().lastEvaluatedKey" type="button" class="qb-button" :disabled="loading()" @click="runQuery(Boolean(meta().isFullScan), true)" :text="loading() ? 'Loading…' : 'Load More'"></button>
     </div>
 
-    <div :for="(item, idx) in items()" :key="idx" class="qb-review-card">
+    <div :for="(entry, idx) in formattedItems()" :key="idx" class="qb-review-card">
       <div class="qb-structure-head">
         <strong :text="'Item ' + (idx + 1)"></strong>
         <span class="flex-1"></span>
-        <button :if="isWritable()" type="button" class="qb-quiet" @click="newItemJson.set(JSON.stringify(item, null, 2)); editing.set(true)">Edit</button>
-        <button :if="isWritable()" type="button" class="qb-quiet" @click="pendingDelete.set(item)">Delete…</button>
+        <button :if="isWritable()" type="button" class="qb-quiet" @click="newItemJson.set(entry.json); editing.set(true)">Edit</button>
+        <button :if="isWritable()" type="button" class="qb-quiet" @click="pendingDelete.set(entry.item)">Delete…</button>
       </div>
-      <pre class="qb-sql-preview" :text="JSON.stringify(item, null, 2)"></pre>
+      <pre class="qb-sql-preview" :text="entry.json"></pre>
     </div>
   </div>
 </section>

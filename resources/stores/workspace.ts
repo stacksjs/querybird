@@ -1,8 +1,8 @@
 import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
-import type { ProjectModelMeta } from '../../app/QueryBird/stacks/models'
+import type { ProjectModelMeta } from '../../app/QueryBird/stacks/model-rules'
 import type { TableQuery } from '../functions/table-session'
 import type { ConnectionInfo } from './connections'
-import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
+import { batch, defineStore, derived, registerStoresClient, state } from '@stacksjs/stx'
 import { quoteTable } from '../../app/QueryBird/sql/select'
 import { agent } from '../functions/agent-client'
 import { changesStore } from './changes'
@@ -49,10 +49,22 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   let opening = 0
 
   const viewKey = ({ schema, name }: TableTarget): string => `${schema}\n${name}`
+  const tablesByKey = derived(() => {
+    const map = new Map<string, CatalogTable>()
+    for (const table of catalog()?.tables ?? [])
+      map.set(`${table.schema}\n${table.name}`, table)
+    return map
+  })
+  const modelsByTable = derived(() => {
+    const map = new Map<string, ProjectModelMeta>()
+    for (const model of models())
+      map.set(model.table.toLowerCase(), model)
+    return map
+  })
   const tableOf = (target: TableTarget | undefined): CatalogTable | undefined =>
-    target && catalog()?.tables.find(table => table.name === target.name && table.schema === target.schema)
+    target ? tablesByKey().get(viewKey(target)) : undefined
   const modelOf = (tableName: string | undefined): ProjectModelMeta | undefined =>
-    tableName ? models().find(model => model.table.toLowerCase() === tableName.toLowerCase()) : undefined
+    tableName ? modelsByTable().get(tableName.toLowerCase()) : undefined
   const activeTab = (): WorkTab | undefined => tabs().find(tab => tab.id === active())
 
   /** Shows the workspace as it was left at once, then connects and reads the structure again. */
@@ -74,37 +86,45 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       drafts[tab.uuid] = tab.draft ?? ''
       looks[tab.uuid] = tab.viewState ?? {}
     }
-    shellStore.inspected.set(null)
-    shellStore.status.set({})
-    changesStore.resetForConnection(chosen.uuid)
-    problem.set('')
-    phase.set('opening')
-    about.set(saved.about)
-    catalog.set(saved.catalog)
-    connection.set(chosen)
-    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure' || kind === 'key' || kind === 'item') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
-    // Before connecting, so a table picked in the meantime stays in front.
-    active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
+    batch(() => {
+      shellStore.inspected.set(null)
+      shellStore.status.set({})
+      changesStore.resetForConnection(chosen.uuid)
+      problem.set('')
+      phase.set('opening')
+      about.set(saved.about)
+      catalog.set(saved.catalog)
+      connection.set(chosen)
+      tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure' || kind === 'key' || kind === 'item') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
+      // Before connecting, so a table picked in the meantime stays in front.
+      active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
+    })
     await connect(turn)
   }
 
   async function connect(turn = ++opening): Promise<void> {
     const id = connection()!.uuid
-    phase.set('opening')
-    problem.set('')
+    batch(() => {
+      phase.set('opening')
+      problem.set('')
+    })
     try {
       const opened = await agent.post<{ about: About }>(`/connections/${id}/open`)
       if (turn !== opening)
         return
-      about.set(opened.about)
-      phase.set('open')
+      batch(() => {
+        about.set(opened.about)
+        phase.set('open')
+      })
       await Promise.all([refresh(), loadModels(id)])
     }
     catch (error) {
       if (turn !== opening)
         return
-      problem.set((error as Error).message)
-      phase.set('failed')
+      batch(() => {
+        problem.set((error as Error).message)
+        phase.set('failed')
+      })
     }
   }
 
@@ -120,16 +140,20 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     try {
       const res = await agent.get<{ project: StacksProjectRecord | null, models: ProjectModelMeta[], categories: Record<string, string> }>(`/connections/${id}/models`)
       if (connection()?.uuid === id) {
-        project.set(res.project)
-        models.set(res.models ?? [])
-        modelCategories.set(res.categories ?? {})
+        batch(() => {
+          project.set(res.project)
+          models.set(res.models ?? [])
+          modelCategories.set(res.categories ?? {})
+        })
       }
     }
     catch {
       if (connection()?.uuid === id) {
-        project.set(null)
-        models.set([])
-        modelCategories.set({})
+        batch(() => {
+          project.set(null)
+          models.set([])
+          modelCategories.set({})
+        })
       }
     }
   }
@@ -140,18 +164,20 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       return
     opening++
     await flush()
-    connection.set(null)
-    phase.set('closed')
-    active.set('')
-    tabs.set([])
-    catalog.set(null)
-    project.set(null)
-    models.set([])
-    modelCategories.set({})
-    editMode.set('raw')
-    shellStore.inspected.set(null)
-    shellStore.status.set({})
-    changesStore.resetForConnection('')
+    batch(() => {
+      connection.set(null)
+      phase.set('closed')
+      active.set('')
+      tabs.set([])
+      catalog.set(null)
+      project.set(null)
+      models.set([])
+      modelCategories.set({})
+      editMode.set('raw')
+      shellStore.inspected.set(null)
+      shellStore.status.set({})
+      changesStore.resetForConnection('')
+    })
     await agent.post(`/connections/${id}/close`).catch(() => {})
   }
 
@@ -266,23 +292,26 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     const list = tabs()
     const index = list.findIndex(tab => tab.id === id)
     const rest = list.filter(tab => tab.id !== id)
-    if (active() === id)
-      active.set((rest[index] ?? rest[index - 1])?.id ?? '')
-    tabs.set(rest)
+    batch(() => {
+      if (active() === id)
+        active.set((rest[index] ?? rest[index - 1])?.id ?? '')
+      tabs.set(rest)
+    })
     delete drafts[id]
     delete looks[id]
     changed()
   }
 
   function reorder(ids: string[]): void {
-    tabs.set(ids.map(id => tabs().find(tab => tab.id === id)!))
+    const byId = new Map(tabs().map(tab => [tab.id, tab]))
+    tabs.set(ids.map(id => byId.get(id)!).filter(Boolean))
     changed()
   }
 
-  /** Every change is kept a moment later. */
+  /** Every change is kept a moment later (flushed immediately on leave/pagehide). */
   function changed(): void {
     clearTimeout(saving)
-    saving = setTimeout(() => void flush(), 300)
+    saving = setTimeout(() => void flush(), 1200)
   }
 
   async function flush(): Promise<void> {

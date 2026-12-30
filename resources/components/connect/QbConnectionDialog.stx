@@ -224,21 +224,21 @@ async function createSshProfile() {
 </script>
 
 <dialog ref="connection-dialog" class="qb-dialog" aria-labelledby="qb-connection-title" @close="shellStore.dialog.set('')">
-  <form @submit.prevent="save()" @input="guess()">
+  <form @submit.prevent="save()">
     <h2 id="qb-connection-title" :text="id() ? 'Edit Connection' : 'New Connection'"></h2>
     <label :show="!id()">Paste a database address or .env<input type="text" placeholder="postgres://user:password@host:5432/name" autocomplete="off" spellcheck="false" ref="address" @change="readUrl($event.target)" @paste="onPaste($event)"></label>
     <div class="qb-form-row">
       <label>Database
-        <select x-model="engine"><option :for="known in OPENS" :key="known" :value="known" :selected="known === engine()">{{ ENGINE_NAMES[known] }}</option></select>
+        <select x-model="engine" @change="guess()"><option :for="known in OPENS" :key="known" :value="known" :selected="known === engine()">{{ ENGINE_NAMES[known] }}</option></select>
       </label>
-      <label class="qb-wide">Name<input type="text" x-model="name" maxlength="120" placeholder="Shop" autocomplete="off"></label>
+      <label class="qb-wide">Name<input type="text" x-model="name" @input="guess()" maxlength="120" placeholder="Shop" autocomplete="off"></label>
     </div>
     <label :show="isFile()">File
       <span class="qb-form-row"><input class="qb-wide" type="text" aria-label="File" x-model="filePath" autocomplete="off" spellcheck="false"><button type="button" class="qb-button" @click="browse()">Choose…</button></span>
     </label>
     <div :show="!isFile()" class="qb-form-part">
       <div class="qb-form-row">
-        <label class="qb-wide"><span :text="hostLabel()"></span><input type="text" x-model="host" autocomplete="off" spellcheck="false"></label>
+        <label class="qb-wide"><span :text="hostLabel()"></span><input type="text" x-model="host" @input="guess()" autocomplete="off" spellcheck="false"></label>
         <label class="qb-narrow">Port<input type="text" inputmode="numeric" x-model="port" :placeholder="portHint()"></label>
       </div>
       <div class="qb-form-row">
@@ -246,7 +246,7 @@ async function createSshProfile() {
         <label class="qb-wide"><span :text="passLabel()"></span><input type="password" x-model="password" autocomplete="new-password" :placeholder="id() ? 'Unchanged' : ''"></label>
       </div>
       <div class="qb-form-row">
-        <label :show="!isTurso()" class="qb-wide"><span :text="dbLabel()"></span><input type="text" x-model="database" autocomplete="off" spellcheck="false"></label>
+        <label :show="!isTurso()" class="qb-wide"><span :text="dbLabel()"></span><input type="text" x-model="database" @input="guess()" autocomplete="off" spellcheck="false"></label>
         <label class="qb-wide">Encryption
           <select x-model="tlsMode"><option value="prefer">When the server offers it</option><option value="require">Always</option><option value="verify">Always, and check the certificate</option><option value="off">Never</option></select>
         </label>

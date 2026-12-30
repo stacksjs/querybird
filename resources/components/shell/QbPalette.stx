@@ -9,12 +9,47 @@ import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
-function look(query) {
+let cachedTablesCatalog = null
+let cachedTables = []
+let cachedQueriesRef = null
+let cachedQueries = []
+let cachedConnsRef = null
+let cachedConns = []
+
+function paletteTables() {
   const catalog = workspaceStore.catalog()
+  if (catalog === cachedTablesCatalog)
+    return cachedTables
+  cachedTablesCatalog = catalog
   const several = new Set(catalog?.tables.map(table => table.schema)).size > 1
-  const tables = (catalog?.tables ?? []).map(({ schema, name, kind }) => ({ id: tableId(schema, name), label: name, icon: iconOfTable(kind), detail: several ? schema : '', value: { table: { schema, name } } }))
-  const queries = workspaceStore.connection() ? connectionsStore.queries().map(({ uuid, title, body }) => ({ id: uuid, label: title, icon: 'i-hugeicons-source-code', value: { query: { uuid, title, body } } })) : []
-  const connections = connectionsStore.list().filter(({ engine }) => OPENS.includes(engine)).map(connection => ({ id: connection.uuid, label: connection.name, icon: 'i-hugeicons-database', detail: placeOf(connection), value: { connection } }))
+  cachedTables = (catalog?.tables ?? []).map(({ schema, name, kind }) => ({ id: tableId(schema, name), label: name, icon: iconOfTable(kind), detail: several ? schema : '', value: { table: { schema, name } } }))
+  return cachedTables
+}
+
+function paletteQueries() {
+  if (!workspaceStore.connection())
+    return []
+  const list = connectionsStore.queries()
+  if (list === cachedQueriesRef)
+    return cachedQueries
+  cachedQueriesRef = list
+  cachedQueries = list.map(({ uuid, title, body }) => ({ id: uuid, label: title, icon: 'i-hugeicons-source-code', value: { query: { uuid, title, body } } }))
+  return cachedQueries
+}
+
+function paletteConnections() {
+  const list = connectionsStore.list()
+  if (list === cachedConnsRef)
+    return cachedConns
+  cachedConnsRef = list
+  cachedConns = list.filter(({ engine }) => OPENS.includes(engine)).map(connection => ({ id: connection.uuid, label: connection.name, icon: 'i-hugeicons-database', detail: placeOf(connection), value: { connection } }))
+  return cachedConns
+}
+
+function look(query) {
+  const tables = paletteTables()
+  const queries = paletteQueries()
+  const connections = paletteConnections()
   const commands = shellCommands().filter(({ id, when }) => id !== 'palette.open' && (!when || when())).map(({ id, title, shortcut, hint }) => ({ id, label: title, icon: 'i-hugeicons-command', shortcut: hint ?? shortcut?.replace('cmd', 'Mod').replace('shift', 'Shift').replace(/\+([a-z])$/, (_, key) => `+${key.toUpperCase()}`), value: { command: id } }))
   const best = (label, items, limit) => ({ id: label, label, items: rankItems(query, items, { limit }).map(({ item, matches }) => ({ ...item, matches })) })
   componentApi('qb-palette')?.setResults([best('Tables and views', tables, 40), best('Saved queries', queries, 10), best('Connections', connections, 10), best('Commands', commands, query ? 10 : 6)].filter(group => group.items.length), { query })
@@ -52,26 +87,43 @@ function go({ table, query, connection, command, leave }, keep) {
 
 const STATUS_ICONS = { ok: 'i-hugeicons-tick-02', failed: 'i-hugeicons-alert-circle', cancelled: 'i-hugeicons-stop', running: 'i-hugeicons-loading-03' }
 
-async function searchHistory(query) {
+let historyTimer
+let historyAbort = null
+
+function searchHistory(query) {
   const id = workspaceStore.connection()?.uuid
   const palette = componentApi('qb-history')
   if (!id || !palette)
     return
-  palette.setBusy(true)
-  try {
-    const { runs } = await agent.get(`/connections/${id}/history?search=${encodeURIComponent(query)}`)
-    palette.setResults([{ id: 'runs', items: runs.map(run => ({
-      id: run.uuid,
-      label: run.body.replace(/\s+/g, ' ').slice(0, 200),
-      icon: STATUS_ICONS[run.status],
-      detail: [run.status === 'failed' ? 'Failed' : run.status === 'cancelled' ? 'Stopped' : '', ago(run.started_at)].filter(Boolean).join(' · '),
-      value: { body: run.body },
-    })) }], { query })
+  clearTimeout(historyTimer)
+  historyAbort?.abort()
+  const run = async () => {
+    const controller = new AbortController()
+    historyAbort = controller
+    palette.setBusy(true)
+    try {
+      const { runs } = await agent.get(`/connections/${id}/history?search=${encodeURIComponent(query)}`, controller.signal)
+      if (controller.signal.aborted)
+        return
+      palette.setResults([{ id: 'runs', items: runs.map(runItem => ({
+        id: runItem.uuid,
+        label: runItem.body.replace(/\s+/g, ' ').slice(0, 200),
+        icon: STATUS_ICONS[runItem.status],
+        detail: [runItem.status === 'failed' ? 'Failed' : runItem.status === 'cancelled' ? 'Stopped' : '', ago(runItem.started_at)].filter(Boolean).join(' · '),
+        value: { body: runItem.body },
+      })) }], { query })
+    }
+    catch (error) {
+      if (!controller.signal.aborted)
+        shellStore.say(error.message)
+    }
+    if (!controller.signal.aborted)
+      palette.setBusy(false)
   }
-  catch (error) {
-    shellStore.say(error.message)
-  }
-  palette.setBusy(false)
+  if (!query)
+    void run()
+  else
+    historyTimer = setTimeout(() => void run(), 150)
 }
 </script>
 

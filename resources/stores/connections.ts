@@ -1,5 +1,5 @@
 import type { AccessMode, Engine, Environment } from '../../app/QueryBird/connection'
-import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
+import { batch, defineStore, registerStoresClient, state } from '@stacksjs/stx'
 import { agent } from '../functions/agent-client'
 
 export interface ConnectionInfo {
@@ -49,6 +49,26 @@ export const connectionsStore = defineStore('qb-connections', () => {
   const sshProfiles = state<SshProfileInfo[]>([])
   const loaded = state(false)
 
+  async function loadConnections(): Promise<void> {
+    const { connections } = await agent.get<{ connections: ConnectionInfo[] }>('/connections')
+    list.set(connections)
+  }
+
+  async function loadQueries(): Promise<void> {
+    const library = await agent.get<{ queries: SavedQueryInfo[] }>('/queries')
+    queries.set(library.queries)
+  }
+
+  async function loadProjects(): Promise<void> {
+    const projRes = await agent.get<{ projects: DiscoveredProjectInfo[] }>('/projects').catch(() => ({ projects: [] }))
+    projects.set(projRes.projects ?? [])
+  }
+
+  async function loadSshProfiles(): Promise<void> {
+    const sshRes = await agent.get<{ profiles: SshProfileInfo[] }>('/ssh').catch(() => ({ profiles: [] }))
+    sshProfiles.set(sshRes.profiles ?? [])
+  }
+
   async function load(): Promise<void> {
     const [{ connections }, library, projRes, sshRes] = await Promise.all([
       agent.get<{ connections: ConnectionInfo[] }>('/connections'),
@@ -56,55 +76,57 @@ export const connectionsStore = defineStore('qb-connections', () => {
       agent.get<{ projects: DiscoveredProjectInfo[] }>('/projects').catch(() => ({ projects: [] })),
       agent.get<{ profiles: SshProfileInfo[] }>('/ssh').catch(() => ({ profiles: [] })),
     ])
-    list.set(connections)
-    queries.set(library.queries)
-    projects.set(projRes.projects ?? [])
-    sshProfiles.set(sshRes.profiles ?? [])
-    loaded.set(true)
+    batch(() => {
+      list.set(connections)
+      queries.set(library.queries)
+      projects.set(projRes.projects ?? [])
+      sshProfiles.set(sshRes.profiles ?? [])
+      loaded.set(true)
+    })
   }
 
   async function openProject(path: string, connectionName?: string): Promise<ConnectionInfo> {
     const res = await agent.post<{ connection: ConnectionInfo }>('/projects/open', { path, ...(connectionName ? { connectionName } : {}) })
-    await load()
+    await Promise.all([loadConnections(), loadProjects()])
     return res.connection
   }
 
   async function saveSshProfile(body: Record<string, unknown>): Promise<SshProfileInfo> {
     const res = await agent.post<{ profile: SshProfileInfo }>('/ssh', body)
-    await load()
+    await loadSshProfiles()
     return res.profile
   }
 
   async function removeSshProfile(uuid: string): Promise<void> {
     await agent.delete(`/ssh/${uuid}`)
-    await load()
+    await loadSshProfiles()
   }
 
   async function save(form: Record<string, unknown>, id?: string): Promise<ConnectionInfo> {
     const { connection } = id
       ? await agent.patch<{ connection: ConnectionInfo }>(`/connections/${id}`, form)
       : await agent.post<{ connection: ConnectionInfo }>('/connections', form)
-    await load()
+    await loadConnections()
     return connection
   }
 
   async function remove(id: string): Promise<void> {
     await agent.delete(`/connections/${id}`)
-    await load()
+    await loadConnections()
   }
 
   async function saveQuery(query: { id?: string, title: string, body: string, connection?: string, favorite?: boolean }): Promise<SavedQueryInfo> {
     const saved = await agent.post<{ query: SavedQueryInfo }>('/queries', query)
-    await load()
+    await loadQueries()
     return saved.query
   }
 
   async function removeQuery(id: string): Promise<void> {
     await agent.delete(`/queries/${id}`)
-    await load()
+    await loadQueries()
   }
 
-  return { list, queries, projects, sshProfiles, loaded, load, openProject, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
+  return { list, queries, projects, sshProfiles, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, openProject, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
 })
 
 if (typeof window !== 'undefined')

@@ -28,15 +28,24 @@ function openSql(entry) {
     workspaceStore.newQuery(sql, 'Slow query')
 }
 
+let lastLoadedKey = ''
+
 effect(() => {
   const tab = workspaceStore.activeTab()
   const phase = workspaceStore.phase()
   if (tab?.kind === 'slow-queries' && phase === 'open') {
+    const key = `${tab.id}:${workspaceStore.connection()?.uuid ?? ''}`
     peek(() => {
       shellStore.actions.refresh = () => void load()
       shellStore.actions.export = undefined
-      void load()
+      if (lastLoadedKey !== key) {
+        lastLoadedKey = key
+        void load()
+      }
     })
+  }
+  else {
+    lastLoadedKey = ''
   }
 })
 </script>

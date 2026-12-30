@@ -1,20 +1,31 @@
 <script client>
-import { STUDIO_DARK, STUDIO_LIGHT } from '../../../app/QueryBird/studio'
-import { downloadSvgFile } from '../../functions/desktop-bridge'
+import { downloadSvgFile, readStudioPalette } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
-const dark = useDark()
+const filterInput = state('')
 const filter = state('')
 const zoom = state(1)
+const isActive = derived(() => workspaceStore.activeTab()?.kind === 'diagram')
+
+let filterTimer
+function onFilterInput(val) {
+  filterInput.set(val)
+  clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => filter.set(val), 120)
+}
 
 const tables = derived(() => {
+  if (!isActive())
+    return []
   const query = filter().trim().toLowerCase()
   const list = workspaceStore.catalog()?.tables ?? []
   return query ? list.filter(t => t.name.toLowerCase().includes(query)) : list
 })
 
 const relations = derived(() => {
+  if (!isActive())
+    return []
   const edges = []
   const seen = new Set()
   for (const model of workspaceStore.models()) {
@@ -48,6 +59,8 @@ function escapeXml(text) {
 }
 
 const layout = derived(() => {
+  if (!isActive())
+    return { nodes: [], edges: [], width: 820, height: 440 }
   const list = tables()
   const cols = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(list.length || 1))))
   const boxW = 230
@@ -91,7 +104,7 @@ const layout = derived(() => {
 })
 
 function exportSvg() {
-  const palette = dark() ? STUDIO_DARK : STUDIO_LIGHT
+  const palette = readStudioPalette()
   const { nodes, edges, width, height } = layout()
   const lines = edges.map((edge) => {
     const dash = edge.kind === 'fk' ? ' stroke-dasharray="6,4"' : ''
@@ -126,7 +139,7 @@ effect(() => {
         <p class="qb-hint" :text="tables().length + ' tables · ' + relations().length + ' relations (solid = Stacks model, dashed = foreign key)'"></p>
       </div>
       <span class="flex-1"></span>
-      <input type="search" x-model="filter" placeholder="Filter tables…" aria-label="Filter diagram tables">
+      <input type="search" :value="filterInput()" @input="onFilterInput($event.target.value)" placeholder="Filter tables…" aria-label="Filter diagram tables">
       <button type="button" class="qb-quiet" aria-label="Zoom out" @click="zoom.set(Math.max(0.5, Math.round((zoom() - 0.15) * 100) / 100))">-</button>
       <button type="button" class="qb-quiet" @click="zoom.set(1)" :text="Math.round(zoom() * 100) + '%'"></button>
       <button type="button" class="qb-quiet" aria-label="Zoom in" @click="zoom.set(Math.min(1.8, Math.round((zoom() + 0.15) * 100) / 100))">+</button>

@@ -46,15 +46,19 @@ const licenseKey = state('')
 const licenseProblem = state('')
 const confirmDeactivate = state(false)
 
+const loadedSections = new Set()
+
 effect(() => {
   const open = shellStore.dialog() === 'settings'
+  const activeSection = section()
   peek(() => {
     if (open) {
       if (!dialog.current?.open)
         dialog.current?.showModal()
-      void refreshProState()
+      void loadSection(activeSection)
     }
     else {
+      loadedSections.clear()
       newPlaintext.set('')
       confirmRevokeUuid.set('')
       confirmDeactivate.set(false)
@@ -64,16 +68,25 @@ effect(() => {
   })
 })
 
-async function refreshProState() {
+async function loadSection(name, force = false) {
+  if (!force && loadedSections.has(name))
+    return
   try {
-    const [tokRes, licRes, keyRes] = await Promise.all([
-      agent.get('/mcp/tokens').catch(() => ({ tokens: [] })),
-      agent.get('/license').catch(() => ({ license: null })),
-      agent.get('/assistant/keys').catch(() => ({ configured: { anthropic: false, openai: false } })),
-    ])
-    mcpTokens.set(tokRes.tokens ?? [])
-    license.set(licRes.license ?? null)
-    configuredKeys.set(keyRes.configured ?? { anthropic: false, openai: false })
+    if (name === 'mcp') {
+      const tokRes = await agent.get('/mcp/tokens').catch(() => ({ tokens: [] }))
+      mcpTokens.set(tokRes.tokens ?? [])
+      loadedSections.add('mcp')
+    }
+    else if (name === 'license') {
+      const licRes = await agent.get('/license').catch(() => ({ license: null }))
+      license.set(licRes.license ?? null)
+      loadedSections.add('license')
+    }
+    else if (name === 'ai') {
+      const keyRes = await agent.get('/assistant/keys').catch(() => ({ configured: { anthropic: false, openai: false } }))
+      configuredKeys.set(keyRes.configured ?? { anthropic: false, openai: false })
+      loadedSections.add('ai')
+    }
   }
   catch { /* ignore */ }
 }
@@ -85,7 +98,7 @@ async function saveAiKey() {
     const res = await agent.post('/assistant/key', { provider: aiProvider(), apiKey: aiKey().trim() || null })
     aiKey.set('')
     aiStatus.set(res.configured ? `Saved ${aiProvider()} key in the OS keychain.` : `Cleared ${aiProvider()} key from the OS keychain.`)
-    await refreshProState()
+    await loadSection('ai', true)
   }
   catch (error) {
     aiStatusError.set(true)
@@ -111,7 +124,7 @@ async function createMcpToken() {
     newPlaintext.set(res.plaintext)
     mcpName.set('')
     mcpScopedIds.set([])
-    await refreshProState()
+    await loadSection('mcp', true)
   }
   catch (error) {
     mcpProblem.set(error.message)
@@ -135,7 +148,7 @@ async function revokeMcpToken(uuid) {
   try {
     await agent.delete(`/mcp/tokens/${uuid}`)
     confirmRevokeUuid.set('')
-    await refreshProState()
+    await loadSection('mcp', true)
     shellStore.say('Revoked MCP token.')
   }
   catch (error) {

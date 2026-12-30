@@ -1,7 +1,7 @@
 import type { Catalog } from 'bun-query-builder/inspect'
 import type { Environment } from '../../app/QueryBird/connection'
 import type { ConnectionInfo, SavedQueryInfo } from '../stores/connections'
-import { FRAMEWORK_TABLES, TRAIT_TABLES } from '../../app/QueryBird/stacks/models'
+import { FRAMEWORK_TABLES, TRAIT_TABLES } from '../../app/QueryBird/stacks/model-rules'
 import { ENVIRONMENT_ICONS, ENVIRONMENT_NAMES } from './places'
 
 export interface TreeItem { id: string, label: string, icon: string, count?: number, hint?: string, muted?: boolean, value: { kind: 'table' | 'query' | 'environment' | 'project', schema?: string, name: string } }
@@ -33,22 +33,37 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
   const groups: TreeGroup[] = []
   const tables = catalog?.tables ?? []
   const main = catalog?.schema ?? tables[0]?.schema ?? ''
-  const schemas = [...new Set(tables.map(table => table.schema))].sort((one, other) => Number(other === main) - Number(one === main) || one.localeCompare(other))
+
+  // Single-pass O(Tables) bucketing by schema and view vs table.
+  const tablesBySchema = new Map<string, TreeItem[]>()
+  const viewsBySchema = new Map<string, TreeItem[]>()
+  const schemaSet = new Set<string>()
+  for (const { schema, name, kind, rows } of tables) {
+    schemaSet.add(schema)
+    const item: TreeItem = {
+      id: tableId(schema, name),
+      label: name,
+      icon: iconOfTable(kind),
+      ...(rows === null ? {} : { count: rows }),
+      value: { kind: 'table', schema, name },
+    }
+    const bucket = isView(kind) ? viewsBySchema : tablesBySchema
+    let list = bucket.get(schema)
+    if (!list) {
+      list = []
+      bucket.set(schema, list)
+    }
+    list.push(item)
+  }
+
+  const schemas = [...schemaSet].sort((one, other) => Number(other === main) - Number(one === main) || one.localeCompare(other))
 
   if (project?.isStacksProject) {
-    const mainTables = tables.filter(t => t.schema === main && !isView(t.kind))
     const appItems: TreeItem[] = []
     const traitItems: TreeItem[] = []
     const frameworkItems: TreeItem[] = []
-    for (const { name, kind, rows } of mainTables) {
-      const item: TreeItem = {
-        id: tableId(main, name),
-        label: name,
-        icon: iconOfTable(kind),
-        ...(rows === null ? {} : { count: rows }),
-        value: { kind: 'table', schema: main, name },
-      }
-      const cat = categoryOf(name, project.categories)
+    for (const item of tablesBySchema.get(main) ?? []) {
+      const cat = categoryOf(item.label, project.categories)
       if (cat === 'trait')
         traitItems.push(item)
       else if (cat === 'framework')
@@ -63,24 +78,14 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
     if (frameworkItems.length)
       groups.push({ id: 'stacks:framework', label: 'Framework', expanded: false, items: frameworkItems })
 
-    const mainViews = tables.filter(t => t.schema === main && isView(t.kind)).map(({ name, kind, rows }) => ({
-      id: tableId(main, name),
-      label: name,
-      icon: iconOfTable(kind),
-      ...(rows === null ? {} : { count: rows }),
-      value: { kind: 'table' as const, schema: main, name },
-    }))
-    if (mainViews.length)
+    const mainViews = viewsBySchema.get(main)
+    if (mainViews?.length)
       groups.push({ id: `Views:${main}`, label: 'Views', expanded: true, items: mainViews })
 
-    for (const schema of schemas.filter(s => s !== main)) {
-      const items = tables.filter(t => t.schema === schema).map(({ name, kind, rows }) => ({
-        id: tableId(schema, name),
-        label: name,
-        icon: iconOfTable(kind),
-        ...(rows === null ? {} : { count: rows }),
-        value: { kind: 'table' as const, schema, name },
-      }))
+    for (const schema of schemas) {
+      if (schema === main)
+        continue
+      const items = [...(tablesBySchema.get(schema) ?? []), ...(viewsBySchema.get(schema) ?? [])]
       if (items.length)
         groups.push({ id: `Tables:${schema}`, label: `${schema} tables`, expanded: false, items })
     }
@@ -100,17 +105,12 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
   }
   else {
     for (const schema of schemas) {
-      for (const [views, label] of [[false, 'Tables'], [true, 'Views']] as const) {
-        const items = tables.filter(table => table.schema === schema && isView(table.kind) === views).map(({ name, kind, rows }) => ({
-          id: tableId(schema, name),
-          label: name,
-          icon: iconOfTable(kind),
-          ...(rows === null ? {} : { count: rows }),
-          value: { kind: 'table' as const, schema, name },
-        }))
-        if (items.length)
-          groups.push({ id: `${label}:${schema}`, label: schema === main ? label : `${schema} ${label.toLowerCase()}`, expanded: schema === main, items })
-      }
+      const schemaTables = tablesBySchema.get(schema)
+      if (schemaTables?.length)
+        groups.push({ id: `Tables:${schema}`, label: schema === main ? 'Tables' : `${schema} tables`, expanded: schema === main, items: schemaTables })
+      const schemaViews = viewsBySchema.get(schema)
+      if (schemaViews?.length)
+        groups.push({ id: `Views:${schema}`, label: schema === main ? 'Views' : `${schema} views`, expanded: schema === main, items: schemaViews })
     }
   }
 

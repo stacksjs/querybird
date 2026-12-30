@@ -37,6 +37,14 @@ const pane = state('results')
 
 let startedAt = 0
 let ticker
+let hasDiagnostics = false
+
+function setEditorDiagnostics(items) {
+  if (!items.length && !hasDiagnostics)
+    return
+  hasDiagnostics = items.length > 0
+  editor()?.setDiagnostics(items)
+}
 
 function formatElapsed(ms) {
   const seconds = ms / 1000
@@ -49,15 +57,20 @@ function formatElapsed(ms) {
 
 effect(() => {
   const active = running()
-  clearInterval(ticker)
+  clearTimeout(ticker)
   if (!active) {
     elapsed.set('')
     return
   }
   startedAt = performance.now()
   elapsed.set('0.0 s')
-  ticker = setInterval(() => elapsed.set(formatElapsed(performance.now() - startedAt)), 100)
-  return () => clearInterval(ticker)
+  const step = () => {
+    const ms = performance.now() - startedAt
+    elapsed.set(formatElapsed(ms))
+    ticker = setTimeout(step, ms < 10_000 ? 100 : 1000)
+  }
+  ticker = setTimeout(step, 100)
+  return () => clearTimeout(ticker)
 })
 
 effect(() => {
@@ -133,7 +146,7 @@ function report(session, rows) {
     // The statement that failed is the one to look at, or else the last.
     pick(session.running ? session.results.length - 1 : chosen.get(shown) ?? (session.results.findIndex(({ problem }) => problem) + 1 || session.results.length) - 1)
     const problem = session.results.find(({ problem }) => problem?.offset !== undefined)?.problem
-    editor()?.setDiagnostics(problem ? [diagnosticAt(problem)] : [])
+    setEditorDiagnostics(problem ? [diagnosticAt(problem)] : [])
   }
   status(session)
 }
@@ -179,7 +192,7 @@ function run(sql, base) {
     return
   chosen.delete(shown)
   pane.set('results')
-  editor()?.setDiagnostics([])
+  setEditorDiagnostics([])
   void session.run(sql, base, preferencesStore.values().queryLimit || null)
 }
 
@@ -258,14 +271,16 @@ function format() {
   editor().setSelection(start, from === to ? start : start + formatted.length)
 }
 
+const savedQueryBodyByUuid = derived(() => new Map(connectionsStore.queries().map(({ uuid, body }) => [uuid, body])))
+
 function changed(text) {
   const tab = workspaceStore.activeTab()
   if (!shown || tab?.id !== shown || workspaceStore.drafts[shown] === text)
     return
   workspaceStore.drafts[shown] = text
   workspaceStore.changed()
-  editor()?.setDiagnostics([])
-  const unsaved = Boolean(tab.saved) && connectionsStore.queries().find(({ uuid }) => uuid === tab.saved)?.body !== text
+  setEditorDiagnostics([])
+  const unsaved = Boolean(tab.saved) && savedQueryBodyByUuid().get(tab.saved) !== text
   if (unsaved !== Boolean(tab.unsaved))
     workspaceStore.update(shown, { unsaved })
 }

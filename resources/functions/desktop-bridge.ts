@@ -91,6 +91,19 @@ export async function pickPlaceFor(name: string, extension: string): Promise<str
   return /\.[^\\/.]+$/.test(filePath) ? filePath : `${filePath}.${extension}`
 }
 
+export function readStudioPalette(): { canvas: string, surface: string, border: string, text: string, muted: string, accent: string } {
+  const styles = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null
+  const pick = (name: string, fallback: string): string => styles?.getPropertyValue(name).trim() || fallback
+  return {
+    canvas: pick('--qb-canvas', '#ffffff'),
+    surface: pick('--qb-surface', '#f6f7f9'),
+    border: pick('--qb-border', '#d8dde6'),
+    text: pick('--qb-text', '#111827'),
+    muted: pick('--qb-muted', '#6b7280'),
+    accent: pick('--qb-accent', '#2563eb'),
+  }
+}
+
 export function downloadSvgFile(filename: string, svgText: string): void {
   const blob = new Blob([svgText], { type: 'image/svg+xml' })
   const url = URL.createObjectURL(blob)

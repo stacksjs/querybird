@@ -3,7 +3,7 @@ import { componentApi } from '@stacksjs/components/component-api'
 import { sqlLiteral } from '../../../app/QueryBird/sql/changes'
 import { formatSql } from '../../../app/QueryBird/sql/format'
 import { quoteName, quoteTable, selectSql } from '../../../app/QueryBird/sql/select'
-import { MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/models'
+import { MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/model-rules'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
 import { exportMenu } from '../../functions/export-result'
@@ -124,27 +124,34 @@ function show(tab, phase, catalog) {
   void session.reload()
 }
 
+const linksCache = new WeakMap()
+
 function buildLinks(session) {
-  const links = new Map()
   if (!session)
-    return links
+    return new Map()
+  const model = workspaceStore.modelOf(session.table.name)
+  const cached = linksCache.get(session)
+  if (cached && cached.columns === session.columns && cached.model === model)
+    return cached.links
+  const links = new Map()
+  const colIndex = new Map(session.columns.map((col, idx) => [col.name, idx]))
   for (const key of session.table.foreignKeys ?? []) {
     for (const column of key.columns) {
-      const index = session.columns.findIndex(({ name }) => name === column)
-      if (index >= 0 && !links.has(String(index)))
+      const index = colIndex.get(column)
+      if (index !== undefined && !links.has(String(index)))
         links.set(String(index), key.table)
     }
   }
   // Merge Stacks model belongsTo relations so Vitess/SingleStore and unconstrained schemas stay clickable (Section 3).
-  const model = workspaceStore.modelOf(session.table.name)
   for (const rel of model?.relationships ?? []) {
     if (rel.kind !== 'belongsTo')
       continue
     const fkCol = rel.foreignKey || `${rel.target.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}_id`
-    const index = session.columns.findIndex(({ name }) => name === fkCol)
-    if (index >= 0 && !links.has(String(index)))
+    const index = colIndex.get(fkCol)
+    if (index !== undefined && !links.has(String(index)))
       links.set(String(index), rel.targetTable)
   }
+  linksCache.set(session, { columns: session.columns, model, links })
   return links
 }
 
@@ -231,6 +238,10 @@ function inspect({ row, rowIndex }) {
   const session = sessions.get(shown)
   if (rowIndex < 0 || !session)
     return
+  const prev = shellStore.inspected()
+  const revealed = session.query.revealedColumns ?? []
+  if (prev && prev.row === row && prev.columns === session.columns && prev.revealedColumns === revealed)
+    return
   const links = buildLinks(session)
   const conn = workspaceStore.connection()
   const keyColumns = session.key
@@ -246,7 +257,7 @@ function inspect({ row, rowIndex }) {
     lane: 'browse',
     links,
     follow: column => follow({ row, column: { key: column } }),
-    revealedColumns: session.query.revealedColumns ?? [],
+    revealedColumns: revealed,
     toggleReveal: col => toggleReveal(col),
     editable: { table: { schema: session.table.schema || null, name: session.table.name }, keyColumns, readonlyReason },
   })

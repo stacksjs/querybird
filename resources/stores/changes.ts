@@ -1,6 +1,6 @@
 import type { ColumnMeta, StagedOperation, StagedValue } from '../../app/QueryBird/sql/changes'
 import type { TableRef } from '../../app/QueryBird/sql/select'
-import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
+import { batch, defineStore, derived, registerStoresClient, state } from '@stacksjs/stx'
 import { agent } from '../functions/agent-client'
 
 export interface StagedEntry {
@@ -25,15 +25,20 @@ export const changesStore = defineStore('qb-changes', () => {
   const failedIndex = state<number | null>(null)
   const lastApplied = state<{ connectionId: string, changeSetId: string, count: number } | null>(null)
 
+  const entriesById = derived(() => new Map(entries().map(entry => [entry.id, entry])))
+  const entryById = (id: string): StagedEntry | undefined => entriesById().get(id)
+
   const tableKey = (table: TableRef): string => `${table.schema ?? ''}\n${table.name}`
 
   function resetForConnection(uuid: string): void {
     if (connectionId() === uuid)
       return
-    connectionId.set(uuid)
-    entries.set([])
-    failedIndex.set(null)
-    lastApplied.set(null)
+    batch(() => {
+      connectionId.set(uuid)
+      entries.set([])
+      failedIndex.set(null)
+      lastApplied.set(null)
+    })
   }
 
   function rowIdentity(table: TableRef, keyColumns: string[], row: Record<string, StagedValue>): string {
@@ -45,7 +50,7 @@ export const changesStore = defineStore('qb-changes', () => {
     const id = `update:${rowIdentity(table, keyColumns, before)}`
     failedIndex.set(null)
     const list = entries()
-    const existing = list.find(entry => entry.id === id)
+    const existing = entriesById().get(id)
     if (existing && existing.op.kind === 'update') {
       const after = { ...existing.op.after, [column]: nextValue }
       // Remove columns reverted back to their original value.
@@ -72,14 +77,23 @@ export const changesStore = defineStore('qb-changes', () => {
   function stageDelete(table: TableRef, keyColumns: string[], columns: ColumnMeta[], before: Record<string, StagedValue>): void {
     const rowId = rowIdentity(table, keyColumns, before)
     const delId = `delete:${rowId}`
+    const updId = `update:${rowId}`
     failedIndex.set(null)
-    // Drop any pending update on the same row and toggle delete cleanly.
-    const rest = entries().filter(entry => entry.id !== `update:${rowId}` && entry.id !== delId)
-    if (entries().some(entry => entry.id === delId)) {
+    // Single pass: drop any pending update on the same row and toggle delete cleanly.
+    let hadDelete = false
+    const rest: StagedEntry[] = []
+    for (const entry of entries()) {
+      if (entry.id === delId)
+        hadDelete = true
+      else if (entry.id !== updId)
+        rest.push(entry)
+    }
+    if (hadDelete) {
       entries.set(rest)
       return
     }
-    entries.set([...rest, { id: delId, op: { kind: 'delete', table, keyColumns, columns, before: { ...before } } }])
+    rest.push({ id: delId, op: { kind: 'delete', table, keyColumns, columns, before: { ...before } } })
+    entries.set(rest)
   }
 
   function remove(id: string): void {
@@ -125,7 +139,7 @@ export const changesStore = defineStore('qb-changes', () => {
     return res
   }
 
-  return { connectionId, entries, failedIndex, lastApplied, resetForConnection, stageUpdate, stageInsert, stageDelete, remove, discard, review, apply, undo }
+  return { connectionId, entries, entryById, failedIndex, lastApplied, resetForConnection, stageUpdate, stageInsert, stageDelete, remove, discard, review, apply, undo }
 })
 
 if (typeof window !== 'undefined')
