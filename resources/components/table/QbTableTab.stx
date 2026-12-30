@@ -383,6 +383,7 @@ function applyByHand() {
     <button :show="!adding() && !byHand() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
     <span class="flex-1"></span>
     <button :if="isWritable()" type="button" class="qb-quiet" title="Stage a new row" @click="startInsert()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Row</button>
+    <button type="button" class="qb-quiet" title="Inspect columns, indexes and foreign keys" @click="workspaceStore.openStructure({ schema: sessions.get(shown)?.table.schema ?? '', name: sessions.get(shown)?.table.name ?? '' })">Structure</button>
     <button type="button" class="qb-quiet" title="Open this view as a SQL query" @click="openAsQuery()"><span class="i-hugeicons-source-code" aria-hidden="true"></span>Open SQL</button>
     <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
   </div>

@@ -10,7 +10,7 @@ import { shellStore } from './shell'
 export interface TableTarget { schema: string, name: string }
 export interface WorkTab {
   id: string
-  kind: 'table' | 'query'
+  kind: 'table' | 'query' | 'structure' | 'processes'
   title: string
   target?: TableTarget
   preview?: boolean
@@ -22,7 +22,7 @@ export interface WorkTab {
 }
 export interface About { dialect: Catalog['dialect'], version: string, encrypted: boolean | null }
 export interface ColumnState { key: string, width?: number, pinned?: boolean, hidden?: boolean }
-interface SavedTab { uuid: string, kind: 'table' | 'query', title: string, target?: TableTarget & { saved?: string, preview?: boolean }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
+interface SavedTab { uuid: string, kind: WorkTab['kind'], title: string, target?: TableTarget & { saved?: string, preview?: boolean }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
 interface SavedView { schema: string | null, table: string, columns?: ColumnState[] }
 
 /** The database this window is about: its structure, the open tabs, and what is typed in them. */
@@ -73,7 +73,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     about.set(saved.about)
     catalog.set(saved.catalog)
     connection.set(chosen)
-    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...(kind === 'table' && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
+    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
     // Before connecting, so a table picked in the meantime stays in front.
     active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
     await connect(turn)
@@ -126,7 +126,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
 
   /** A look takes the place of the look before it. `keep` makes a tab that stays. */
   function openTable(target: TableTarget, keep = false, look: Partial<TableQuery> = {}): void {
-    const existing = Object.keys(look).length ? undefined : tabs().find(tab => tab.target && viewKey(tab.target) === viewKey(target))
+    const existing = Object.keys(look).length ? undefined : tabs().find(tab => tab.kind === 'table' && tab.target && viewKey(tab.target) === viewKey(target))
     if (existing) {
       if (keep)
         keepTab(existing.id)
@@ -159,6 +159,30 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       active.set(opened.id)
     else
       newQuery(query.body, query.title, query.uuid)
+  }
+
+  function openStructure(target: TableTarget): void {
+    const existing = tabs().find(tab => tab.kind === 'structure' && tab.target && viewKey(tab.target) === viewKey(target))
+    if (existing) {
+      active.set(existing.id)
+      return
+    }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'structure', title: `${target.name} · Structure`, target: { schema: target.schema, name: target.name } }
+    tabs.set([...tabs(), tab])
+    active.set(tab.id)
+    changed()
+  }
+
+  function openProcesses(): void {
+    const existing = tabs().find(tab => tab.kind === 'processes')
+    if (existing) {
+      active.set(existing.id)
+      return
+    }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'processes', title: 'Server' }
+    tabs.set([...tabs(), tab])
+    active.set(tab.id)
+    changed()
   }
 
   /** A query to start from, with a limit so a large table does not flood the window. */
@@ -220,7 +244,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, tabs, active, drafts, looks, activeTab, tableOf, open, connect, refresh, leave, openTable, newQuery, openQuery, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, tabs, active, drafts, looks, activeTab, tableOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

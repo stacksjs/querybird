@@ -63,6 +63,7 @@ function menu({ item, x, y }) {
   }
   shellStore.menu({ x, y }, [
     { label: 'Open', run: () => workspaceStore.openTable({ schema, name }, true) },
+    { label: 'Structure', run: () => workspaceStore.openStructure({ schema, name }) },
     { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery({ schema, name })) },
     { separator: true },
     { label: 'Copy Name', run: () => void navigator.clipboard.writeText(name) },

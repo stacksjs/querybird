@@ -1,0 +1,207 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const table = derived(() => {
+  const tab = workspaceStore.activeTab()
+  return tab?.kind === 'structure' ? workspaceStore.tableOf(tab.target) : undefined
+})
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+
+const colName = state('')
+const colType = state('TEXT')
+const colNullable = state(true)
+const colDefault = state('')
+
+const idxName = state('')
+const idxColumns = state('')
+const idxUnique = state(false)
+
+const pending = state(null)
+const confirmName = state('')
+const applying = state(false)
+const problem = state('')
+
+effect(() => {
+  workspaceStore.active()
+  pending.set(null)
+  problem.set('')
+  confirmName.set('')
+})
+
+async function propose(proposal) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/structure/propose`, { proposal })
+    pending.set({ proposal, ...res })
+    confirmName.set('')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+async function applyProposal() {
+  const id = workspaceStore.connection()?.uuid
+  const current = pending()
+  if (!id || !current || applying())
+    return
+  applying.set(true)
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/structure/apply`, {
+      proposal: current.proposal,
+      ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
+    })
+    workspaceStore.catalog.set(res.catalog)
+    pending.set(null)
+    colName.set('')
+    colDefault.set('')
+    idxName.set('')
+    idxColumns.set('')
+    shellStore.say('Structure updated.')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  applying.set(false)
+}
+
+function proposeAddColumn() {
+  const current = table()
+  if (!current || !colName().trim())
+    return
+  void propose({
+    kind: 'add-column',
+    table: { schema: current.schema || null, name: current.name },
+    name: colName().trim(),
+    type: colType().trim() || 'TEXT',
+    nullable: colNullable(),
+    defaultValue: colDefault().trim() || null,
+  })
+}
+
+function proposeAddIndex() {
+  const current = table()
+  const cols = idxColumns().split(',').map(part => part.trim()).filter(Boolean)
+  if (!current || !idxName().trim() || !cols.length)
+    return
+  void propose({
+    kind: 'add-index',
+    table: { schema: current.schema || null, name: current.name },
+    name: idxName().trim(),
+    columns: cols,
+    unique: idxUnique(),
+  })
+}
+
+function dropColumn(name) {
+  const current = table()
+  if (current)
+    void propose({ kind: 'drop-column', table: { schema: current.schema || null, name: current.name }, name })
+}
+
+function dropIndex(name) {
+  const current = table()
+  if (current)
+    void propose({ kind: 'drop-index', table: { schema: current.schema || null, name: current.name }, name })
+}
+</script>
+
+<section class="qb-scroll-pane" aria-label="Table structure">
+  <div :if="!table()" class="qb-empty"><p class="qb-muted">This table is no longer in the catalog.</p></div>
+  <div :if="table()" class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2 :text="table().name"></h2>
+        <p class="qb-hint" :text="(table().schema ? table().schema + ' · ' : '') + table().columns.length + ' columns · ' + table().indexes.length + ' indexes · ' + table().foreignKeys.length + ' foreign keys'"></p>
+      </div>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="workspaceStore.openTable({ schema: table().schema, name: table().name }, true)">Browse Rows</button>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+
+    <form :if="pending()" class="qb-review-card" @submit.prevent="applyProposal()">
+      <strong>Review structure SQL</strong>
+      <pre class="qb-sql-preview" :text="pending().sql"></pre>
+      <label :if="pending().requiresNameConfirm">
+        Type <strong :text="pending().connectionName"></strong> to apply on production
+        <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="pending().connectionName">
+      </label>
+      <div class="qb-dialog-buttons">
+        <span class="flex-1"></span>
+        <button type="button" class="qb-button" :disabled="applying()" @click="pending.set(null)">Cancel</button>
+        <button type="submit" class="qb-button" data-kind="main" :disabled="applying() || (pending().requiresNameConfirm && confirmName().trim() !== pending().connectionName)" :text="applying() ? 'Applying…' : 'Apply SQL'"></button>
+      </div>
+    </form>
+
+    <h3>Columns</h3>
+    <table class="qb-meta-table">
+      <thead>
+        <tr><th>Name</th><th>Type</th><th>Nullable</th><th>Default</th><th>Key</th><th :if="isWritable()"></th></tr>
+      </thead>
+      <tbody>
+        <tr :for="col in table().columns" :key="col.name">
+          <td><code :text="col.name"></code></td>
+          <td><code :text="col.type"></code></td>
+          <td :text="col.nullable ? 'YES' : 'NO'"></td>
+          <td><code :text="col.default ?? ''"></code></td>
+          <td :text="col.primaryKey ? 'PRIMARY' : ''"></td>
+          <td :if="isWritable()"><button type="button" class="qb-quiet" @click="dropColumn(col.name)">Drop</button></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <form :if="isWritable()" class="qb-filter-form" @submit.prevent="proposeAddColumn()">
+      <input type="text" placeholder="New column name" aria-label="New column name" x-model="colName" autocomplete="off" spellcheck="false">
+      <input type="text" placeholder="Type (e.g. TEXT, INTEGER)" aria-label="Column type" x-model="colType" autocomplete="off" spellcheck="false">
+      <input type="text" placeholder="Default (optional)" aria-label="Default value" x-model="colDefault" autocomplete="off" spellcheck="false">
+      <label class="qb-check-inline"><input type="checkbox" :checked="colNullable()" @change="colNullable.set($event.target.checked)"> Nullable</label>
+      <button type="submit" class="qb-button">Add Column…</button>
+    </form>
+
+    <h3>Indexes</h3>
+    <p :if="!table().indexes.length" class="qb-hint">No secondary indexes.</p>
+    <table :if="table().indexes.length" class="qb-meta-table">
+      <thead>
+        <tr><th>Name</th><th>Columns</th><th>Unique</th><th :if="isWritable()"></th></tr>
+      </thead>
+      <tbody>
+        <tr :for="idx in table().indexes" :key="idx.name">
+          <td><code :text="idx.name"></code></td>
+          <td><code :text="idx.columns.join(', ')"></code></td>
+          <td :text="idx.unique ? 'YES' : 'NO'"></td>
+          <td :if="isWritable()"><button type="button" class="qb-quiet" @click="dropIndex(idx.name)">Drop</button></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <form :if="isWritable()" class="qb-filter-form" @submit.prevent="proposeAddIndex()">
+      <input type="text" placeholder="Index name" aria-label="Index name" x-model="idxName" autocomplete="off" spellcheck="false">
+      <input type="text" placeholder="Columns (comma separated)" aria-label="Index columns" x-model="idxColumns" autocomplete="off" spellcheck="false">
+      <label class="qb-check-inline"><input type="checkbox" :checked="idxUnique()" @change="idxUnique.set($event.target.checked)"> Unique</label>
+      <button type="submit" class="qb-button">Add Index…</button>
+    </form>
+
+    <h3>Foreign Keys</h3>
+    <p :if="!table().foreignKeys.length" class="qb-hint">No foreign keys declared on this table.</p>
+    <table :if="table().foreignKeys.length" class="qb-meta-table">
+      <thead>
+        <tr><th>Columns</th><th>References</th><th>On Update</th><th>On Delete</th></tr>
+      </thead>
+      <tbody>
+        <tr :for="(fk, index) in table().foreignKeys" :key="index">
+          <td><code :text="fk.columns.join(', ')"></code></td>
+          <td><code :text="(fk.schema ? fk.schema + '.' : '') + fk.table + '(' + fk.references.join(', ') + ')'"></code></td>
+          <td :text="fk.onUpdate || 'NO ACTION'"></td>
+          <td :text="fk.onDelete || 'NO ACTION'"></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
