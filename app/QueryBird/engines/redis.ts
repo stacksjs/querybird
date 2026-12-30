@@ -160,13 +160,13 @@ function formatRedisResult(raw: unknown): ResultSet {
 /** Opens a Redis / Valkey server using Bun's native RedisClient. Never runs KEYS. */
 export async function openRedis(target: ConnectionTarget): Promise<EngineConnection> {
   const url = redisUrlOf(target)
-  const client = new RedisClient(url, {
-    connectionTimeout: 10_000,
-    ...(target.tls === 'verify' || target.tls === 'require' ? { tls: { rejectUnauthorized: target.tls === 'verify' } } : {}),
-  })
-
+  let client: RedisClient
   let version = 'Redis'
   try {
+    client = new RedisClient(url, {
+      connectionTimeout: 10_000,
+      ...(target.tls === 'verify' || target.tls === 'require' ? { tls: { rejectUnauthorized: target.tls === 'verify' } } : {}),
+    })
     await client.connect()
     const info = String(await client.send('INFO', ['server']) ?? '')
     const match = /redis_version:([^\r\n]+)/.exec(info)
@@ -174,7 +174,7 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
       version = `Redis ${match[1].trim()}`
   }
   catch (error) {
-    try { client.close() }
+    try { client!?.close() }
     catch { /* ignore */ }
     throw new EngineFailure({
       message: `Could not reach Redis at ${target.host || '127.0.0.1'}:${target.port || 6379}: ${(error as Error).message}`,

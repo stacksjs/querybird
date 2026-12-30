@@ -2,7 +2,7 @@ import type { TableRef } from '../sql/select'
 import type { ExportFormat } from './protocol'
 import type { ResultColumn, ResultSet, SupportedDialect, Value } from './types'
 import { Buffer } from 'node:buffer'
-import { rename, rm } from 'node:fs/promises'
+import { open, rename, rm } from 'node:fs/promises'
 import { quoteName, quoteTable, quoteValue } from '../sql/select'
 
 export interface ExportOptions { format: ExportFormat, path: string, table?: TableRef, maskedColumns?: string[] }
@@ -16,14 +16,25 @@ const MASK_PLACEHOLDER = '••••••••'
  */
 export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<ResultSet>, dialect: SupportedDialect, { format, path, table, maskedColumns }: ExportOptions): Promise<{ rows: number, bytes: number }> {
   const unfinished = `${path}.${process.pid}.part`
-  const file = Bun.file(unfinished).writer()
+  const handle = await open(unfinished, 'w')
   const maskedSet = new Set((maskedColumns ?? []).map(c => c.toLowerCase()))
   let rows = 0
   let bytes = 0
   let columns: ResultColumn[] | undefined
   let names: string[] | undefined
   let maskedIndexes: Set<number> | undefined
-  const write = (text: string): void => { bytes += Buffer.byteLength(text); file.write(text) }
+  let chunk = ''
+  const flush = async (): Promise<void> => {
+    if (!chunk)
+      return
+    const encoded = Buffer.from(chunk, 'utf8')
+    chunk = ''
+    await handle.write(encoded)
+    bytes += encoded.byteLength
+  }
+  const write = (text: string): void => {
+    chunk += text
+  }
   try {
     for await (const part of parts) {
       if (!columns) {
@@ -37,19 +48,22 @@ export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<Result
           ? row.map((v, idx) => (maskedIndexes!.has(idx) && v !== null) ? MASK_PLACEHOLDER : v)
           : row
         write(line(safeRow, columns, names, rows++, dialect, format, table))
+        if (chunk.length >= 65_536)
+          await flush()
       }
-      await file.flush()
+      await flush()
     }
     if (!columns && format === 'json')
       write('[]\n')
     else
       write(format === 'json' ? (rows ? '\n]\n' : ']\n') : '')
-    await file.end()
+    await flush()
+    await handle.close()
     await rename(unfinished, path)
     return { rows, bytes }
   }
   catch (error) {
-    await Promise.resolve(file.end()).catch(() => {})
+    await handle.close().catch(() => {})
     await rm(unfinished, { force: true })
     throw error
   }

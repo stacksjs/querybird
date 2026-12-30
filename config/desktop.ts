@@ -26,6 +26,7 @@ export default {
       arguments: ['--persistent-storage', '--web-window-material', '--no-web-chrome-controls'],
     },
     agent: {
+      runtime: 'home',
       entry: 'app/Desktop/Agent.ts',
       // Every open database runs outside the app, so a query can be stopped and cannot take the window with it.
       processes: { engine: 'app/Desktop/Engine.ts' },

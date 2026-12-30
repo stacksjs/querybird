@@ -116,7 +116,13 @@ function* parts(database: Database, sql: string, size: number): Generator<Result
 }
 
 function columnsOf(names: string[], statement: ReturnType<Database['prepare']>, rows: unknown[][]): ResultColumn[] {
-  const declared = statement.declaredTypes
+  let declared: Array<string | null> = []
+  try {
+    declared = statement.declaredTypes
+  }
+  catch {
+    // Some runtimes (e.g. Home v0.1.x) do not expose declaredTypes yet; kindOf() infers from row values.
+  }
   return names.map((name, index) => {
     const type = declared[index] ?? ''
     return { name, type: type.toLowerCase(), kind: kindOf(type, rows, index) }

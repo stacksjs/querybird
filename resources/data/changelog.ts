@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.1.1',
+    date: '2026-12-30',
+    title: 'Native Home runtime builds across macOS, Linux, and Windows',
+    items: [
+      'Switched native desktop builds to the Home language runtime with zstd-compressed sidecar launchers and gzipped views.',
+      'Cut app footprint by 55% on macOS (50 MB bundle) and over 75% on Linux (26 MB) and Windows (25 MB).',
+      'Added framed stdio engine-worker IPC, resilient SQLite column typing, and streaming FileHandle exports across runtimes.',
+      'Updated Stacks desktop build pipeline to bundle full app routes, migrations, config, and helper processes on Home.',
+    ],
+  },
+  {
     version: '0.1.0',
     date: '2026-12-30',
     title: 'Initial public release: 8 engines, deep Stacks integration, AI Assistant, and MCP',
@@ -89,7 +100,7 @@ export interface DownloadArtifact {
   icon: string
 }
 
-export const DOWNLOAD_VERSION = '0.1.0'
+export const DOWNLOAD_VERSION = '0.1.1'
 
 export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
   {
@@ -97,7 +108,7 @@ export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
     arch: 'Apple Silicon (arm64)',
     state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-darwin-arm64.dmg`,
-    size: '~110 MB',
+    size: '~25 MB',
     checksum: 'SHA-256 in release checksums.txt',
     icon: 'i-hugeicons-apple',
   },
@@ -106,7 +117,7 @@ export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
     arch: 'x64 (64-bit)',
     state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-win32-x64.zip`,
-    size: '~115 MB',
+    size: '~14 MB',
     checksum: 'SHA-256 in release checksums.txt',
     icon: 'i-hugeicons-computer',
   },
@@ -115,7 +126,7 @@ export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
     arch: 'x64',
     state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-linux-x64.tar.gz`,
-    size: '~112 MB',
+    size: '~13 MB',
     checksum: 'SHA-256 in release checksums.txt',
     icon: 'i-hugeicons-terminal',
   },
