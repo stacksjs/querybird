@@ -1,4 +1,5 @@
 import { formatPlanPrice, PLANS } from '../../app/Billing/plans'
+import { escapeHtml, highlightCli, highlightSql, highlightTs } from './highlight'
 
 export interface HeroWindowCue {
   delayMs: number
@@ -278,3 +279,23 @@ export const PRICING_CARDS = PLANS.map(plan => ({
   features: plan.features,
   ctaLabel: plan.priceCents === 0 ? 'Download Free' : 'Checkout opens soon',
 }))
+
+/** Pre-highlighted static hero & explorer markup computed once at module load for sub-millisecond SSR. */
+export const HERO_WINDOW_RENDERED = HERO_WINDOW_CUES.map(cue => ({
+  ...cue,
+  chars: cue.text.length,
+  durMs: cue.typed ? 560 : 280,
+  html: cue.kind === 'sql' ? highlightSql(cue.text) : escapeHtml(cue.text),
+}))
+
+export const HERO_MODEL_RENDERED = HERO_MODEL_LINES.map(row => ({
+  ...row,
+  html: highlightTs(row.code),
+}))
+
+export const EXPLORER_RENDERED = EXPLORER_TABS.map(tab => ({
+  ...tab,
+  html: tab.codeKind === 'sql' ? highlightSql(tab.code) : tab.codeKind === 'ts' ? highlightTs(tab.code) : highlightCli(tab.code),
+}))
+
+export const HERO_SNIPPET_HTML = highlightCli('buddy db:open orders')

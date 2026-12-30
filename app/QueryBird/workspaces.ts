@@ -25,11 +25,15 @@ export function restoreWorkspace(connection: ConnectionRow): { tabs: SavedTab[],
   return { tabs, layout: read(workspace.layout, {}) }
 }
 
-/** Changes only what is different, so a tab keeps its row for as long as it is open. */
+/** Changes only what is different, so a tab keeps its row and unchanged tabs avoid redundant SQLite writes. */
 export function saveWorkspace(connection: ConnectionRow, tabs: SavedTab[], layout: object): void {
   const workspace = Workspace.where('connection_id', connection.id).first() ?? Workspace.create({ connection_id: connection.id } as never)
-  Workspace.where('id', workspace.id).update({ layout: JSON.stringify(layout), last_active_at: new Date().toISOString() } as never)
-  const known = new Map(WorkspaceTab.where('workspace_id', workspace.id).get().map(tab => [tab.uuid!, tab.id]))
+  const layoutJson = JSON.stringify(layout)
+  if (String(workspace.layout ?? '') !== layoutJson)
+    Workspace.where('id', workspace.id).update({ layout: layoutJson, last_active_at: new Date().toISOString() } as never)
+
+  const existingTabs = WorkspaceTab.where('workspace_id', workspace.id).get()
+  const known = new Map(existingTabs.map(tab => [tab.uuid!, tab]))
   for (const [position, tab] of tabs.entries()) {
     const columns = {
       kind: tab.kind,
@@ -40,15 +44,25 @@ export function saveWorkspace(connection: ConnectionRow, tabs: SavedTab[], layou
       pinned: Boolean(tab.pinned),
       position,
     }
-    const id = known.get(tab.uuid)
+    const prev = known.get(tab.uuid)
     known.delete(tab.uuid)
-    if (id)
-      WorkspaceTab.where('id', id).update(columns as never)
-    else
+    if (prev) {
+      const unchanged = prev.kind === columns.kind
+        && prev.title === columns.title
+        && String(prev.target ?? '{}') === columns.target
+        && String(prev.draft ?? '') === columns.draft
+        && String(prev.view_state ?? '{}') === columns.view_state
+        && Boolean(prev.pinned) === columns.pinned
+        && Number(prev.position) === columns.position
+      if (!unchanged)
+        WorkspaceTab.where('id', prev.id).update(columns as never)
+    }
+    else {
       WorkspaceTab.where('id', WorkspaceTab.create({ ...columns, workspace_id: workspace.id } as never).id).update({ uuid: tab.uuid } as never)
+    }
   }
-  for (const id of known.values())
-    WorkspaceTab.where('id', id).delete()
+  for (const prev of known.values())
+    WorkspaceTab.where('id', prev.id).delete()
 }
 
 export function tableViews(connection: ConnectionRow): SavedView[] {

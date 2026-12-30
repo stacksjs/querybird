@@ -1,6 +1,7 @@
 import type { ResultColumn, RunEvent } from '../../../QueryBird/engines/types'
 import { Action } from '@stacksjs/actions'
 import { answer } from '../../../QueryBird/answer'
+import { rememberedCatalog } from '../../../QueryBird/catalog'
 import { ensureOpen, findConnection, maskedColumnsForTable, projectOf } from '../../../QueryBird/connections'
 import { BROWSE } from '../../../QueryBird/engines/protocol'
 import { runtime } from '../../../QueryBird/runtime'
@@ -39,7 +40,7 @@ export default new Action({
       if (!tableName)
         return { groups: [] }
 
-      const catalog = await runtime.pool.request(id, BROWSE, 'catalog', {})
+      const catalog = rememberedCatalog(connection) ?? await runtime.pool.request(id, BROWSE, 'catalog', {})
       const table = catalog.tables.find(t => t.name.toLowerCase() === tableName.toLowerCase() && (!schemaName || t.schema === schemaName))
       const project = projectOf(connection)
       const models = project?.path ? readProjectModels(project.path) : []

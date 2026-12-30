@@ -7,17 +7,33 @@ import { runtime } from './runtime'
 
 /** How many past structures are kept for each connection, to show later what changed. */
 const KEPT_SNAPSHOTS = 20
+const CATALOG_CACHE = new Map<number, Catalog>()
 
-/** The structure as it was last seen, without connecting. */
+export function clearCatalogCache(connectionId?: number): void {
+  if (connectionId !== undefined)
+    CATALOG_CACHE.delete(connectionId)
+  else
+    CATALOG_CACHE.clear()
+}
+
+/** The structure as it was last seen, without connecting (in-memory hot cache backed by CatalogSnapshot). */
 export function rememberedCatalog(connection: ConnectionRow): Catalog | null {
+  const cached = CATALOG_CACHE.get(connection.id)
+  if (cached)
+    return cached
   const snapshot = CatalogSnapshot.where('connection_id', connection.id).orderByDesc('id').first()
-  return snapshot ? JSON.parse(String(snapshot.payload)) as Catalog : null
+  if (!snapshot)
+    return null
+  const parsed = JSON.parse(String(snapshot.payload)) as Catalog
+  CATALOG_CACHE.set(connection.id, parsed)
+  return parsed
 }
 
 /** Reads the structure from the database and remembers it when it changed. */
 export async function readCatalogNow(connection: ConnectionRow): Promise<Catalog> {
   await ensureOpen(connection)
   const catalog = await runtime.pool.request(connection.uuid!, BROWSE, 'catalog', {})
+  CATALOG_CACHE.set(connection.id, catalog)
   const last = CatalogSnapshot.where('connection_id', connection.id).orderByDesc('id').first()
   const hash = structureHash(catalog)
   const payload = JSON.stringify(catalog)

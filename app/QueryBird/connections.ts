@@ -13,6 +13,7 @@ import TableView from '../Models/Desktop/TableView'
 import Transfer from '../Models/Desktop/Transfer'
 import Workspace from '../Models/Desktop/Workspace'
 import WorkspaceTab from '../Models/Desktop/WorkspaceTab'
+import { clearCatalogCache } from './catalog'
 import { EngineFailure } from './engines/errors'
 import { defaultPortOf } from './engines/server'
 import { runtime } from './runtime'
@@ -125,6 +126,7 @@ export async function ensureOpen(connection: ConnectionRow): Promise<void> {
 export async function deleteConnection(connection: ConnectionRow): Promise<void> {
   runtime.pool.close(connection.uuid!)
   runtime.ssh.close(connection.uuid!)
+  clearCatalogCache(connection.id)
   if (connection.secret_ref)
     await runtime.secrets.delete(connection.secret_ref)
   const { id } = connection

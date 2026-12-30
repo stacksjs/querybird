@@ -19,15 +19,26 @@ const loadingRelated = state(false)
 
 effect(() => {
   const about = inspected()
+  let timer = null
   peek(() => {
     whole.set({})
     editingIndex.set(-1)
     modelError.set('')
     prodConfirm.set('')
     related.set([])
-    if (about?.editable?.table?.name)
-      void loadRelated(about)
+    loadingRelated.set(false)
+    if (about?.editable?.table?.name) {
+      // Debounce related-row fetches so arrow-keying across rows never fires overlapping requests.
+      timer = setTimeout(() => {
+        if (inspected() === about)
+          void loadRelated(about)
+      }, 140)
+    }
   })
+  return () => {
+    if (timer)
+      clearTimeout(timer)
+  }
 })
 
 const currentModel = derived(() => {

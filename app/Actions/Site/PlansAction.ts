@@ -8,6 +8,8 @@ export default new Action({
   method: 'GET',
 
   handle() {
-    return response.json({ plans: PLANS })
+    const res = response.json({ plans: PLANS })
+    res.headers.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600')
+    return res
   },
 })

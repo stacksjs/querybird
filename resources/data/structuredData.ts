@@ -54,3 +54,16 @@ export function buildFaqStructuredData(): object {
 export function buildHomeStructuredData(siteUrl = productionOrigin()): object[] {
   return [buildAppStructuredData(siteUrl), buildFaqStructuredData()]
 }
+
+const STRUCTURED_JSON_CACHE = new Map<string, string>()
+
+/** Cached JSON-LD string per (origin, includeFaqs) so layout rendering avoids repeated serialization. */
+export function getStructuredDataJson(siteUrl = productionOrigin(), includeFaqs = false): string {
+  const key = `${siteUrl}|${includeFaqs ? '1' : '0'}`
+  let json = STRUCTURED_JSON_CACHE.get(key)
+  if (!json) {
+    json = JSON.stringify(includeFaqs ? [buildAppStructuredData(siteUrl), buildFaqStructuredData()] : [buildAppStructuredData(siteUrl)])
+    STRUCTURED_JSON_CACHE.set(key, json)
+  }
+  return json
+}

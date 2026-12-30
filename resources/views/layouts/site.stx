@@ -1,7 +1,7 @@
 <script server>
 import { productionOrigin } from '../../../config/address'
 import { homeCss } from '../../data/home-css'
-import { buildAppStructuredData, buildFaqStructuredData } from '../../data/structuredData'
+import { getStructuredDataJson } from '../../data/structuredData'
 import { siteBootScript, siteEarlyThemeScript } from '../../data/theme'
 
 const origin = productionOrigin()
@@ -10,7 +10,7 @@ const description = typeof pageDescription !== 'undefined' && pageDescription ? 
 const canonical = typeof pageCanonical !== 'undefined' && pageCanonical ? pageCanonical : `${origin}/`
 const includeFaqs = typeof pageHasFaqs !== 'undefined' && Boolean(pageHasFaqs)
 const ogImage = `${origin}/images/og-querybird.png`
-const structuredJson = JSON.stringify(includeFaqs ? [buildAppStructuredData(origin), buildFaqStructuredData()] : [buildAppStructuredData(origin)])
+const structuredJson = getStructuredDataJson(origin, includeFaqs)
 </script>
 <!DOCTYPE html>
 <html lang="en">

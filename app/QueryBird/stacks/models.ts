@@ -1,5 +1,5 @@
 import type { Cell, ResultColumn } from '../engines/types'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
 
 export type TableCategory = 'app' | 'trait' | 'framework'
@@ -451,35 +451,80 @@ function walkModelFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/** Read all models in a Stacks project fast from `app/Models` (and optional framework defaults). */
+interface CachedProjectModels {
+  fingerprint: string
+  checkedAt: number
+  models: ProjectModelMeta[]
+}
+
+const MODEL_CACHE = new Map<string, CachedProjectModels>()
+const MODEL_CACHE_TTL_MS = 3000
+
+export function invalidateProjectModelsCache(projectRoot?: string): void {
+  if (projectRoot)
+    MODEL_CACHE.delete(resolve(projectRoot))
+  else
+    MODEL_CACHE.clear()
+}
+
+function modelFilesFingerprint(dirs: Array<[string, 'app' | 'default']>): { fingerprint: string, files: Array<[string, 'app' | 'default']> } {
+  const files: Array<[string, 'app' | 'default']> = []
+  const parts: string[] = []
+  for (const [dir, source] of dirs) {
+    for (const filePath of walkModelFiles(dir)) {
+      files.push([filePath, source])
+      try {
+        const st = statSync(filePath)
+        parts.push(`${filePath}:${st.mtimeMs}:${st.size}`)
+      }
+      catch {
+        parts.push(`${filePath}:0:0`)
+      }
+    }
+  }
+  return { fingerprint: parts.join('|'), files }
+}
+
+/** Read all models in a Stacks project fast from `app/Models` (and optional framework defaults), cached by file mtimes. */
 export function readProjectModels(projectRoot: string): ProjectModelMeta[] {
   const root = resolve(projectRoot)
-  const seen = new Map<string, ProjectModelMeta>()
+  const now = Date.now()
+  const cached = MODEL_CACHE.get(root)
+  if (cached && (now - cached.checkedAt) < MODEL_CACHE_TTL_MS)
+    return cached.models
+
   const dirs: Array<[string, 'app' | 'default']> = [
     [join(root, 'app/Models'), 'app'],
     [join(root, 'storage/framework/defaults/app/Models'), 'default'],
   ]
-  for (const [dir, source] of dirs) {
-    for (const filePath of walkModelFiles(dir)) {
-      const name = basename(filePath, extname(filePath))
-      const key = name.toLowerCase()
-      if (seen.has(key))
-        continue
-      try {
-        const text = readFileSync(filePath, 'utf8')
-        if (!text.includes('defineModel') && !text.includes('attributes'))
-          continue
-        seen.set(key, parseModelSource(text, {
-          name,
-          file: relative(root, filePath),
-          absoluteFile: filePath,
-          source,
-        }))
-      }
-      catch { /* skip unreadable model file */ }
-    }
+  const { fingerprint, files } = modelFilesFingerprint(dirs)
+  if (cached && cached.fingerprint === fingerprint) {
+    cached.checkedAt = now
+    return cached.models
   }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+
+  const seen = new Map<string, ProjectModelMeta>()
+  for (const [filePath, source] of files) {
+    const name = basename(filePath, extname(filePath))
+    const key = name.toLowerCase()
+    if (seen.has(key))
+      continue
+    try {
+      const text = readFileSync(filePath, 'utf8')
+      if (!text.includes('defineModel') && !text.includes('attributes'))
+        continue
+      seen.set(key, parseModelSource(text, {
+        name,
+        file: relative(root, filePath),
+        absoluteFile: filePath,
+        source,
+      }))
+    }
+    catch { /* skip unreadable model file */ }
+  }
+  const models = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+  MODEL_CACHE.set(root, { fingerprint, checkedAt: now, models })
+  return models
 }
 
 /** Rule 10 (Section 9): mask hidden/sensitive/encrypted columns until explicitly revealed. */

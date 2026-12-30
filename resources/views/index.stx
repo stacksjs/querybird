@@ -2,12 +2,12 @@
 @section('content')
 <script server>
 import { ENGINE_CARDS } from '../data/engines'
-import { escapeHtml, highlightCli, highlightSql, highlightTs } from '../data/highlight'
 import {
   COMPARISON_LINKS,
-  EXPLORER_TABS,
-  HERO_MODEL_LINES,
-  HERO_WINDOW_CUES,
+  EXPLORER_RENDERED,
+  HERO_MODEL_RENDERED,
+  HERO_SNIPPET_HTML,
+  HERO_WINDOW_RENDERED,
   HOME_FAQS,
   PILLARS,
   PLATFORMS,
@@ -16,25 +16,10 @@ import {
 } from '../data/home'
 
 const pageHasFaqs = true
-
-const heroWindow = HERO_WINDOW_CUES.map(cue => ({
-  ...cue,
-  chars: cue.text.length,
-  durMs: cue.typed ? 560 : 280,
-  html: cue.kind === 'sql' ? highlightSql(cue.text) : escapeHtml(cue.text),
-}))
-
-const heroModel = HERO_MODEL_LINES.map(row => ({
-  ...row,
-  html: highlightTs(row.code),
-}))
-
-const explorer = EXPLORER_TABS.map(tab => ({
-  ...tab,
-  html: tab.codeKind === 'sql' ? highlightSql(tab.code) : tab.codeKind === 'ts' ? highlightTs(tab.code) : highlightCli(tab.code),
-}))
-
-const snippetHtml = highlightCli('buddy db:open orders')
+const heroWindow = HERO_WINDOW_RENDERED
+const heroModel = HERO_MODEL_RENDERED
+const explorer = EXPLORER_RENDERED
+const snippetHtml = HERO_SNIPPET_HTML
 </script>
 
 <div class="home-bento">

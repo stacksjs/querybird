@@ -197,6 +197,11 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   background: var(--bento-pane);
   padding: var(--pane-inset);
   overflow: hidden;
+  contain: layout style;
+}
+.home-bento > section:not(.home-hero) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 560px;
 }
 
 /* Band 1: 3-column Hero */
