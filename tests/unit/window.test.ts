@@ -1,0 +1,56 @@
+import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
+import type { ConnectionInfo } from '../../resources/stores/connections'
+import { describe, expect, test } from 'bun:test'
+import { cleanPreferences } from '../../app/QueryBird/preferences'
+import { pressed, shellCommands } from '../../resources/functions/commands'
+import { ago, plural } from '../../resources/functions/places'
+import { connectionGroups, databaseGroups } from '../../resources/functions/sidebar-groups'
+
+const table = (schema: string, name: string, kind = 'table', rows: number | null = 1): CatalogTable => ({ schema, name, kind, rows }) as unknown as CatalogTable
+
+describe('commands', () => {
+  test('no two answer to the same key, and none takes one the editor needs', () => {
+    const keys = shellCommands().map(command => command.shortcut).filter(key => key !== undefined)
+    expect(new Set(keys).size).toBe(keys.length)
+    const editor = ['cmd+enter', 'cmd+shift+enter', 'cmd+z', 'cmd+shift+z', 'cmd+/', 'cmd+a', 'cmd+c', 'cmd+v', 'cmd+x']
+    expect(keys.filter(key => editor.includes(key))).toEqual([])
+    expect(keys.filter(key => ['cmd+m', 'cmd+q', 'cmd+h', 'cmd+,'].includes(key))).toEqual([])
+  })
+
+  test('a key press is written the way shortcuts are', () => {
+    const press = (key: string, code: string, held: object) => pressed({ key, code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...held })
+    expect(press('F', 'KeyF', { metaKey: true, shiftKey: true })).toBe('cmd+shift+f')
+    expect(press('}', 'BracketRight', { ctrlKey: true, shiftKey: true })).toBe('cmd+shift+]')
+    expect(press('f', 'KeyF', {})).toBeUndefined()
+  })
+})
+
+describe('the sidebar', () => {
+  test('the main schema first and open, others in groups of their own', () => {
+    const catalog = { schema: 'public', tables: [table('audit', 'log'), table('public', 'orders', 'table', null), table('public', 'daily', 'materialized-view'), table('public', 'events', 'partition')] } as unknown as Catalog
+    const groups = databaseGroups(catalog, [{ uuid: 'q', title: 'Late orders', body: '' }])
+    expect(groups.map(group => [group.label, group.expanded, group.items.map(item => item.label)])).toEqual([
+      ['Tables', true, ['orders', 'events']],
+      ['Views', true, ['daily']],
+      ['audit tables', false, ['log']],
+      ['Saved queries', true, ['Late orders']],
+    ])
+    expect(groups[0]!.items[0]!.count).toBeUndefined()
+    expect(databaseGroups(null, [])).toEqual([])
+  })
+
+  test('lists only the environments that are used', () => {
+    const items = connectionGroups([{ environment: 'local' }, { environment: 'production' }, { environment: 'local' }] as ConnectionInfo[])[0]!.items
+    expect(items.map(item => [item.label, item.count])).toEqual([['All', 3], ['Local', 2], ['Production', 1]])
+  })
+})
+
+test('settings keep only values that make sense', () => {
+  expect(cleanPreferences({ appearance: 'pink', rowHeight: 900, editorSize: 'x', completion: 'yes', queryLimit: -5, other: 1 })).toEqual({ rowHeight: 34, editorSize: 13, completion: false, queryLimit: 0 })
+})
+
+test('times and counts read naturally', () => {
+  const now = Date.parse('2026-12-30T12:00:00Z')
+  expect(['2026-12-30T11:59:30Z', '2026-12-30T11:15:00Z', '2026-12-29T13:00:00Z', '2026-12-20T12:00:00Z', undefined].map(time => ago(time, now))).toEqual(['just now', '45 min ago', '23 h ago', '10 d ago', ''])
+  expect([plural(1, 'row'), plural(1200, 'row')]).toEqual(['1 row', '1,200 rows'])
+})

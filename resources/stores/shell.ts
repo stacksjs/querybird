@@ -1,47 +1,65 @@
+import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
+import { componentApi } from '@stacksjs/components/component-api'
 import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
 
-export type SidebarKind = 'table' | 'view'
-export interface SidebarItem { name: string, kind: SidebarKind, rows: number }
-export interface ShellTab { id: string, title: string, kind: SidebarKind | 'query', preview?: boolean, unsaved?: boolean }
+/** What the status line says about whatever is in front. */
+export interface StatusFacts { rows?: string, ms?: number, note?: string, problem?: boolean }
+/** The row the side panel shows, and where the rest of a shortened value is fetched. */
+export interface InspectedRow { title: string, columns: ResultColumn[], row: Cell[], lane: string, links: Map<string, string>, follow?: (column: string) => void }
+export type DialogName = 'connection' | 'settings' | 'save-query' | ''
+/** A line of a menu. One without `run` only shows something, or opens its `children`. */
+export type MenuEntry = { label: string, run?: () => void, shortcut?: string, checked?: boolean, danger?: boolean, disabled?: boolean, children?: MenuEntry[] } | { separator: true }
 
-/** What the parts of the window share: the sidebar, the open tabs and the row count. */
+/** What the parts of the window share that is not about the data. */
 export const shellStore = defineStore('qb-shell', () => {
   const sidebarOpen = state(true)
+  const sidebarWidth = state(240)
   const inspectorOpen = state(true)
-  const tabs = state<ShellTab[]>([
-    { id: 'orders', title: 'orders', kind: 'table' },
-    { id: 'query-1', title: 'Query 1', kind: 'query', unsaved: true },
-  ])
-  const activeTab = state('orders')
-  const rowCount = state(0)
+  /** Which connections the first screen lists. */
+  const environment = state('all')
+  const dialog = state<DialogName>('')
+  /** What the open dialog is about. */
+  const subject = state<Record<string, unknown>>({})
+  const status = state<StatusFacts>({})
+  const inspected = state<InspectedRow | null>(null)
+  const notice = state('')
+  /** What the tab in front can do, put here by the tab. */
+  const actions: Record<string, (() => void) | undefined> = {}
+  /** The button the export menu opens under. */
+  const exportFrom: { current: Element | null } = { current: null }
+  const picks = new Map<string, () => void>()
+  let clearing: ReturnType<typeof setTimeout> | undefined
 
-  /** A single click reuses the one preview tab; `keep` pins it. */
-  function open(name: string, kind: SidebarKind, keep = false): void {
-    const list = tabs()
-    const existing = list.find(tab => tab.id === name)
-    if (!existing)
-      tabs.set([...list.filter(tab => !tab.preview), { id: name, title: name, kind, preview: !keep }])
-    else if (keep && existing.preview)
-      tabs.set(list.map(tab => tab.id === name ? { ...tab, preview: false } : tab))
-    activeTab.set(name)
+  function show(name: DialogName, about: Record<string, unknown> = {}): void {
+    subject.set(about)
+    dialog.set(name)
   }
 
-  function newQuery(): void {
-    const number = tabs().filter(tab => tab.kind === 'query').reduce((highest, tab) => Math.max(highest, Number(tab.id.split('-')[1])), 0) + 1
-    tabs.set([...tabs(), { id: `query-${number}`, title: `Query ${number}`, kind: 'query' }])
-    activeTab.set(`query-${number}`)
+  /** Says something in the status line for a few seconds. */
+  function say(text: string): void {
+    clearTimeout(clearing)
+    notice.set(text)
+    clearing = setTimeout(() => notice.set(''), 6000)
   }
 
-  function close(id: string): void {
-    const list = tabs()
-    const index = list.findIndex(tab => tab.id === id)
-    const rest = list.filter(tab => tab.id !== id)
-    tabs.set(rest)
-    if (activeTab() === id)
-      activeTab.set((rest[index] ?? rest[index - 1])?.id ?? '')
-  }
+  const act = (name: string): void => actions[name]?.()
 
-  return { sidebarOpen, inspectorOpen, tabs, activeTab, rowCount, open, newQuery, close }
+  /** Opens the window's one menu, at a point or under a button. */
+  function menu(at: { x: number, y: number } | Element, entries: MenuEntry[]): void {
+    picks.clear()
+    const drawn = (list: MenuEntry[]): object[] => list.map((entry) => {
+      if ('separator' in entry)
+        return entry
+      const { run, children, ...facts } = entry
+      const id = String(picks.size)
+      picks.set(id, run ?? (() => {}))
+      return { ...facts, id, ...(children ? { children: drawn(children) } : {}) }
+    })
+    componentApi<{ open: (at: unknown, items: object[]) => void }>('qb-menu')?.open(at, drawn(entries))
+  }
+  const pick = (id: string): void => picks.get(id)?.()
+
+  return { sidebarOpen, sidebarWidth, inspectorOpen, environment, dialog, subject, status, inspected, notice, actions, exportFrom, show, say, act, menu, pick }
 })
 
 // Found by name in a packaged build too, where each component is its own script.

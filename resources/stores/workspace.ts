@@ -1,0 +1,216 @@
+import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
+import type { TableQuery } from '../functions/table-session'
+import type { ConnectionInfo } from './connections'
+import { defineStore, registerStoresClient, state } from '@stacksjs/stx'
+import { quoteTable } from '../../app/QueryBird/sql/select'
+import { agent } from '../functions/agent-client'
+import { shellStore } from './shell'
+
+export interface TableTarget { schema: string, name: string }
+export interface WorkTab {
+  id: string
+  kind: 'table' | 'query'
+  title: string
+  target?: TableTarget
+  preview?: boolean
+  pinned?: boolean
+  /** Changed since it was saved to the library. */
+  unsaved?: boolean
+  /** A saved query this tab came from. */
+  saved?: string
+}
+export interface About { dialect: Catalog['dialect'], version: string, encrypted: boolean | null }
+export interface ColumnState { key: string, width?: number, pinned?: boolean, hidden?: boolean }
+interface SavedTab { uuid: string, kind: 'table' | 'query', title: string, target?: TableTarget & { saved?: string }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
+interface SavedView { schema: string | null, table: string, columns?: ColumnState[] }
+
+/** The database this window is about: its structure, the open tabs, and what is typed in them. */
+export const workspaceStore = defineStore('qb-workspace', () => {
+  const connection = state<ConnectionInfo | null>(null)
+  const phase = state<'closed' | 'opening' | 'open' | 'failed'>('closed')
+  const problem = state('')
+  const about = state<About | null>(null)
+  const catalog = state<Catalog | null>(null)
+  const tabs = state<WorkTab[]>([])
+  const active = state('')
+  /** Unsaved text by tab. Not a signal: it changes with every key. */
+  const drafts: Record<string, string> = {}
+  const looks: Record<string, Partial<TableQuery>> = {}
+  const views = new Map<string, ColumnState[]>()
+  let saving: ReturnType<typeof setTimeout> | undefined
+  let opening = 0
+
+  const viewKey = ({ schema, name }: TableTarget): string => `${schema}\n${name}`
+  const tableOf = (target: TableTarget | undefined): CatalogTable | undefined =>
+    target && catalog()?.tables.find(table => table.name === target.name && table.schema === target.schema)
+  const activeTab = (): WorkTab | undefined => tabs().find(tab => tab.id === active())
+
+  /** Shows the workspace as it was left at once, then connects and reads the structure again. */
+  async function open(chosen: ConnectionInfo): Promise<void> {
+    const turn = ++opening
+    if (connection())
+      await flush()
+    const saved = await agent.get<{ tabs: SavedTab[], layout: { active?: string }, catalog: Catalog | null, about: About | null, views: SavedView[] }>(`/connections/${chosen.uuid}/workspace`)
+    if (turn !== opening)
+      return
+    for (const known of [drafts, looks]) {
+      for (const id of Object.keys(known))
+        delete known[id]
+    }
+    views.clear()
+    for (const view of saved.views)
+      views.set(viewKey({ schema: view.schema ?? '', name: view.table }), view.columns ?? [])
+    for (const tab of saved.tabs) {
+      drafts[tab.uuid] = tab.draft ?? ''
+      looks[tab.uuid] = tab.viewState ?? {}
+    }
+    shellStore.inspected.set(null)
+    shellStore.status.set({})
+    problem.set('')
+    phase.set('opening')
+    about.set(saved.about)
+    catalog.set(saved.catalog)
+    connection.set(chosen)
+    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, ...(kind === 'table' && target ? { target } : {}) })))
+    // Before connecting, so a table picked in the meantime stays in front.
+    active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
+    await connect(turn)
+  }
+
+  async function connect(turn = ++opening): Promise<void> {
+    const id = connection()!.uuid
+    phase.set('opening')
+    problem.set('')
+    try {
+      const opened = await agent.post<{ about: About }>(`/connections/${id}/open`)
+      if (turn !== opening)
+        return
+      about.set(opened.about)
+      phase.set('open')
+      await refresh()
+    }
+    catch (error) {
+      if (turn !== opening)
+        return
+      problem.set((error as Error).message)
+      phase.set('failed')
+    }
+  }
+
+  /** Reads the structure again. */
+  async function refresh(): Promise<void> {
+    const id = connection()?.uuid
+    const { catalog: fresh } = await agent.get<{ catalog: Catalog }>(`/connections/${id}/catalog`)
+    if (connection()?.uuid === id)
+      catalog.set(fresh)
+  }
+
+  async function leave(): Promise<void> {
+    const id = connection()?.uuid
+    if (!id)
+      return
+    opening++
+    await flush()
+    connection.set(null)
+    phase.set('closed')
+    active.set('')
+    tabs.set([])
+    catalog.set(null)
+    shellStore.inspected.set(null)
+    shellStore.status.set({})
+    await agent.post(`/connections/${id}/close`).catch(() => {})
+  }
+
+  /** A look takes the place of the look before it. `keep` makes a tab that stays. */
+  function openTable(target: TableTarget, keep = false, look: Partial<TableQuery> = {}): void {
+    const existing = Object.keys(look).length ? undefined : tabs().find(tab => tab.target && viewKey(tab.target) === viewKey(target))
+    if (existing) {
+      if (keep)
+        keepTab(existing.id)
+      active.set(existing.id)
+      return
+    }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'table', title: target.name, target: { schema: target.schema, name: target.name }, preview: !keep }
+    looks[tab.id] = look
+    const before = tabs().findIndex(other => other.preview)
+    tabs.set(before < 0 || keep ? [...tabs(), tab] : tabs().map((other, index) => index === before ? tab : other))
+    active.set(tab.id)
+    changed()
+  }
+
+  function newQuery(sql = '', title = '', saved?: string): void {
+    const used = new Set(tabs().map(tab => tab.title))
+    let number = 1
+    while (used.has(`Query ${number}`))
+      number++
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'query', title: title || `Query ${number}`, saved }
+    drafts[tab.id] = sql
+    tabs.set([...tabs(), tab])
+    active.set(tab.id)
+    changed()
+  }
+
+  /** A query to start from, with a limit so a large table does not flood the window. */
+  function startingQuery({ schema, name }: TableTarget): string {
+    const structure = catalog()
+    const dialect = structure?.dialect ?? 'sqlite'
+    return `SELECT *\nFROM ${quoteTable({ schema: schema && schema !== structure?.schema ? schema : null, name }, dialect)}\nLIMIT 100;`
+  }
+
+  const update = (id: string, facts: Partial<WorkTab>): void => {
+    tabs.set(tabs().map(tab => tab.id === id ? { ...tab, ...facts } : tab))
+    changed()
+  }
+  const keepTab = (id: string): void => update(id, { preview: false })
+
+  function close(id: string): void {
+    const list = tabs()
+    const index = list.findIndex(tab => tab.id === id)
+    const rest = list.filter(tab => tab.id !== id)
+    if (active() === id)
+      active.set((rest[index] ?? rest[index - 1])?.id ?? '')
+    tabs.set(rest)
+    delete drafts[id]
+    delete looks[id]
+    changed()
+  }
+
+  function reorder(ids: string[]): void {
+    tabs.set(ids.map(id => tabs().find(tab => tab.id === id)!))
+    changed()
+  }
+
+  /** Every change is kept a moment later. */
+  function changed(): void {
+    clearTimeout(saving)
+    saving = setTimeout(() => void flush(), 300)
+  }
+
+  async function flush(): Promise<void> {
+    clearTimeout(saving)
+    const id = connection()?.uuid
+    if (!id)
+      return
+    const kept: SavedTab[] = tabs().filter(tab => !tab.preview).map(tab => ({
+      uuid: tab.id,
+      kind: tab.kind,
+      title: tab.title,
+      target: { ...(tab.target ?? { schema: '', name: '' }), ...(tab.saved ? { saved: tab.saved } : {}) },
+      draft: drafts[tab.id] ?? '',
+      viewState: looks[tab.id] ?? {},
+      pinned: tab.pinned,
+    }))
+    await agent.put(`/connections/${id}/workspace`, { tabs: kept, layout: { active: active() } }).catch(error => shellStore.say(`Your tabs could not be saved. ${error.message}`))
+  }
+
+  function saveColumns(target: TableTarget, columns: ColumnState[]): void {
+    views.set(viewKey(target), columns)
+    void agent.put(`/connections/${connection()!.uuid}/view`, { schema: target.schema || null, table: target.name, columns }).catch(() => {})
+  }
+  const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
+
+  return { connection, phase, problem, about, catalog, tabs, active, drafts, looks, activeTab, tableOf, open, connect, refresh, leave, openTable, newQuery, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
+})
+
+if (typeof window !== 'undefined')
+  registerStoresClient({ workspaceStore })

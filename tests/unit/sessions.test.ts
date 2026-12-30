@@ -1,0 +1,119 @@
+import type { CatalogTable } from 'bun-query-builder/inspect'
+import type { Agent, StreamLine } from '../../resources/functions/agent-client'
+import { describe, expect, test } from 'bun:test'
+import { cellMeta, cellText, gridColumns, sizeOf } from '../../resources/functions/cell-format'
+import { QuerySession, statementAt } from '../../resources/functions/query-session'
+import { PAGE, TableSession } from '../../resources/functions/table-session'
+
+const table = { schema: 'main', name: 'orders', primaryKey: ['id'], rowid: null, indexes: [], columns: [{ name: 'id', nullable: false }] } as unknown as CatalogTable
+const page = (count: number, from = 0): StreamLine[] => [{ t: 'columns', columns: [{ name: 'id', type: 'int', kind: 'number' }] }, { t: 'rows', rows: Array.from({ length: count }, (_, index) => [String(from + index)]) }, { t: 'done', rows: count, affected: null, ms: 2, more: false }]
+
+/** An agent that answers each stream from a list, when told to. */
+function fakeAgent(answers: ((body: Record<string, unknown>) => StreamLine[] | Promise<StreamLine[]>)[], count: string | null = '999') {
+  const asked: { path: string, body: Record<string, unknown> }[] = []
+  const agent = {
+    async stream(path: string, body: Record<string, unknown>, onLine: (line: StreamLine) => void, signal?: AbortSignal) {
+      asked.push({ path, body })
+      for (const line of await answers.shift()!(body)) {
+        if (signal?.aborted)
+          throw new Error('aborted')
+        onLine(line)
+      }
+    },
+    async post(path: string, body: Record<string, unknown>) {
+      asked.push({ path, body })
+      return { count }
+    },
+  } as unknown as Agent
+  return { agent, asked }
+}
+const quiet = { onRows() {}, onMore() {}, onState() {} }
+
+describe('a table being looked at', () => {
+  test('loads page after page and knows when it has them all', async () => {
+    const { agent, asked } = fakeAgent([() => page(PAGE), () => page(12, PAGE)])
+    const session = new TableSession(agent, 'c', table, { filters: [], sorts: [], where: '' }, quiet)
+    await session.reload()
+    expect([session.rows.length, session.complete, session.total]).toEqual([PAGE, false, 999])
+    await session.more()
+    await session.more()
+    expect([session.rows.length, session.complete, session.total]).toEqual([PAGE + 12, true, PAGE + 12])
+    expect(asked.map(({ body }) => body.offset)).toEqual([0, undefined, PAGE])
+    expect(asked[0]!.body.key).toEqual(['id'])
+  })
+
+  test('an answer to an earlier question is dropped', async () => {
+    const slow = Promise.withResolvers<StreamLine[]>()
+    const { agent } = fakeAgent([() => slow.promise, () => page(2, 50)])
+    const session = new TableSession(agent, 'c', table, { filters: [], sorts: [], where: '' }, quiet)
+    const first = session.reload()
+    await session.ask({ where: 'id > 1' })
+    slow.resolve(page(5))
+    await first
+    expect([session.rows, session.problem, session.loading]).toEqual([[['50'], ['51']], '', false])
+  })
+
+  test('a failure is said and the rows stay', async () => {
+    const { agent } = fakeAgent([() => page(3), () => [{ t: 'error', message: 'no such column: x', ms: 1 }]])
+    const session = new TableSession(agent, 'c', table, { filters: [], sorts: [], where: '' }, quiet)
+    await session.reload()
+    await session.ask({ where: 'x' })
+    expect([session.problem, session.rows.length]).toEqual(['no such column: x', 3])
+  })
+
+  test('without a primary key a unique column that is always filled will do', () => {
+    const keyOf = (extra: object) => new TableSession({} as Agent, 'c', { ...table, primaryKey: [], ...extra } as CatalogTable, { filters: [], sorts: [], where: '' }, quiet).key
+    const unique = { unique: true, partial: false }
+    expect(keyOf({ indexes: [{ ...unique, columns: ['email'] }, { ...unique, columns: ['id'] }] })).toEqual(['id'])
+    expect(keyOf({ indexes: [{ ...unique, partial: true, columns: ['id'] }] })).toEqual([])
+    expect(keyOf({ rowid: 'rowid' })).toEqual(['rowid'])
+  })
+})
+
+describe('a query tab', () => {
+  test('one result for each statement, and mistakes shown where they are in the editor', async () => {
+    const { agent } = fakeAgent([() => [
+      { t: 'statement', index: 0, start: 0, end: 8, sql: 'SELECT 1' }, ...page(1), { t: 'statement', index: 1, start: 10, end: 18, sql: 'SELECT x' }, { t: 'error', message: 'nope', offset: 7, ms: 1 }, { t: 'end', transaction: true },
+    ]])
+    const session = new QuerySession(agent, 'c', 't', () => {})
+    await session.run('SELECT 1; SELECT x', 100, 1000)
+    expect(session.results.map(result => [result.rows.length, result.problem?.offset])).toEqual([[1, undefined], [0, 117]])
+    expect([session.running, session.transaction]).toEqual([false, true])
+  })
+
+  test('asks before writing, keeps the last results until then, and goes on when told', async () => {
+    const { agent, asked } = fakeAgent([() => [{ t: 'statement', index: 0, start: 0, end: 8, sql: 'SELECT 1' }, ...page(4)], () => [{ t: 'ask', writes: [{ sql: 'DELETE FROM a', everyRow: true }] }], () => [{ t: 'statement', index: 0, start: 0, end: 13, sql: 'DELETE FROM a' }, { t: 'done', rows: 0, affected: 3, ms: 1, more: false }]])
+    const session = new QuerySession(agent, 'c', 't', () => {})
+    await session.run('SELECT 1', 0, null)
+    await session.run('DELETE FROM a', 0, null)
+    expect([session.asking?.writes.length, session.results[0]!.rows.length]).toEqual([1, 4])
+    await session.asking!.again()
+    expect([session.asking, session.results[0]!.affected, asked.at(-1)!.body.confirmed]).toEqual([null, 3, true])
+  })
+
+  test('an old mistake is gone once something else runs', async () => {
+    const { agent } = fakeAgent([() => [{ t: 'statement', index: 0, start: 0, end: 1, sql: 'x' }, { t: 'error', message: 'no', offset: 0, ms: 1 }], () => [{ t: 'ask', writes: [{ sql: 'DELETE FROM a', everyRow: true }] }]] as never)
+    const session = new QuerySession(agent, 'c', 't', () => {})
+    await session.run('x', 0, null)
+    expect(session.results[0]!.problem?.message).toBe('no')
+    await session.run('DELETE FROM a', 0, null)
+    expect([session.asking?.writes.length, session.results]).toEqual([1, []])
+  })
+
+  test('the statement the caret is in', () => {
+    const sql = 'SELECT 1;\nSELECT 2;  \n\nSELECT 3'
+    const at = (offset: number): string | undefined => statementAt(sql, offset, 'sqlite')?.sql
+    expect([at(0), at(9), at(12), at(21), at(23), at(31)]).toEqual(['SELECT 1', 'SELECT 1', 'SELECT 2', 'SELECT 2', 'SELECT 3', 'SELECT 3'])
+    expect(statementAt('  ', 1, 'sqlite')).toBeUndefined()
+  })
+})
+
+test('cells say what they are', () => {
+  const [column] = gridColumns([{ name: 'a', type: 'text', kind: 'text' }])
+  const long = { text: 'abc', length: 9000, ref: 'r' }
+  const bytes = { bytes: 2048, hex: 'ff', ref: 'r' }
+  const meta = cellMeta(new Map([['0', 'customers']]))
+  expect([column!.accessor([null]), column!.accessor([long]), column!.accessor([bytes]), cellText(undefined)]).toEqual([null, 'abc…', '0xff…', null])
+  expect([meta(['7'], column!), meta([null], column!), meta([''], column!), meta([bytes], column!)]).toEqual([{ kind: 'link', title: 'customers' }, undefined, { kind: 'empty' }, { kind: 'binary', title: '2.0 KB' }])
+  expect([sizeOf(1), sizeOf(900), sizeOf(5_000_000)]).toEqual(['1 byte', '900 bytes', '4.8 MB'])
+})

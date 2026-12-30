@@ -1,0 +1,139 @@
+import type { CatalogTable } from 'bun-query-builder/inspect'
+import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
+import type { Filter, Sort } from '../../app/QueryBird/sql/select'
+import type { Agent } from './agent-client'
+
+export const PAGE = 300
+
+export interface TableQuery { filters: Filter[], sorts: Sort[], where: string }
+export interface TableSessionEvents {
+  /** The first page of a new question. */
+  onRows: (session: TableSession) => void
+  /** More of the same. */
+  onMore: (session: TableSession, rows: Cell[][]) => void
+  /** Loading, counting or failing. */
+  onState: (session: TableSession) => void
+}
+
+/**
+ * One table being looked at: which rows are here, and how to get the next.
+ * Rows are kept out of signals, because a hundred thousand of them would be
+ * compared on every change.
+ */
+export class TableSession {
+  columns: ResultColumn[] = []
+  rows: Cell[][] = []
+  loading = false
+  /** Whether the last row of the table is here. */
+  complete = false
+  /** The exact number of rows that match, once counted. */
+  total: number | null = null
+  ms = 0
+  problem = ''
+  private request: AbortController | undefined
+  /** Each question gets a number, so an answer to an earlier one is dropped. */
+  private turn = 0
+
+  constructor(private readonly agent: Agent, readonly connection: string, readonly table: CatalogTable, public query: TableQuery, private readonly events: TableSessionEvents) {}
+
+  /** What the database sorts by after the chosen columns, so pages follow each other. */
+  get key(): string[] {
+    const { primaryKey, rowid, indexes, columns } = this.table
+    if (primaryKey.length)
+      return primaryKey
+    if (rowid)
+      return [rowid]
+    const required = new Set(columns.filter(column => !column.nullable).map(column => column.name))
+    return indexes.find(index => index.unique && !index.partial && index.columns.every(column => required.has(column)))?.columns ?? []
+  }
+
+  get page() {
+    const { filters, sorts, where } = this.query
+    return { table: { schema: this.table.schema || null, name: this.table.name }, filters, sorts, key: this.key, ...(where.trim() ? { where } : {}) }
+  }
+
+  ask(query: Partial<TableQuery>): Promise<void> {
+    this.query = { ...this.query, ...query }
+    return this.reload()
+  }
+
+  async reload(): Promise<void> {
+    this.request?.abort()
+    this.complete = false
+    this.total = null
+    await this.load(0)
+    if (this.problem || this.request?.signal.aborted)
+      return
+    if (this.complete)
+      this.total = this.rows.length
+    else
+      await this.count()
+    this.events.onState(this)
+  }
+
+  async more(): Promise<void> {
+    if (!this.loading && !this.complete && !this.problem)
+      await this.load(this.rows.length)
+  }
+
+  stop(): void {
+    this.request?.abort()
+    this.loading = false
+    this.events.onState(this)
+  }
+
+  private async load(offset: number): Promise<void> {
+    const request = this.request = new AbortController()
+    const turn = ++this.turn
+    this.loading = true
+    this.problem = ''
+    this.events.onState(this)
+    const rows: Cell[][] = []
+    let columns: ResultColumn[] = []
+    try {
+      await this.agent.stream(`/connections/${this.connection}/rows`, { ...this.page, limit: PAGE, offset }, (line) => {
+        if (line.t === 'columns')
+          columns = line.columns
+        else if (line.t === 'rows')
+          rows.push(...line.rows)
+        else if (line.t === 'done' && turn === this.turn)
+          this.ms = line.ms
+        else if (line.t === 'error' && turn === this.turn)
+          this.problem = line.message
+      }, request.signal)
+    }
+    catch (error) {
+      if (turn === this.turn && !request.signal.aborted)
+        this.problem = (error as Error).message
+    }
+    if (turn !== this.turn || request.signal.aborted)
+      return
+    this.loading = false
+    if (!this.problem) {
+      this.complete = rows.length < PAGE
+      if (offset === 0) {
+        this.columns = columns
+        this.rows = rows
+        this.events.onRows(this)
+      }
+      else {
+        this.rows = this.rows.concat(rows)
+        this.events.onMore(this, rows)
+      }
+      if (this.complete)
+        this.total = this.rows.length
+    }
+    this.events.onState(this)
+  }
+
+  /** Counting is a courtesy: without an answer the server's own estimate stands. */
+  private async count(): Promise<void> {
+    const turn = this.turn
+    try {
+      const { count } = await this.agent.post<{ count: string | null }>(`/connections/${this.connection}/count`, this.page)
+      if (turn === this.turn && count !== null)
+        this.total = Number(count)
+    }
+    catch { /* The rows are here; how many there are is not worth a complaint. */ }
+  }
+}

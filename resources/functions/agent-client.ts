@@ -1,0 +1,78 @@
+import type { EngineError, RunEvent } from '../../app/QueryBird/engines/types'
+
+const BASE = '/api/desktop'
+
+/** A request the agent turned down, with what the database said where it was the one to object. */
+export class AgentError extends Error {
+  constructor(message: string, readonly detail: Partial<EngineError> = {}, readonly status = 0) {
+    super(message)
+    this.name = 'AgentError'
+  }
+}
+
+export type StreamLine = RunEvent
+| { t: 'ask', writes: { sql: string, everyRow: boolean }[] }
+| { t: 'refused', reason: string }
+
+function token(): string {
+  return decodeURIComponent(/(?:^|;\s*)X-CSRF-Token=([^;]+)/.exec(document.cookie)?.[1] ?? '')
+}
+
+async function ask(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  const send = (): Promise<Response> => fetch(BASE + path, {
+    method,
+    signal,
+    headers: { 'accept': 'application/json', 'content-type': 'application/json', 'x-csrf-token': token() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })
+  let response: Response
+  try {
+    response = await send()
+    // The token goes stale when the agent has been away. Any read brings a new one.
+    if (method !== 'GET' && (response.status === 403 || response.status === 419)) {
+      await fetch(`${BASE}/connections`)
+      response = await send()
+    }
+  }
+  catch (error) {
+    if (signal?.aborted)
+      throw error
+    throw new AgentError('QueryBird lost touch with its own engine. Quit the app and open it again. Your tabs are kept.', { code: 'AGENT_GONE' })
+  }
+  if (response.ok)
+    return response
+  const answer = await response.json().catch(() => ({})) as { error?: Partial<EngineError> | string, message?: string, errors?: Record<string, { message: string }[] | string[]> }
+  const detail = typeof answer.error === 'object' ? answer.error : {}
+  // A model's rule says which field it is about.
+  const rule = Object.values(answer.errors ?? {}).flat()[0]
+  throw new AgentError(detail.message ?? (typeof rule === 'string' ? rule : rule?.message) ?? answer.message ?? (typeof answer.error === 'string' ? answer.error : 'Something went wrong.'), detail, response.status)
+}
+
+const json = async <T>(method: string, path: string, body?: unknown): Promise<T> => await (await ask(method, path, body)).json() as T
+
+/** The only way the page talks to the agent. */
+export const agent = {
+  get: <T>(path: string): Promise<T> => json<T>('GET', path),
+  post: <T>(path: string, body: unknown = {}): Promise<T> => json<T>('POST', path, body),
+  put: <T>(path: string, body: unknown): Promise<T> => json<T>('PUT', path, body),
+  patch: <T>(path: string, body: unknown): Promise<T> => json<T>('PATCH', path, body),
+  delete: <T>(path: string): Promise<T> => json<T>('DELETE', path),
+
+  /** Runs something whose answer arrives in lines. Aborting the signal stops it in the database too. */
+  async stream(path: string, body: unknown, onLine: (line: StreamLine) => void, signal?: AbortSignal): Promise<void> {
+    const response = await ask('POST', path, body, signal)
+    const reader = response.body!.pipeThrough(new TextDecoderStream() as unknown as TransformStream<Uint8Array, string>).getReader()
+    let rest = ''
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done)
+        break
+      const lines = (rest + value).split('\n')
+      rest = lines.pop()!
+      for (const line of lines)
+        onLine(JSON.parse(line) as StreamLine)
+    }
+  },
+}
+
+export type Agent = typeof agent

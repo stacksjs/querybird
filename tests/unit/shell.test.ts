@@ -1,41 +1,72 @@
-import { describe, expect, test } from 'bun:test'
+import type { ConnectionInfo } from '../../resources/stores/connections'
+import { beforeEach, describe, expect, test } from 'bun:test'
 import { shellCommands } from '../../resources/functions/commands'
 import { shellStore } from '../../resources/stores/shell'
+import { workspaceStore } from '../../resources/stores/workspace'
 
-describe('commands', () => {
-  const commands = shellCommands(() => {})
+const commands = shellCommands()
+const table = (name: string): { schema: string, name: string } => ({ schema: 'main', name })
+const titles = (): string[] => workspaceStore.tabs().map(tab => tab.title)
 
-  test('no two commands share an id or a key', () => {
-    const ids = commands.map(command => command.id)
-    const keys = commands.map(command => command.shortcut).filter(Boolean)
-    expect(new Set(ids).size).toBe(ids.length)
-    expect(new Set(keys).size).toBe(keys.length)
-  })
+beforeEach(() => {
+  workspaceStore.connection.set(null)
+  workspaceStore.tabs.set([])
+  workspaceStore.active.set('')
+})
 
-  test('nothing takes Cmd+R, which would reload the page and lose open tabs', () => {
-    expect(commands.some(command => command.shortcut === 'cmd+r')).toBe(false)
-  })
+test('no two commands share an id', () => {
+  const ids = commands.map(command => command.id)
+  expect(new Set(ids).size).toBe(ids.length)
+})
+
+test('Cmd+R refreshes the data. Unclaimed, it would reload the page', () => {
+  expect(commands.find(command => command.shortcut === 'cmd+r')?.id).toBe('refresh')
+})
+
+test('an open dialog keeps the keys to itself', () => {
+  workspaceStore.openTable(table('users'), true)
+  shellStore.dialog.set('settings')
+  commands.find(command => command.id === 'tab.close')!.run()
+  expect(titles()).toEqual(['users'])
+  shellStore.dialog.set('')
+  commands.find(command => command.id === 'tab.close')!.run()
+  expect(titles()).toEqual([])
 })
 
 describe('tabs', () => {
   test('a single click reuses the preview tab and a double click keeps it', () => {
-    const before = shellStore.tabs().length
-    shellStore.open('users', 'table')
-    shellStore.open('products', 'table')
-    expect(shellStore.tabs()).toHaveLength(before + 1)
-    shellStore.open('products', 'table', true)
-    shellStore.open('customers', 'table')
-    expect(shellStore.tabs()).toHaveLength(before + 2)
+    workspaceStore.openTable(table('users'))
+    workspaceStore.openTable(table('products'))
+    expect(titles()).toEqual(['products'])
+    workspaceStore.openTable(table('products'), true)
+    workspaceStore.openTable(table('customers'))
+    expect(titles()).toEqual(['products', 'customers'])
+    workspaceStore.openTable(table('products'))
+    expect(titles()).toEqual(['products', 'customers'])
+    expect(workspaceStore.activeTab()?.title).toBe('products')
   })
 
-  test('Close Tab closes the tab in front, then the window once none are left', () => {
-    let closed = 0
-    const close = shellCommands(() => closed++).find(command => command.id === 'tab.close')!
-    for (let tabs = shellStore.tabs().length; tabs > 0; tabs--)
-      close.run()
-    expect(shellStore.tabs()).toHaveLength(0)
-    expect(closed).toBe(0)
+  test('Close Tab closes the one in front and goes to its neighbor', () => {
+    const close = commands.find(command => command.id === 'tab.close')!
+    for (const name of ['a', 'b', 'c'])
+      workspaceStore.openTable(table(name), true)
+    workspaceStore.active.set(workspaceStore.tabs()[1]!.id)
     close.run()
-    expect(closed).toBe(1)
+    expect([titles(), workspaceStore.activeTab()?.title]).toEqual([['a', 'c'], 'c'])
+    close.run()
+    expect(workspaceStore.activeTab()?.title).toBe('a')
+    close.run()
+    expect([titles(), workspaceStore.active()]).toEqual([[], ''])
+  })
+
+  test('new queries get the next free number', () => {
+    workspaceStore.connection.set({ uuid: 'c' } as ConnectionInfo)
+    const create = commands.find(command => command.id === 'query.new')!
+    create.run()
+    create.run()
+    workspaceStore.close(workspaceStore.tabs()[0]!.id)
+    create.run()
+    expect(titles()).toEqual(['Query 2', 'Query 1'])
+    workspaceStore.connection.set(null)
   })
 })

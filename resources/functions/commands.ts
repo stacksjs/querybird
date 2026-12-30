@@ -1,31 +1,105 @@
+import { componentApi } from '@stacksjs/components/component-api'
+import { connectionsStore } from '../stores/connections'
 import { shellStore } from '../stores/shell'
+import { workspaceStore } from '../stores/workspace'
+import { closeWindow, pickDatabaseFile } from './desktop-bridge'
+import { fileName } from './places'
 
 /**
- * Everything the app can do, once. The menu bar reads this list now; the
- * palette, right-click menus and shortcut help will read the same one.
+ * Everything the app can do, once. The menu bar, the palette and the
+ * shortcuts read the same list, so they cannot disagree.
  */
 export interface Command {
   id: string
   title: string
-  menu: 'File' | 'View'
+  menu: 'File' | 'View' | 'Query' | 'Go'
   /** Written `cmd+...`, which is Ctrl on Windows and Linux. A key listed here belongs to the menu, never also to the page. */
   shortcut?: string
+  /** Shown beside the command in the palette, for a key another part answers to. */
+  hint?: string
+  /** Left out of the palette where it makes no sense. */
+  when?: () => boolean
   run: () => void
 }
 
-export function shellCommands(closeWindow: () => void): Command[] {
-  return [
-    { id: 'query.new', title: 'New Query', menu: 'File', shortcut: 'cmd+t', run: () => shellStore.newQuery() },
+export async function openDatabaseFile(): Promise<void> {
+  const path = await pickDatabaseFile()
+  if (path)
+    await openFile(path)
+}
+
+/** Opens a SQLite file, under the connection it already has if there is one. */
+export async function openFile(path: string): Promise<void> {
+  const known = connectionsStore.list().find(connection => connection.file_path === path)
+  try {
+    await workspaceStore.open(known ?? await connectionsStore.save({ engine: 'sqlite', name: fileName(path), filePath: path, environment: 'local' }))
+  }
+  catch (error) {
+    shellStore.say((error as Error).message)
+  }
+}
+
+export function shellCommands(): Command[] {
+  const connected = (): boolean => workspaceStore.connection() !== null
+  const inQuery = (): boolean => workspaceStore.activeTab()?.kind === 'query'
+  const inTab = (): boolean => workspaceStore.active() !== ''
+  const act = (name: string) => (): void => shellStore.act(name)
+  const commands: Command[] = [
+    { id: 'connection.new', title: 'New Connection…', menu: 'File', shortcut: 'cmd+n', run: () => shellStore.show('connection') },
+    { id: 'file.open', title: 'Open Database File…', menu: 'File', shortcut: 'cmd+o', run: () => void openDatabaseFile() },
+    { id: 'query.new', title: 'New Query', menu: 'File', shortcut: 'cmd+t', when: connected, run: () => connected() && workspaceStore.newQuery() },
+    { id: 'export', title: 'Export…', menu: 'File', shortcut: 'cmd+e', when: inTab, run: act('export') },
     {
       id: 'tab.close',
       title: 'Close Tab',
       menu: 'File',
       shortcut: 'cmd+w',
+      when: inTab,
       // With nothing left to close, the same key closes the window, as in every other Mac app with tabs.
-      run: () => shellStore.activeTab() ? shellStore.close(shellStore.activeTab()) : closeWindow(),
+      run: () => workspaceStore.active() ? workspaceStore.close(workspaceStore.active()) : closeWindow(),
     },
+    { id: 'connection.leave', title: 'Close Connection', menu: 'File', when: connected, run: () => void workspaceStore.leave() },
     { id: 'window.close', title: 'Close Window', menu: 'File', shortcut: 'cmd+shift+w', run: closeWindow },
-    { id: 'sidebar.toggle', title: 'Show or Hide Sidebar', menu: 'View', run: () => shellStore.sidebarOpen.set(!shellStore.sidebarOpen()) },
+
+    { id: 'refresh', title: 'Refresh', menu: 'View', shortcut: 'cmd+r', when: connected, run: () => refresh() },
+    { id: 'filter', title: 'Filter Rows', menu: 'View', shortcut: 'cmd+f', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('filter') },
+    { id: 'sidebar.toggle', title: 'Show or Hide Sidebar', menu: 'View', hint: 'Alt+Shift+B', run: () => shellStore.sidebarOpen.set(!shellStore.sidebarOpen()) },
     { id: 'inspector.toggle', title: 'Show or Hide Row Details', menu: 'View', shortcut: 'cmd+i', run: () => shellStore.inspectorOpen.set(!shellStore.inspectorOpen()) },
+
+    { id: 'query.run', title: 'Run Statement', menu: 'Query', hint: 'Mod+Enter', when: inQuery, run: act('run') },
+    { id: 'query.all', title: 'Run Everything', menu: 'Query', hint: 'Shift+Mod+Enter', when: inQuery, run: act('run-all') },
+    { id: 'query.stop', title: 'Stop', menu: 'Query', shortcut: 'cmd+.', when: inTab, run: act('stop') },
+    { id: 'query.format', title: 'Format', menu: 'Query', shortcut: 'cmd+shift+f', when: inQuery, run: act('format') },
+    { id: 'query.save', title: 'Save Query', menu: 'Query', shortcut: 'cmd+s', when: inQuery, run: act('save') },
+    { id: 'query.history', title: 'History', menu: 'Query', shortcut: 'cmd+y', when: connected, run: () => connected() && componentApi<{ open: () => void }>('qb-history')?.open() },
+
+    { id: 'palette.open', title: 'Open Anything…', menu: 'Go', shortcut: 'cmd+p', run: () => componentApi<{ open: () => void }>('qb-palette')?.open() },
+    { id: 'tab.next', title: 'Next Tab', menu: 'Go', shortcut: 'cmd+shift+]', when: inTab, run: () => step(1) },
+    { id: 'tab.previous', title: 'Previous Tab', menu: 'Go', shortcut: 'cmd+shift+[', when: inTab, run: () => step(-1) },
   ]
+  // While a dialog is open the rest of the window waits, also for keys and the menu bar.
+  return commands.map(command => command.id === 'window.close' ? command : { ...command, run: () => shellStore.dialog() ? undefined : command.run() })
+}
+
+function refresh(): void {
+  if (!workspaceStore.connection())
+    return void connectionsStore.load()
+  if (workspaceStore.phase() !== 'open')
+    return void workspaceStore.connect()
+  workspaceStore.refresh().then(() => shellStore.act('refresh'), error => shellStore.say(error.message))
+}
+
+function step(by: number): void {
+  const tabs = workspaceStore.tabs()
+  const index = tabs.findIndex(tab => tab.id === workspaceStore.active())
+  if (index >= 0)
+    workspaceStore.active.set(tabs[(index + by + tabs.length) % tabs.length]!.id)
+}
+
+/** The command a key press asks for, written the way shortcuts are written here. */
+export function pressed(event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): string | undefined {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey)
+    return
+  const key = event.code.startsWith('Bracket') ? (event.code === 'BracketLeft' ? '[' : ']') : event.key.toLowerCase()
+  return `cmd+${event.shiftKey ? 'shift+' : ''}${key}`
 }
