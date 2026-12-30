@@ -1,5 +1,5 @@
 import type { EngineRequest, EngineRequests } from './protocol'
-import type { Cell, ConnectionTarget, EngineConnection, RunEvent, Session, Value } from './types'
+import type { ConnectionTarget, EngineConnection, RunEvent, Session } from './types'
 import { Buffer } from 'node:buffer'
 import { readCatalog, scanStatements } from 'bun-query-builder/inspect'
 import { changeScript, sqlLiteral } from '../sql/changes'
@@ -29,19 +29,6 @@ function emitRowBatches(rows: import('./types').Value[][], emit: (event: RunEven
     }
     emit({ t: 'rows', rows: batch })
   }
-}
-
-function encodeBatch(rows: readonly (readonly Value[])[], from: number, end: number): Cell[][] {
-  const count = end - from
-  const batch = new Array<Cell[]>(count)
-  for (let i = 0; i < count; i++) {
-    const src = rows[from + i]!
-    const out = new Array<Cell>(src.length)
-    for (let j = 0; j < src.length; j++)
-      out[j] = cellOf(src[j]!)
-    batch[i] = out
-  }
-  return batch
 }
 
 interface Lane { session: Session, transaction: boolean }
