@@ -13,15 +13,16 @@ export async function answer(work: () => unknown, status: 200 | 201 = 200): Prom
   }
 }
 
+const STREAM_ENCODER = new TextEncoder()
+
 /** Sends lines of JSON as they come. If the window stops listening, `stop` is called. */
 export function stream(work: (send: (line: object) => void) => Promise<unknown>, stop: () => void): Response {
-  const encoder = new TextEncoder()
   let open = true
   return new Response(new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (line: object): void => {
         if (open)
-          controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`))
+          controller.enqueue(STREAM_ENCODER.encode(`${JSON.stringify(line)}\n`))
       }
       try {
         await work(send)

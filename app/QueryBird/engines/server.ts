@@ -6,10 +6,14 @@ import { EngineFailure, offsetOfCharacter } from './errors'
 /** MySQL and PostgreSQL through Bun's own client, one connection per session. */
 export async function openServer(target: ConnectionTarget): Promise<EngineConnection> {
   const postgres = target.engine === 'postgres'
-  const encrypted = await chooseTls(target)
+  const { encrypted, client: initialClient } = await chooseTls(target)
   const sessions = new Set<Session>()
+  const sharedPgTypes: { map: Map<number, ResultColumn> | null } = { map: null }
+  let reusedClient: SQL | undefined = initialClient
   const open = async (): Promise<Session> => {
-    const session = await openSession(target, encrypted, postgres)
+    const preconnected = reusedClient
+    reusedClient = undefined
+    const session = await openSession(target, encrypted, postgres, sharedPgTypes, preconnected)
     sessions.add(session)
     return { ...session, close: async () => { sessions.delete(session); await session.close() } }
   }
@@ -78,25 +82,23 @@ export function isThisComputer(host: string | undefined): boolean {
   return !host || ['localhost', '127.0.0.1', '::1'].includes(host.toLowerCase())
 }
 
-/** Whether to encrypt. `prefer` tries it and goes on without only when the server has none. */
-async function chooseTls(target: ConnectionTarget): Promise<boolean> {
+/** Whether to encrypt. `prefer` tries it and reuses the live client when TLS succeeds. */
+async function chooseTls(target: ConnectionTarget): Promise<{ encrypted: boolean, client?: SQL }> {
   if (target.tls === 'off')
-    return false
+    return { encrypted: false }
   if (target.tls !== 'prefer')
-    return true
+    return { encrypted: true }
   const attempt = client(target, true)
   try {
     await attempt.unsafe('SELECT 1')
-    return true
+    return { encrypted: true, client: attempt }
   }
   catch (error) {
+    await attempt.close({ timeout: 0 }).catch(() => {})
     // A wrong password is the answer, not a reason to send it again unprotected.
     if (!/tls|ssl/i.test(`${(error as { code?: string }).code} ${(error as Error).message}`))
       throw unreachable(error, target)
-    return false
-  }
-  finally {
-    await attempt.close({ timeout: 0 }).catch(() => {})
+    return { encrypted: false }
   }
 }
 
@@ -105,22 +107,38 @@ interface RawResult extends Array<(Uint8Array | null)[]> {
   columns?: { name: string, type: number, flags?: number, length?: number }[]
 }
 
-async function openSession(target: ConnectionTarget, encrypted: boolean, postgres: boolean): Promise<Session> {
-  const sql = client(target, encrypted)
+async function openSession(
+  target: ConnectionTarget,
+  encrypted: boolean,
+  postgres: boolean,
+  sharedPgTypes: { map: Map<number, ResultColumn> | null },
+  preconnected?: SQL,
+): Promise<Session> {
+  const sql = preconnected ?? client(target, encrypted)
   const rows = async (text: string): Promise<Record<string, unknown>[]> => {
     const result = await sql.unsafe(text).raw() as RawResult
-    return result.map(row => Object.fromEntries(row.map((value, index) => [result.columns![index]!.name, value && Buffer.from(value).toString('utf8')])))
+    return result.map(row => Object.fromEntries(row.map((value, index) => [result.columns![index]!.name, value && utf8(value)])))
   }
 
-  let types = new Map<number, ResultColumn>()
-  const loadTypes = async (): Promise<void> => {
-    types = new Map((await rows('SELECT oid::text AS oid, pg_catalog.format_type(oid, NULL) AS name, typcategory::text AS category FROM pg_catalog.pg_type'))
+  const loadTypes = async (): Promise<Map<number, ResultColumn>> => {
+    const loaded = new Map((await rows('SELECT oid::text AS oid, pg_catalog.format_type(oid, NULL) AS name, typcategory::text AS category FROM pg_catalog.pg_type'))
       .map(row => [Number(row.oid), { name: '', type: String(row.name), kind: postgresKind(String(row.name), String(row.category)) }]))
+    sharedPgTypes.map = loaded
+    return loaded
   }
+  let types = sharedPgTypes.map ?? new Map<number, ResultColumn>()
   let thread = ''
+  const applyReadonly = async (): Promise<void> => {
+    const roSql = postgres ? 'SET default_transaction_read_only = on' : 'SET SESSION TRANSACTION READ ONLY'
+    if (target.engine === 'singlestore' || target.engine === 'vitess')
+      await sql.unsafe(roSql).catch(() => {})
+    else
+      await sql.unsafe(roSql)
+  }
   try {
     if (postgres) {
-      await loadTypes()
+      if (!sharedPgTypes.map)
+        types = await loadTypes()
     }
     else {
       thread = String((await rows('SELECT CONNECTION_ID() AS id'))[0]?.id ?? '')
@@ -131,6 +149,8 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
       else
         await sql.unsafe('SET time_zone = DEFAULT')
     }
+    if (target.readonly)
+      await applyReadonly()
   }
   catch (error) {
     await sql.close({ timeout: 0 }).catch(() => {})
@@ -146,14 +166,6 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
     if (!reading)
       stopped = false
     try {
-      // Said again before every statement: a function can turn it off, and a dropped connection forgets it.
-      if (target.readonly) {
-        const roSql = postgres ? 'SET default_transaction_read_only = on' : 'SET SESSION TRANSACTION READ ONLY'
-        if (target.engine === 'singlestore' || target.engine === 'vitess')
-          await sql.unsafe(roSql).catch(() => {})
-        else
-          await sql.unsafe(roSql)
-      }
       const asked = sql.unsafe(text).raw()
       running = asked as unknown as { cancel: () => unknown }
       const answer = await asked as RawResult | RawResult[]
@@ -162,7 +174,7 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
       if (!result.columns?.length)
         return { columns: [], rows: [], affected: Number(result.count ?? 0) }
       if (postgres && result.columns.some(column => !types.has(column.type)))
-        await loadTypes()
+        types = await loadTypes()
       const columns = result.columns.map((column): ResultColumn => postgres
         ? { ...(types.get(column.type) ?? { type: 'unknown', kind: 'text' }), name: column.name }
         : { name: column.name, ...mysqlType(column.type, column.flags ?? 0, column.length ?? 0) })
@@ -267,7 +279,8 @@ function postgresKind(name: string, category: string): CellKind {
   return ({ N: 'number', B: 'boolean', D: 'date' } as Record<string, CellKind>)[category] ?? 'text'
 }
 
-const utf8 = (value: Uint8Array): string => Buffer.from(value).toString('utf8')
+const utf8Decoder = new TextDecoder('utf-8')
+const utf8 = (value: Uint8Array): string => utf8Decoder.decode(value)
 
 function postgresCell(kind: CellKind): (value: Uint8Array) => Value {
   if (kind === 'boolean')

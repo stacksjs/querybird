@@ -9,17 +9,22 @@ const KEPT_BYTES = 64 * 1024 * 1024
 
 const kept = new Map<string, string | Uint8Array>()
 let keptBytes = 0
+let refSeq = 0
+
+function byteSizeOf(value: string | Uint8Array): number {
+  return typeof value === 'string' ? value.length * 2 : value.byteLength
+}
 
 function keep(value: string | Uint8Array): string {
-  const ref = crypto.randomUUID()
+  const ref = (++refSeq).toString(36)
   kept.set(ref, value)
-  keptBytes += value.length
+  keptBytes += byteSizeOf(value)
   for (const [oldest, old] of kept) {
     // The newest always stays, however large it is.
     if (keptBytes <= KEPT_BYTES || oldest === ref)
       break
     kept.delete(oldest)
-    keptBytes -= old.length
+    keptBytes -= byteSizeOf(old)
   }
   return ref
 }
@@ -34,10 +39,11 @@ export function cellOf(value: Value): Cell {
   if (value === null)
     return null
   if (typeof value !== 'string')
-    return { bytes: value.length, hex: Buffer.from(value.subarray(0, HEX_PREVIEW)).toString('hex'), ref: keep(value) }
+    return { bytes: value.byteLength, hex: Buffer.from(value.buffer, value.byteOffset, Math.min(HEX_PREVIEW, value.byteLength)).toString('hex'), ref: keep(value) }
   if (value.length <= LONG_TEXT)
     return value
   // Never end in half of a character that takes two units.
-  const end = /[\uD800-\uDBFF]/.test(value[LONG_TEXT - 1]!) ? LONG_TEXT - 1 : LONG_TEXT
+  const code = value.charCodeAt(LONG_TEXT - 1)
+  const end = (code >= 0xD800 && code <= 0xDBFF) ? LONG_TEXT - 1 : LONG_TEXT
   return { text: value.slice(0, end), length: value.length, ref: keep(value) }
 }

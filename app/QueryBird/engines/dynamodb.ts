@@ -273,56 +273,68 @@ export async function openDynamoDB(target: ConnectionTarget): Promise<EngineConn
         if (!exclusiveStartTableName)
           break
       }
-      const tables = []
-      for (const name of tableNames) {
-        let rows: number | null = null
-        let size: number | null = null
-        const columns: Catalog['tables'][number]['columns'] = []
-        const indexes: Catalog['tables'][number]['indexes'] = []
-        try {
-          const desc = await client.describeTable(name) as { Table?: Record<string, unknown> }
-          const tbl = desc.Table
-          if (tbl) {
-            rows = typeof tbl.ItemCount === 'number' ? tbl.ItemCount : null
-            size = typeof tbl.TableSizeBytes === 'number' ? tbl.TableSizeBytes : null
-            const keySchema = Array.isArray(tbl.KeySchema) ? tbl.KeySchema as Array<{ AttributeName: string, KeyType: string }> : []
-            const attrDefs = Array.isArray(tbl.AttributeDefinitions) ? tbl.AttributeDefinitions as Array<{ AttributeName: string, AttributeType: string }> : []
-            const typeMap = new Map(attrDefs.map(a => [a.AttributeName, a.AttributeType]))
-            for (const ks of keySchema) {
-              columns.push({
-                name: ks.AttributeName,
-                type: `${typeMap.get(ks.AttributeName) ?? 'S'} (${ks.KeyType})`,
-                nullable: false,
-                default: null,
-                primaryKey: true,
-                generated: false,
-                autoIncrement: false,
-                options: null,
-                comment: null,
-              })
+      const tables: Catalog['tables'] = new Array(tableNames.length)
+      const CONCURRENCY = 8
+      for (let i = 0; i < tableNames.length; i += CONCURRENCY) {
+        const batch = tableNames.slice(i, i + CONCURRENCY)
+        const described = await Promise.all(batch.map(async (name) => {
+          let rows: number | null = null
+          let size: number | null = null
+          const columns: Catalog['tables'][number]['columns'] = []
+          const indexes: Catalog['tables'][number]['indexes'] = []
+          try {
+            const desc = await client.describeTable(name) as { Table?: Record<string, unknown> }
+            const tbl = desc.Table
+            if (tbl) {
+              rows = typeof tbl.ItemCount === 'number' ? tbl.ItemCount : null
+              size = typeof tbl.TableSizeBytes === 'number' ? tbl.TableSizeBytes : null
+              const keySchema = Array.isArray(tbl.KeySchema) ? tbl.KeySchema as Array<{ AttributeName: string, KeyType: string }> : []
+              const attrDefs = Array.isArray(tbl.AttributeDefinitions) ? tbl.AttributeDefinitions as Array<{ AttributeName: string, AttributeType: string }> : []
+              const typeMap = new Map(attrDefs.map(a => [a.AttributeName, a.AttributeType]))
+              const cachedTypes = new Map<string, 'S' | 'N' | 'B'>()
+              for (const def of attrDefs) {
+                if (def.AttributeType === 'S' || def.AttributeType === 'N' || def.AttributeType === 'B')
+                  cachedTypes.set(def.AttributeName, def.AttributeType)
+              }
+              tableKeyTypes.set(name, cachedTypes)
+              for (const ks of keySchema) {
+                columns.push({
+                  name: ks.AttributeName,
+                  type: `${typeMap.get(ks.AttributeName) ?? 'S'} (${ks.KeyType})`,
+                  nullable: false,
+                  default: null,
+                  primaryKey: true,
+                  generated: false,
+                  autoIncrement: false,
+                  options: null,
+                  comment: null,
+                })
+              }
+              const gsis = Array.isArray(tbl.GlobalSecondaryIndexes) ? tbl.GlobalSecondaryIndexes as Array<{ IndexName: string, KeySchema?: Array<{ AttributeName: string }> }> : []
+              for (const gsi of gsis)
+                indexes.push({ name: gsi.IndexName, columns: (gsi.KeySchema ?? []).map(k => k.AttributeName), unique: false, primary: false, partial: false, method: 'GSI' })
+              const lsis = Array.isArray(tbl.LocalSecondaryIndexes) ? tbl.LocalSecondaryIndexes as Array<{ IndexName: string, KeySchema?: Array<{ AttributeName: string }> }> : []
+              for (const lsi of lsis)
+                indexes.push({ name: lsi.IndexName, columns: (lsi.KeySchema ?? []).map(k => k.AttributeName), unique: false, primary: false, partial: false, method: 'LSI' })
             }
-            const gsis = Array.isArray(tbl.GlobalSecondaryIndexes) ? tbl.GlobalSecondaryIndexes as Array<{ IndexName: string, KeySchema?: Array<{ AttributeName: string }> }> : []
-            for (const gsi of gsis)
-              indexes.push({ name: gsi.IndexName, columns: (gsi.KeySchema ?? []).map(k => k.AttributeName), unique: false, primary: false, partial: false, method: 'GSI' })
-            const lsis = Array.isArray(tbl.LocalSecondaryIndexes) ? tbl.LocalSecondaryIndexes as Array<{ IndexName: string, KeySchema?: Array<{ AttributeName: string }> }> : []
-            for (const lsi of lsis)
-              indexes.push({ name: lsi.IndexName, columns: (lsi.KeySchema ?? []).map(k => k.AttributeName), unique: false, primary: false, partial: false, method: 'LSI' })
           }
-        }
-        catch { /* best-effort describe */ }
-        tables.push({
-          schema: config.region,
-          name,
-          kind: 'table' as const,
-          rows,
-          bytes: size,
-          comment: null,
-          primaryKey: columns.filter(c => c.primaryKey).map(c => c.name),
-          rowid: null,
-          columns,
-          indexes,
-          foreignKeys: [],
-        })
+          catch { /* best-effort describe */ }
+          return {
+            schema: config.region,
+            name,
+            kind: 'table' as const,
+            rows,
+            bytes: size,
+            comment: null,
+            primaryKey: columns.filter(c => c.primaryKey).map(c => c.name),
+            rowid: null,
+            columns,
+            indexes,
+            foreignKeys: [],
+          }
+        }))
+        for (let j = 0; j < described.length; j++)
+          tables[i + j] = described[j]!
       }
       return {
         dialect: 'sqlite',

@@ -87,7 +87,6 @@ export class EnginePool {
     const { process, about } = await this.launch(target)
     const connection: OpenConnection = { target, about, processes: new Map([[keyOf(target, BROWSE), Promise.resolve(process)]]) }
     this.connections.set(id, connection)
-    this.prepare(id, connection)
     return about
   }
 
@@ -175,21 +174,11 @@ export class EnginePool {
   }
 
   /** The spare process if it is still good, or else a new one. */
-  private async next(id: string, connection: OpenConnection): Promise<EngineProcess> {
+  private async next(_id: string, connection: OpenConnection): Promise<EngineProcess> {
     const spare = connection.spare
     connection.spare = undefined
     const ready = await spare?.catch(() => undefined)
-    const process = ready && !ready.ended ? ready : (await this.launch(connection.target)).process
-    this.prepare(id, connection)
-    return process
-  }
-
-  private prepare(id: string, connection: OpenConnection): void {
-    if (connection.target.engine !== 'sqlite' || connection.spare || this.connections.get(id) !== connection)
-      return
-    connection.spare = this.launch(connection.target).then(({ process }) => process)
-    // A failure shows when the process is needed and started again.
-    connection.spare.catch(() => {})
+    return ready && !ready.ended ? ready : (await this.launch(connection.target)).process
   }
 
   private async launch(target: ConnectionTarget): Promise<{ process: EngineProcess, about: OpenedConnection }> {

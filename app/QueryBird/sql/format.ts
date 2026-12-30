@@ -12,6 +12,21 @@ const CONDITIONS = new Set(['WHERE', 'HAVING'])
 const WIDTH = 80
 const INDENT = '  '
 
+const KEYWORD_SETS = new Map<SupportedDialect, Set<string>>()
+const FUNCTION_SETS = new Map<SupportedDialect, Set<string>>()
+
+function dialectSets(dialect: SupportedDialect): { keywords: Set<string>, functions: Set<string> } {
+  let keywords = KEYWORD_SETS.get(dialect)
+  let functions = FUNCTION_SETS.get(dialect)
+  if (!keywords || !functions) {
+    keywords = new Set([...keywordsOf(dialect), 'NATURAL', 'NO', 'ACTION', 'CASCADE', 'TEMPORARY', 'FOR', 'ROWS', 'RANGE', 'PRECEDING', 'FOLLOWING', 'UNBOUNDED', 'CURRENT', 'ROW'])
+    functions = new Set(functionsOf(dialect).map(name => name.toUpperCase()))
+    KEYWORD_SETS.set(dialect, keywords)
+    FUNCTION_SETS.set(dialect, functions)
+  }
+  return { keywords, functions }
+}
+
 /**
  * Lays a script out: keywords in capitals, a clause to a line. Only the space
  * between words and the case of keywords change. If anything else would, the
@@ -19,8 +34,7 @@ const INDENT = '  '
  */
 export function formatSql(sql: string, dialect: SupportedDialect): string {
   const tokens = tokenize(sql, dialect)
-  const keywords = new Set([...keywordsOf(dialect), 'NATURAL', 'NO', 'ACTION', 'CASCADE', 'TEMPORARY', 'FOR', 'ROWS', 'RANGE', 'PRECEDING', 'FOLLOWING', 'UNBOUNDED', 'CURRENT', 'ROW'])
-  const functions = new Set(functionsOf(dialect).map(name => name.toUpperCase()))
+  const { keywords, functions } = dialectSets(dialect)
   const words = tokens.map((token, index): Token => {
     const upper = token.text.toUpperCase()
     const named = tokens[index - 1]?.text === '.' || tokens[index + 1]?.text === '.' || tokens[index - 1]?.text.toUpperCase() === 'AS'

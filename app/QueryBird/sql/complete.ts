@@ -16,6 +16,62 @@ const TABLE_WORDS = new Set(['FROM', 'JOIN', 'INTO', 'UPDATE', 'TABLE', 'DESCRIB
 /** The words that decide what kind of name comes next. */
 const CLAUSES = new Set([...TABLE_WORDS, 'SELECT', 'WHERE', 'ON', 'USING', 'BY', 'HAVING', 'SET', 'VALUES', 'LIMIT', 'OFFSET', 'RETURNING', 'AND', 'OR', 'WHEN', 'THEN', 'ELSE', 'NOT', 'CASE', 'DISTINCT'])
 
+interface CatalogIndex {
+  byName: Map<string, CatalogTable[]>
+  bySchema: Map<string, CatalogTable[]>
+  colMaps: WeakMap<CatalogTable, Map<string, CatalogTable['columns'][number]>>
+}
+
+const CATALOG_INDEX = new WeakMap<Catalog, CatalogIndex>()
+const KEYWORD_SUGGESTIONS = new Map<SupportedDialect, Suggestion[]>()
+const FUNCTION_SUGGESTIONS = new Map<SupportedDialect, Suggestion[]>()
+
+function indexOfCatalog(catalog: Catalog | null): CatalogIndex | null {
+  if (!catalog)
+    return null
+  const existing = CATALOG_INDEX.get(catalog)
+  if (existing)
+    return existing
+  const byName = new Map<string, CatalogTable[]>()
+  const bySchema = new Map<string, CatalogTable[]>()
+  const colMaps = new WeakMap<CatalogTable, Map<string, CatalogTable['columns'][number]>>()
+  for (const table of catalog.tables) {
+    const key = table.name.toLowerCase()
+    const list = byName.get(key)
+    if (list) list.push(table)
+    else byName.set(key, [table])
+    const sKey = (table.schema ?? '').toLowerCase()
+    const sList = bySchema.get(sKey)
+    if (sList) sList.push(table)
+    else bySchema.set(sKey, [table])
+    const cols = new Map<string, CatalogTable['columns'][number]>()
+    for (const col of table.columns)
+      cols.set(col.name, col)
+    colMaps.set(table, cols)
+  }
+  const built: CatalogIndex = { byName, bySchema, colMaps }
+  CATALOG_INDEX.set(catalog, built)
+  return built
+}
+
+function keywordItemsFor(dialect: SupportedDialect): Suggestion[] {
+  let cached = KEYWORD_SUGGESTIONS.get(dialect)
+  if (!cached) {
+    cached = keywordsOf(dialect).map((label): Suggestion => ({ label, kind: 'keyword', boost: -20 }))
+    KEYWORD_SUGGESTIONS.set(dialect, cached)
+  }
+  return cached
+}
+
+function functionItemsFor(dialect: SupportedDialect): Suggestion[] {
+  let cached = FUNCTION_SUGGESTIONS.get(dialect)
+  if (!cached) {
+    cached = functionsOf(dialect).map((label): Suggestion => ({ label, insert: `${label}(`, kind: 'function', boost: -10 }))
+    FUNCTION_SUGGESTIONS.set(dialect, cached)
+  }
+  return cached
+}
+
 /** What may come next at `offset`, or null inside a comment, a string or a number. */
 export function complete(sql: string, offset: number, catalog: Catalog | null, dialect: SupportedDialect): Completion | null {
   const all = tokenize(sql, dialect)
@@ -32,27 +88,32 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
   const statement = tokens.slice(start, rest < 0 ? undefined : rest).filter(token => token !== typed)
   const left = before.slice(start)
   const tables = catalog?.tables ?? []
-  const sources = sourcesOf(statement, catalog)
+  const catIdx = indexOfCatalog(catalog)
+  const sources = sourcesOf(statement, catalog, catIdx)
   const name = (text: string): string => needsQuotes(text, dialect) || typed?.kind === 'name' ? quoteName(text, dialect) : text
-  const columnsOf = (source: Source, qualified = false): Suggestion[] => source.columns.map((column, index): Suggestion => {
-    const known = source.table?.columns.find(candidate => candidate.name === column)
-    const prefix = qualified ? `${name(source.called)}.` : ''
-    return { label: `${qualified ? `${source.called}.` : ''}${column}`, insert: prefix + name(column), detail: [known?.type, qualified ? undefined : source.called].filter(Boolean).join('  '), kind: 'column', boost: 30 - Math.min(index, 20) / 10 }
-  })
+  const columnsOf = (source: Source, qualified = false): Suggestion[] => {
+    const colMap = source.table ? catIdx?.colMaps.get(source.table) : undefined
+    return source.columns.map((column, index): Suggestion => {
+      const known = colMap ? colMap.get(column) : source.table?.columns.find(candidate => candidate.name === column)
+      const prefix = qualified ? `${name(source.called)}.` : ''
+      return { label: `${qualified ? `${source.called}.` : ''}${column}`, insert: prefix + name(column), detail: [known?.type, qualified ? undefined : source.called].filter(Boolean).join('  '), kind: 'column', boost: 30 - Math.min(index, 20) / 10 }
+    })
+  }
 
   if (left.at(-1)?.text === '.') {
     const qualifier = left.at(-2)
     if (!qualifier || qualifier.kind === 'symbol')
       return null
-    const source = sources.find(({ called, columns }) => same(called, nameOf(qualifier)) && columns.length)
+    const qName = nameOf(qualifier)
+    const source = sources.find(({ called, columns }) => same(called, qName) && columns.length)
     const everything: Suggestion = { label: '*', kind: 'column', boost: -5 }
     if (source)
       return { from, items: [...columnsOf(source), everything] }
-    const inSchema = tables.filter(({ schema }) => same(schema, nameOf(qualifier)))
+    const inSchema = catIdx?.bySchema.get(qName.toLowerCase()) ?? []
     if (inSchema.length)
       return { from, items: inSchema.map(table => tableItem(table, name(table.name))) }
     // The table may not be in the query yet: `select orders.` comes before `from orders`.
-    const named = tables.find(table => inPath(table, catalog) && same(table.name, nameOf(qualifier)))
+    const named = (catIdx?.byName.get(qName.toLowerCase()) ?? []).find(table => inPath(table, catalog))
     return { from, items: named ? columnsOf({ called: named.name, table: named, columns: named.columns.map(column => column.name) }).concat(everything) : [] }
   }
 
@@ -61,7 +122,7 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
     const items = tables.map(table => tableItem(table, inPath(table, catalog) ? name(table.name) : `${name(table.schema)}.${name(table.name)}`, inPath(table, catalog) ? 20 : 0))
     return [...items, ...(catalog?.schemas ?? []).filter(schema => schema !== catalog?.schema).map((schema): Suggestion => ({ label: schema, insert: name(schema), detail: 'schema', kind: 'schema', boost: -10 }))]
   }
-  const keywords = keywordsOf(dialect).map((label): Suggestion => ({ label, kind: 'keyword', boost: -20 }))
+  const keywords = keywordItemsFor(dialect)
 
   if (clause.expects === 'table') {
     const named = sources.filter(source => !source.table && source.columns.length).map((source): Suggestion => ({ label: source.called, insert: name(source.called), detail: 'in this query', kind: 'table', boost: 25 }))
@@ -69,14 +130,26 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
   }
 
   const several = sources.length > 1
-  const repeated = new Set(sources.flatMap(({ columns }) => columns).filter((column, index, list) => list.indexOf(column) !== index))
+  const seenCols = new Set<string>()
+  const repeated = new Set<string>()
+  if (several) {
+    for (const s of sources) {
+      for (const col of s.columns) {
+        if (seenCols.has(col)) repeated.add(col)
+        else seenCols.add(col)
+      }
+    }
+  }
   const columns = sources.flatMap(source => columnsOf(source).map((item): Suggestion => several && repeated.has(item.label)
     ? { ...item, label: `${source.called}.${item.label}`, insert: `${name(source.called)}.${item.insert}`, detail: item.detail?.split('  ')[0] }
     : item))
   const conditions = clause.word === 'ON' ? conditionsBetween(sources, name) : []
   const aliases = several ? sources.map((source): Suggestion => ({ label: source.called, insert: name(source.called), detail: source.table?.name, kind: 'table', boost: 5 })) : []
-  const routines = [...functionsOf(dialect), ...new Set(catalog?.routines.filter(({ kind }) => kind !== 'procedure').map(routine => routine.name))]
-    .map((label): Suggestion => ({ label, insert: `${label}(`, kind: 'function', boost: -10 }))
+  const customRoutines = catalog?.routines.length
+    ? [...new Set(catalog.routines.filter(({ kind }) => kind !== 'procedure').map(routine => routine.name))]
+        .map((label): Suggestion => ({ label, insert: `${label}(`, kind: 'function', boost: -10 }))
+    : []
+  const routines = customRoutines.length ? [...functionItemsFor(dialect), ...customRoutines] : functionItemsFor(dialect)
   return { from, items: [...conditions, ...columns, ...aliases, ...(clause.word ? [] : tableItems().map(item => ({ ...item, boost: -25 }))), ...routines, ...keywords] }
 }
 
@@ -109,7 +182,7 @@ function clauseAt(left: Token[]): { word: string, expects: 'table' | 'column' } 
 }
 
 /** Every table a statement reads or writes, and the queries it names itself. */
-function sourcesOf(tokens: Token[], catalog: Catalog | null): Source[] {
+function sourcesOf(tokens: Token[], catalog: Catalog | null, catIdx: CatalogIndex | null): Source[] {
   const sources: Source[] = []
   const queries = new Map<string, string[]>()
   const isName = (token: Token | undefined): token is Token => token?.kind === 'name' || (token?.kind === 'word' && !NOT_ALIASES.has(token.text.toUpperCase()))
@@ -143,7 +216,7 @@ function sourcesOf(tokens: Token[], catalog: Catalog | null): Source[] {
           parts.push(nameOf(tokens[at + 1]!))
           at += 2
         }
-        const table = findTable(parts, catalog)
+        const table = findTable(parts, catalog, catIdx)
         if (tokens[at]?.text.toUpperCase() === 'AS')
           at++
         const alias = isName(tokens[at]) ? nameOf(tokens[at++]!) : undefined
@@ -166,9 +239,10 @@ function sourcesOf(tokens: Token[], catalog: Catalog | null): Source[] {
   return sources.filter(source => !(source.columns.length === 1 && source.columns[0] === '*') || queries.has(source.called.toLowerCase()))
 }
 
-function findTable(parts: string[], catalog: Catalog | null): CatalogTable | undefined {
+function findTable(parts: string[], catalog: Catalog | null, catIdx: CatalogIndex | null): CatalogTable | undefined {
   const [schema, name] = parts.length > 1 ? parts.slice(-2) : [undefined, parts[0]]
-  const named = catalog?.tables.filter(table => same(table.name, name!) && (!schema || same(table.schema, schema))) ?? []
+  const candidates = catIdx?.byName.get((name ?? '').toLowerCase()) ?? []
+  const named = schema ? candidates.filter(table => same(table.schema, schema)) : candidates
   return named.find(table => table.schema === catalog?.schema) ?? named[0]
 }
 

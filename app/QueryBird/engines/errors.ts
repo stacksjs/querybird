@@ -1,5 +1,7 @@
 import type { EngineError } from './types'
-import { Buffer } from 'node:buffer'
+
+const utf8Encoder = new TextEncoder()
+const utf8Decoder = new TextDecoder('utf-8')
 
 /** A mistake the database reported, ready to show: never a stack trace. */
 export class EngineFailure extends Error {
@@ -10,7 +12,7 @@ export class EngineFailure extends Error {
 
 /** A byte position as a character position. They differ after the first accent or emoji. */
 export function offsetOfByte(sql: string, byte: number): number {
-  return Buffer.from(sql, 'utf8').subarray(0, byte).toString('utf8').length
+  return utf8Decoder.decode(utf8Encoder.encode(sql).subarray(0, byte)).length
 }
 
 /** A position counted in whole characters, as PostgreSQL does, as an index into a JavaScript string. */

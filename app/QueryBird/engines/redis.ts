@@ -188,22 +188,28 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
       const res = await client.send('SCAN', [cursor || '0', 'MATCH', pattern || '*', 'COUNT', String(safeCount)]) as [string, string[]]
       const nextCursor = String(res?.[0] ?? '0')
       const names = Array.isArray(res?.[1]) ? res[1].map(String) : []
-      const keys: RedisKeyEntry[] = []
-      for (const key of names) {
-        const [type, ttl] = await Promise.all([
-          client.send('TYPE', [key]).then(String).catch(() => 'unknown'),
-          client.send('TTL', [key]).then(v => Number(v)).catch(() => -1),
-        ])
-        keys.push({ key, type, ttl })
+      const keys: RedisKeyEntry[] = new Array(names.length)
+      const BATCH_SIZE = 50
+      for (let i = 0; i < names.length; i += BATCH_SIZE) {
+        const slice = names.slice(i, i + BATCH_SIZE)
+        const resolved = await Promise.all(slice.map(async (key) => {
+          const [type, ttl] = await Promise.all([
+            client.send('TYPE', [key]).then(String).catch(() => 'unknown'),
+            client.send('TTL', [key]).then(v => Number(v)).catch(() => -1),
+          ])
+          return { key, type, ttl }
+        }))
+        for (let j = 0; j < resolved.length; j++)
+          keys[i + j] = resolved[j]!
       }
       return { cursor: nextCursor, keys }
     },
     async getKey(key: string): Promise<RedisKeyDetail> {
-      const [type, ttl] = await Promise.all([
+      const [type, ttl, memoryBytes] = await Promise.all([
         client.send('TYPE', [key]).then(String),
         client.send('TTL', [key]).then(v => Number(v)),
+        client.send('MEMORY', ['USAGE', key]).then(v => v === null ? null : Number(v)).catch(() => null),
       ])
-      const memoryBytes = await client.send('MEMORY', ['USAGE', key]).then(v => v === null ? null : Number(v)).catch(() => null)
       let value: unknown = null
       let totalLength: number | null = null
       if (type === 'string') {
@@ -211,23 +217,35 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
       }
       else if (type === 'hash') {
         value = await client.send('HGETALL', [key])
-        totalLength = await client.send('HLEN', [key]).then(v => Number(v)).catch(() => null)
+        totalLength = value && typeof value === 'object' ? Object.keys(value as Record<string, unknown>).length : null
       }
       else if (type === 'list') {
-        value = await client.send('LRANGE', [key, '0', '199'])
-        totalLength = await client.send('LLEN', [key]).then(v => Number(v)).catch(() => null)
+        const [items, len] = await Promise.all([
+          client.send('LRANGE', [key, '0', '199']),
+          client.send('LLEN', [key]).then(v => Number(v)).catch(() => null),
+        ])
+        value = items
+        totalLength = len
       }
       else if (type === 'set') {
         value = await client.send('SMEMBERS', [key])
-        totalLength = await client.send('SCARD', [key]).then(v => Number(v)).catch(() => null)
+        totalLength = Array.isArray(value) ? value.length : null
       }
       else if (type === 'zset') {
-        value = await client.send('ZRANGE', [key, '0', '199', 'WITHSCORES'])
-        totalLength = await client.send('ZCARD', [key]).then(v => Number(v)).catch(() => null)
+        const [items, len] = await Promise.all([
+          client.send('ZRANGE', [key, '0', '199', 'WITHSCORES']),
+          client.send('ZCARD', [key]).then(v => Number(v)).catch(() => null),
+        ])
+        value = items
+        totalLength = len
       }
       else if (type === 'stream') {
-        value = await client.send('XRANGE', [key, '-', '+', 'COUNT', '200']).catch(() => [])
-        totalLength = await client.send('XLEN', [key]).then(v => Number(v)).catch(() => null)
+        const [items, len] = await Promise.all([
+          client.send('XRANGE', [key, '-', '+', 'COUNT', '200']).catch(() => []),
+          client.send('XLEN', [key]).then(v => Number(v)).catch(() => null),
+        ])
+        value = items
+        totalLength = len
       }
       return { key, type, ttl, value, memoryBytes, totalLength }
     },

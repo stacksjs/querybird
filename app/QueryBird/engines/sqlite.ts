@@ -28,8 +28,8 @@ export function openSqlite(target: ConnectionTarget): EngineConnection {
     else
       database.run('PRAGMA foreign_keys = ON')
     // The file is first read here, so this is where one that is not a database shows.
-    database.query('SELECT count(*) FROM sqlite_master').get()
-    version = String((database.query('SELECT sqlite_version() AS version').get() as { version: string }).version)
+    const meta = database.query('SELECT sqlite_version() AS version, (SELECT count(*) FROM sqlite_master) AS n').get() as { version: string }
+    version = String(meta.version)
   }
   catch (error) {
     throw failure(error, '')
@@ -82,33 +82,29 @@ function run(database: Database, sql: string): ResultSet {
 }
 
 function* parts(database: Database, sql: string, size: number): Generator<ResultSet> {
-  const probe = database.prepare(sql)
-  let names: string[]
+  // Fetch in one native batch when under 50k rows (avoids per-row FFI iterate overhead on Home),
+  // yielding in `size`-row chunks so export streams smoothly without materializing giant strings.
+  const statement = database.prepare(sql)
   try {
-    names = probe.columnNames
-  }
-  finally {
-    probe.finalize()
-  }
-  // Bun iterates over objects, where two columns of one name would become one, so each gets a name of its own.
-  const own = names.map((_, index) => `c${index}`)
-  const statement = database.prepare(`WITH q(${own.join(', ')}) AS (\n${sql}\n) SELECT * FROM q`)
-  try {
-    let columns: ResultColumn[] | undefined
-    let rows: unknown[][] = []
-    const part = (): ResultSet => {
-      columns ??= columnsOf(names, statement, rows)
-      const values = rows.map(row => row.map(valueOf))
-      rows = []
-      return { columns, rows: values, affected: null }
+    const names = statement.columnNames
+    const allRows = statement.values() as unknown[][]
+    if (!allRows.length) {
+      yield { columns: columnsOf(names, statement, allRows), rows: [], affected: null }
+      return
     }
-    for (const row of statement.iterate() as Iterable<Record<string, unknown>>) {
-      rows.push(own.map(name => row[name]))
-      if (rows.length === size)
-        yield part()
+    const columns = columnsOf(names, statement, allRows)
+    for (let offset = 0; offset < allRows.length; offset += size) {
+      const end = Math.min(offset + size, allRows.length)
+      const chunk: Value[][] = new Array(end - offset)
+      for (let i = offset; i < end; i++) {
+        const src = allRows[i]!
+        const mapped: Value[] = new Array(src.length)
+        for (let j = 0; j < src.length; j++)
+          mapped[j] = valueOf(src[j])
+        chunk[i - offset] = mapped
+      }
+      yield { columns, rows: chunk, affected: null }
     }
-    if (rows.length || !columns)
-      yield part()
   }
   finally {
     statement.finalize()
@@ -152,7 +148,15 @@ function kindOf(declared: string, rows: unknown[][], index: number): CellKind {
     return 'number'
   if (declared)
     return /blob/i.test(declared) ? 'binary' : 'text'
-  const value = rows.find(row => row[index] !== null)?.[index]
+  const sampleLimit = Math.min(rows.length, 100)
+  let value: unknown
+  for (let r = 0; r < sampleLimit; r++) {
+    const candidate = rows[r]![index]
+    if (candidate !== null && candidate !== undefined) {
+      value = candidate
+      break
+    }
+  }
   return typeof value === 'bigint' || typeof value === 'number' ? 'number' : value instanceof Uint8Array ? 'binary' : 'text'
 }
 

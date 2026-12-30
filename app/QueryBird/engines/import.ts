@@ -1,5 +1,7 @@
 import type { StagedValue } from '../sql/changes'
+import { Buffer } from 'node:buffer'
 import { existsSync, statSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { EngineFailure } from './errors'
 
 export interface ImportPreview {
@@ -10,54 +12,77 @@ export interface ImportPreview {
 }
 
 /** Parses RFC-4180 CSV text into rows of strings, keeping empty strings distinct from missing fields. */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, maxRows = Number.POSITIVE_INFINITY): string[][] {
   const rows: string[][] = []
   let row: string[] = []
-  let field = ''
-  let quoted = false
   const clean = text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text
-  for (let i = 0; i < clean.length; i++) {
-    const ch = clean[i]!
-    if (quoted) {
-      if (ch === '"') {
-        if (clean[i + 1] === '"') {
-          field += '"'
-          i++
+  const len = clean.length
+  let i = 0
+
+  while (i < len && rows.length < maxRows) {
+    let field = ''
+    if (clean[i] === '"') {
+      i++
+      let start = i
+      while (i < len) {
+        if (clean[i] === '"') {
+          field += clean.slice(start, i)
+          if (clean[i + 1] === '"') {
+            field += '"'
+            i += 2
+            start = i
+          }
+          else {
+            i++
+            break
+          }
         }
         else {
-          quoted = false
+          i++
         }
       }
-      else {
-        field += ch
-      }
-      continue
-    }
-    if (ch === '"' && field === '') {
-      quoted = true
-    }
-    else if (ch === ',') {
-      row.push(field)
-      field = ''
-    }
-    else if (ch === '\r' || ch === '\n') {
-      if (ch === '\r' && clean[i + 1] === '\n')
+      if (start < i && clean[i - 1] !== '"')
+        field += clean.slice(start, i)
+      // Consume any trailing characters up to delimiter/newline
+      const tailStart = i
+      while (i < len && clean[i] !== ',' && clean[i] !== '\r' && clean[i] !== '\n')
         i++
-      row.push(field)
-      field = ''
+      if (i > tailStart)
+        field += clean.slice(tailStart, i)
+    }
+    else {
+      const start = i
+      while (i < len && clean[i] !== ',' && clean[i] !== '\r' && clean[i] !== '\n')
+        i++
+      field = clean.slice(start, i)
+    }
+
+    row.push(field)
+    if (i >= len) {
       if (row.length > 1 || row[0] !== '')
         rows.push(row)
       row = []
+      break
     }
-    else {
-      field += ch
+    const sep = clean[i]!
+    if (sep === ',') {
+      i++
+      if (i === len) {
+        row.push('')
+        rows.push(row)
+        row = []
+      }
+      continue
     }
-  }
-  if (field !== '' || row.length > 0) {
-    row.push(field)
+    if (sep === '\r' && clean[i + 1] === '\n')
+      i += 2
+    else
+      i++
     if (row.length > 1 || row[0] !== '')
       rows.push(row)
+    row = []
   }
+
   return rows
 }
 
@@ -115,6 +140,46 @@ export async function readImportFile(path: string, format: 'csv' | 'json', optio
 }
 
 export async function previewImportFile(path: string, format: 'csv' | 'json', options: { emptyAsNull?: boolean } = {}): Promise<ImportPreview> {
+  if (!path || !existsSync(path) || statSync(path).isDirectory())
+    throw new EngineFailure({ message: `There is no file at ${path || 'an empty path'}.`, code: 'FILE_NOT_FOUND' })
+  // Fast head-only preview for large CSVs (> 256 KB): read first 128 KB for sample + count newlines without parsing the whole file.
+  const fileSize = statSync(path).size
+  if (format === 'csv' && fileSize > 262_144) {
+    const handle = await open(path, 'r')
+    try {
+      const headBuf = Buffer.allocUnsafe(Math.min(131_072, fileSize))
+      const { bytesRead } = await handle.read(headBuf, 0, headBuf.length, 0)
+      const headText = headBuf.subarray(0, bytesRead).toString('utf8')
+      const grid = parseCsv(headText, 22)
+      const headers = (grid[0] ?? []).map((name, index) => name.trim() || `column_${index + 1}`)
+      const emptyAsNull = options.emptyAsNull !== false
+      const sample = grid.slice(1, 21).map((values) => {
+        const record: Record<string, StagedValue> = {}
+        for (let index = 0; index < headers.length; index++) {
+          const raw = values[index]
+          record[headers[index]!] = raw === undefined || (emptyAsNull && raw === '') ? null : raw
+        }
+        return record
+      })
+      let newlines = 0
+      const scanBuf = Buffer.allocUnsafe(65_536)
+      let pos = 0
+      while (pos < fileSize) {
+        const chunk = await handle.read(scanBuf, 0, scanBuf.length, pos)
+        if (chunk.bytesRead <= 0)
+          break
+        for (let k = 0; k < chunk.bytesRead; k++) {
+          if (scanBuf[k] === 0x0A)
+            newlines++
+        }
+        pos += chunk.bytesRead
+      }
+      return { format, columns: headers, sample, totalRows: Math.max(sample.length, newlines - 1) }
+    }
+    finally {
+      await handle.close()
+    }
+  }
   const { columns, rows } = await readImportFile(path, format, options)
   return { format, columns, sample: rows.slice(0, 20), totalRows: rows.length }
 }

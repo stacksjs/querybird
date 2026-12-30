@@ -21,8 +21,9 @@ export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<Result
   let rows = 0
   let bytes = 0
   let columns: ResultColumn[] | undefined
-  let names: string[] | undefined
-  let maskedIndexes: Set<number> | undefined
+  let jsonKeys: string[] | undefined
+  let sqlPrefix = ''
+  let maskedFlags: boolean[] | undefined
   let chunk = ''
   const flush = async (): Promise<void> => {
     if (!chunk)
@@ -39,15 +40,15 @@ export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<Result
     for await (const part of parts) {
       if (!columns) {
         columns = part.columns
-        names = format === 'json' ? uniqueNames(columns) : undefined
-        maskedIndexes = new Set(columns.map((c, idx) => maskedSet.has(c.name.toLowerCase()) ? idx : -1).filter(i => i >= 0))
+        if (format === 'json')
+          jsonKeys = uniqueNames(columns).map(name => `${JSON.stringify(name)}: `)
+        else if (format === 'sql')
+          sqlPrefix = `INSERT INTO ${quoteTable(table ?? { schema: null, name: 'table_name' }, dialect)} (${columns.map(({ name }) => quoteName(name, dialect)).join(', ')}) VALUES (`
+        maskedFlags = maskedSet.size ? columns.map(c => maskedSet.has(c.name.toLowerCase())) : undefined
         write(opening(columns, format))
       }
       for (const row of part.rows) {
-        const safeRow = maskedIndexes?.size
-          ? row.map((v, idx) => (maskedIndexes!.has(idx) && v !== null) ? MASK_PLACEHOLDER : v)
-          : row
-        write(line(safeRow, columns, names, rows++, dialect, format, table))
+        write(formatRow(row, columns, jsonKeys, sqlPrefix, maskedFlags, rows++, dialect, format))
         if (chunk.length >= 65_536)
           await flush()
       }
@@ -75,16 +76,53 @@ function opening(columns: ResultColumn[], format: ExportFormat): string {
   return format === 'json' ? '[' : ''
 }
 
-function line(row: Value[], columns: ResultColumn[], names: string[] | undefined, index: number, dialect: SupportedDialect, format: ExportFormat, table: TableRef | undefined): string {
-  if (format === 'csv')
-    return `${row.map(value => value === null ? '' : csvField(typeof value === 'string' ? value : hex(value))).join(',')}\r\n`
-  if (format === 'json')
-    return `${index ? ',' : ''}\n  {${row.map((value, at) => `${JSON.stringify(names![at])}: ${jsonValue(value, columns[at]!)}`).join(', ')}}`
-  const target = quoteTable(table ?? { schema: null, name: 'table_name' }, dialect)
-  return `INSERT INTO ${target} (${columns.map(({ name }) => quoteName(name, dialect)).join(', ')}) VALUES (${row.map((value, at) => sqlValue(value, columns[at]!, dialect)).join(', ')});\n`
+function formatRow(
+  row: Value[],
+  columns: ResultColumn[],
+  jsonKeys: string[] | undefined,
+  sqlPrefix: string,
+  maskedFlags: boolean[] | undefined,
+  index: number,
+  dialect: SupportedDialect,
+  format: ExportFormat,
+): string {
+  const len = row.length
+  if (format === 'csv') {
+    let out = ''
+    for (let at = 0; at < len; at++) {
+      if (at)
+        out += ','
+      const raw = row[at]!
+      if (raw === null)
+        continue
+      const value = maskedFlags?.[at] ? MASK_PLACEHOLDER : raw
+      out += csvField(typeof value === 'string' ? value : hex(value))
+    }
+    return `${out}\r\n`
+  }
+  if (format === 'json') {
+    let out = index ? ',\n  {' : '\n  {'
+    for (let at = 0; at < len; at++) {
+      if (at)
+        out += ', '
+      const raw = row[at]!
+      const value = (raw !== null && maskedFlags?.[at]) ? MASK_PLACEHOLDER : raw
+      out += jsonKeys![at]! + jsonValue(value, columns[at]!)
+    }
+    return `${out}}`
+  }
+  let out = sqlPrefix
+  for (let at = 0; at < len; at++) {
+    if (at)
+      out += ', '
+    const raw = row[at]!
+    const value = (raw !== null && maskedFlags?.[at]) ? MASK_PLACEHOLDER : raw
+    out += sqlValue(value, columns[at]!, dialect)
+  }
+  return `${out});\n`
 }
 
-const hex = (value: Uint8Array): string => Buffer.from(value).toString('hex')
+const hex = (value: Uint8Array): string => Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('hex')
 
 /** NULL is left out and empty text is quoted, so the two can be told apart again. */
 export function csvField(value: string): string {
