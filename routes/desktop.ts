@@ -71,5 +71,17 @@ route.post('/connections/{id}/redis/write', 'Actions/Desktop/Engines/RedisWriteA
 route.post('/connections/{id}/dynamo/query', 'Actions/Desktop/Engines/DynamoQueryAction')
 route.post('/connections/{id}/dynamo/write', 'Actions/Desktop/Engines/DynamoWriteAction')
 
+route.get('/connections/{id}/assistant/threads', 'Actions/Desktop/Assistant/ThreadsAction')
+route.post('/connections/{id}/assistant/send', 'Actions/Desktop/Assistant/SendAction')
+route.post('/assistant/key', 'Actions/Desktop/Assistant/KeyAction')
+
+route.get('/mcp/tokens', 'Actions/Desktop/Mcp/TokensIndexAction')
+route.post('/mcp/tokens', 'Actions/Desktop/Mcp/TokensStoreAction')
+route.delete('/mcp/tokens/{id}', 'Actions/Desktop/Mcp/TokensRevokeAction')
+route.post('/mcp', 'Actions/Desktop/Mcp/RpcAction')
+
+route.get('/license', 'Actions/Desktop/License/ShowAction')
+route.post('/license', 'Actions/Desktop/License/UpdateAction')
+
 route.get('/preferences', 'Actions/Desktop/Preferences/ShowAction')
 route.patch('/preferences', 'Actions/Desktop/Preferences/UpdateAction')

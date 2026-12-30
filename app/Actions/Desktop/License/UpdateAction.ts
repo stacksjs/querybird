@@ -1,0 +1,19 @@
+import { Action } from '@stacksjs/actions'
+import { answer } from '../../../QueryBird/answer'
+import { activateLicenseKey, deactivateLicenseKey } from '../../../QueryBird/licensing'
+
+export default new Action({
+  name: 'Activate or deactivate license',
+  description: 'Activates a QueryBird Pro or Lifetime license key in the OS keychain, or deactivates this device.',
+  method: 'POST',
+
+  handle(request) {
+    return answer(async () => {
+      if (request.get('op') === 'deactivate')
+        return { license: await deactivateLicenseKey() }
+      const key = String(request.get('key') ?? '')
+      const verifyEndpoint = typeof request.get('verifyEndpoint') === 'string' ? String(request.get('verifyEndpoint')) : undefined
+      return { license: await activateLicenseKey(key, verifyEndpoint) }
+    })
+  },
+})

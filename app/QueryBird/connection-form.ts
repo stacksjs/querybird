@@ -1,7 +1,7 @@
 import type { ConnectionRow } from './connections'
 import type { ConnectionTarget } from './engines/types'
 import Connection from '../Models/Desktop/Connection'
-import { ACCESS_MODES, BADGE_COLORS, CONNECTION_SOURCES, ENGINES, environmentOf, startingAccessMode, TLS_MODES } from './connection'
+import { ACCESS_MODES, AI_ACCESS, BADGE_COLORS, CONNECTION_SOURCES, ENGINES, environmentOf, MCP_ACCESS, startingAccessMode, TLS_MODES } from './connection'
 import { findConnection, secretName, targetOf } from './connections'
 import { runtime } from './runtime'
 
@@ -17,6 +17,8 @@ export function columnsOf(form: ConnectionForm) {
   const sshProfileId = form.sshProfileId !== undefined ? (Number(form.sshProfileId) || null) : undefined
   const stacksProjectId = form.stacksProjectId !== undefined ? (Number(form.stacksProjectId) || null) : undefined
   const source = form.source !== undefined ? (CONNECTION_SOURCES.find(s => s === form.source) ?? 'manual') : undefined
+  const aiAccess = form.aiAccess !== undefined ? (AI_ACCESS.find(a => a === form.aiAccess) ?? 'schema') : undefined
+  const mcpAccess = form.mcpAccess !== undefined ? (MCP_ACCESS.find(m => m === form.mcpAccess) ?? 'off') : undefined
   return {
     name: text(form.name) ?? '',
     engine: ENGINES.find(engine => engine === form.engine) ?? String(form.engine) as never,
@@ -29,6 +31,8 @@ export function columnsOf(form: ConnectionForm) {
     tls_mode: TLS_MODES.find(mode => mode === form.tlsMode) ?? 'prefer',
     environment,
     access_mode: ACCESS_MODES.find(mode => mode === form.accessMode) ?? startingAccessMode(environment),
+    ...(aiAccess !== undefined ? { ai_access: aiAccess } : {}),
+    ...(mcpAccess !== undefined ? { mcp_access: mcpAccess } : {}),
     color: BADGE_COLORS.find(color => color === form.color) ?? null,
     ...(sshProfileId !== undefined ? { ssh_profile_id: file ? null : sshProfileId } : {}),
     ...(stacksProjectId !== undefined ? { stacks_project_id: stacksProjectId } : {}),
