@@ -19,6 +19,10 @@ Tested on macOS on 2026-12-29 with Bun 1.4.4. MySQL 9.2 and PostgreSQL 19 ran as
 | Cmd+W, Cmd+R, Cmd+Z | Craft's own menu closes the window and reloads the page. With QueryBird's menu, Cmd+W closes the tab, Cmd+R no longer reloads, and Cmd+Z reaches the page | Installs its own full menu from one list of commands |
 | Closing the last window | Quits by default. With `keepRunning` the Mac app stays open | `keepRunning: true`, which only affects the Mac |
 | Full-text search in a compiled app | Works | Will hold the query history |
+| Reopening a closed window | Opening the packaged app again brings the same window back | Nothing extra |
+| Packaged app with its own database | The Mac app creates its database from its own migrations, and it holds only QueryBird's tables. Pages and files load, bad input is refused, and requests without the window's session get a 401 | Uses real Stacks models inside the app |
+| First model query in a packaged app | Went to a PostgreSQL server instead of the app's own file, because Stacks set up the connection too late | Fixed in Stacks 0.76.32, and tested again on it |
+| Windows and Linux | Not tested. They need automated builds, and so a GitHub repository | Test before Phase 1 ends |
 
 ## Rules learned while building the shell
 
@@ -27,3 +31,4 @@ Tested on macOS on 2026-12-29 with Bun 1.4.4. MySQL 9.2 and PostgreSQL 19 ran as
 - The window's material follows the system theme. Tell the window which theme the app uses, or the sidebar's text loses contrast.
 - Colour variables that replace the component library's must be in the page's own `<style>`. In the generated CSS they are layered and lose.
 - The website's admin panel counts requests, so the site schema needs the framework's `Request` model before launch.
+- macOS does not draw a window that opens behind others, so a screenshot of one is blank. Open the app in front before judging it.
