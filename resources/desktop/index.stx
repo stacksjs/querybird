@@ -23,7 +23,8 @@ const tabs = derived(() => workspaceStore.tabs().map(({ id, title, kind, target,
           : kind === 'queue' ? 'i-hugeicons-queue-01'
             : kind === 'slow-queries' ? 'i-hugeicons-timer-02'
               : kind === 'audit' ? 'i-hugeicons-clock-01'
-                : kind === 'key' ? 'i-hugeicons-key-01'
+                : kind === 'diagram' ? 'i-hugeicons-hierarchy-square-02'
+                  : kind === 'key' ? 'i-hugeicons-key-01'
                   : kind === 'item' ? 'i-hugeicons-layers-01'
                     : iconOfTable(workspaceStore.tableOf(target)?.kind ?? 'table'),
 })))
@@ -341,6 +342,7 @@ function pin(id, pinned) {
           <div :show="kind() === 'queue'" class="qb-table"><QbQueueTab /></div>
           <div :show="kind() === 'slow-queries'" class="qb-table"><QbSlowQueriesTab /></div>
           <div :show="kind() === 'audit'" class="qb-table"><QbAuditTab /></div>
+          <div :show="kind() === 'diagram'" class="qb-table"><QbDiagramTab /></div>
           <div :show="kind() === 'key'" class="qb-table"><QbRedisTab /></div>
           <div :show="kind() === 'item'" class="qb-table"><QbDynamoTab /></div>
           <div :show="!kind() && workspaceStore.phase() !== 'failed'" class="qb-empty">
@@ -349,6 +351,7 @@ function pin(id, pinned) {
             <button type="button" class="qb-button" data-kind="main" @click="run('query.new')">New Query</button>
           </div>
           <div :show="kind() && shellStore.inspectorOpen()" class="qb-side"><QbInspector /></div>
+          <div :show="connected() && shellStore.assistantOpen()" class="qb-side"><QbAssistantPane /></div>
         </div>
         <QbStatusBar />
       </WorkspaceShell>

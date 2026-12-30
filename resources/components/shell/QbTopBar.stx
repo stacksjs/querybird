@@ -28,6 +28,12 @@ function exportMenu() {
   <button :show="title()" ref="export-button" type="button" class="qb-icon-button" aria-label="Export" title="Export" aria-haspopup="menu" @click="exportMenu()">
     <span class="i-hugeicons-download-04" aria-hidden="true"></span>
   </button>
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="Schema diagram" title="Schema diagram" @click="workspaceStore.openDiagram()">
+    <span class="i-hugeicons-hierarchy-square-02" aria-hidden="true"></span>
+  </button>
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="AI Assistant" title="AI Assistant" :aria-pressed="shellStore.assistantOpen() ? 'true' : 'false'" @click="shellStore.assistantOpen.set(!shellStore.assistantOpen())">
+    <span class="i-hugeicons-ai-chat-02" aria-hidden="true"></span>
+  </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Refresh" title="Refresh" @click="shellStore.act('refresh-all')">
     <span class="i-hugeicons-refresh" aria-hidden="true"></span>
   </button>

@@ -12,7 +12,7 @@ export interface TableTarget { schema: string, name: string }
 export type ProjectViewKind = 'migrations' | 'queue' | 'slow-queries' | 'audit'
 export interface WorkTab {
   id: string
-  kind: 'table' | 'query' | 'structure' | 'processes' | 'key' | 'item' | ProjectViewKind
+  kind: 'table' | 'query' | 'structure' | 'processes' | 'diagram' | 'key' | 'item' | ProjectViewKind
   title: string
   target?: TableTarget
   preview?: boolean
@@ -218,6 +218,18 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     changed()
   }
 
+  function openDiagram(): void {
+    const existing = tabs().find(tab => tab.kind === 'diagram')
+    if (existing) {
+      active.set(existing.id)
+      return
+    }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'diagram', title: 'Diagram' }
+    tabs.set([...tabs(), tab])
+    active.set(tab.id)
+    changed()
+  }
+
   function openProjectView(kind: ProjectViewKind): void {
     const existing = tabs().find(tab => tab.kind === kind)
     if (existing) {
@@ -295,7 +307,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openProjectView, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

@@ -1,0 +1,104 @@
+<script client>
+import { STUDIO_LIGHT } from '../../../app/QueryBird/studio'
+import { downloadSvgFile } from '../../functions/desktop-bridge'
+import { workspaceStore } from '../../stores/workspace'
+
+const filter = state('')
+
+const tables = derived(() => {
+  const query = filter().trim().toLowerCase()
+  const list = workspaceStore.catalog()?.tables ?? []
+  return query ? list.filter(t => t.name.toLowerCase().includes(query)) : list
+})
+
+const relations = derived(() => {
+  const edges = []
+  const seen = new Set()
+  for (const model of workspaceStore.models()) {
+    for (const rel of model.relationships) {
+      const key = `${model.table}->${rel.targetTable}:${rel.kind}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        edges.push({ from: model.table, to: rel.targetTable, label: rel.kind, kind: 'model' })
+      }
+    }
+  }
+  for (const tbl of workspaceStore.catalog()?.tables ?? []) {
+    for (const fk of tbl.foreignKeys ?? []) {
+      const key = `${tbl.name}->${fk.table}:fk`
+      if (!seen.has(key)) {
+        seen.add(key)
+        edges.push({ from: tbl.name, to: fk.table, label: fk.columns.join(', '), kind: 'fk' })
+      }
+    }
+  }
+  return edges
+})
+
+function exportSvg() {
+  const list = tables()
+  const cols = 3
+  const boxW = 220
+  const boxH = 140
+  const gap = 36
+  const width = Math.max(800, cols * (boxW + gap) + gap)
+  const height = Math.max(420, Math.ceil(list.length / cols) * (boxH + gap) + gap)
+  const nodes = list.map((t, i) => ({
+    table: t,
+    x: gap + (i % cols) * (boxW + gap),
+    y: gap + Math.floor(i / cols) * (boxH + gap),
+  }))
+  const byName = new Map(nodes.map(n => [n.table.name, n]))
+  const lines = relations().map((edge) => {
+    const a = byName.get(edge.from)
+    const b = byName.get(edge.to)
+    if (!a || !b)
+      return ''
+    const dash = edge.kind === 'fk' ? ' stroke-dasharray="5,4"' : ''
+    return `<line x1="${a.x + boxW / 2}" y1="${a.y + 24}" x2="${b.x + boxW / 2}" y2="${b.y + 24}" stroke="${STUDIO_LIGHT.accent}" stroke-width="1.5"${dash} />`
+  }).join('')
+  const boxes = nodes.map(({ table, x, y }) => {
+    const colLines = table.columns.slice(0, 5).map((c, idx) => `<text x="${x + 10}" y="${y + 44 + idx * 16}" font-size="11" fill="${STUDIO_LIGHT.muted}">${c.primaryKey ? 'PK ' : ''}${c.name} : ${c.type}</text>`).join('')
+    return `<rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="10" fill="${STUDIO_LIGHT.surface}" stroke="${STUDIO_LIGHT.border}" /><text x="${x + 10}" y="${y + 22}" font-size="13" font-weight="600" fill="${STUDIO_LIGHT.text}">${table.name}</text>${colLines}`
+  }).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" style="font-family: system-ui, sans-serif; background: ${STUDIO_LIGHT.canvas}">${lines}${boxes}</svg>`
+  downloadSvgFile(`${workspaceStore.connection()?.name || 'schema'}-diagram.svg`, svg)
+}
+</script>
+
+<section class="qb-scroll-pane" aria-label="Schema diagram">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Schema Diagram</h2>
+        <p class="qb-hint" :text="tables().length + ' tables · ' + relations().length + ' relations (solid = Stacks model, dashed = foreign key)'"></p>
+      </div>
+      <span class="flex-1"></span>
+      <input type="search" x-model="filter" placeholder="Filter tables…" aria-label="Filter diagram tables">
+      <button type="button" class="qb-button" @click="exportSvg()">Export SVG</button>
+    </div>
+
+    <div :if="relations().length" class="qb-review-card">
+      <strong>Relationships</strong>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <span :for="(edge, idx) in relations()" :key="idx" class="qb-tag" :text="edge.from + (edge.kind === 'model' ? ' ── ' : ' - - ') + edge.to + ' (' + edge.label + ')'"></span>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 12px">
+      <div :for="tbl in tables()" :key="tbl.schema + ':' + tbl.name" class="qb-review-card">
+        <div class="qb-field-head">
+          <button type="button" class="qb-link" style="font-size: 13px; font-weight: 600" @click="workspaceStore.openTable({ schema: tbl.schema, name: tbl.name }, true)" :text="tbl.name"></button>
+          <span :if="workspaceStore.modelOf(tbl.name)" class="qb-tag" :text="workspaceStore.modelOf(tbl.name).name"></span>
+        </div>
+        <div style="display: grid; gap: 3px; font-size: 12px">
+          <div :for="col in tbl.columns.slice(0, 10)" :key="col.name" class="qb-field-head">
+            <span><strong :if="col.primaryKey">PK </strong><code :text="col.name"></code></span>
+            <span class="qb-hint" :text="col.type"></span>
+          </div>
+          <span :if="tbl.columns.length > 10" class="qb-hint" :text="'+' + (tbl.columns.length - 10) + ' more columns'"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

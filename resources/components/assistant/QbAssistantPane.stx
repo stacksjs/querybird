@@ -1,0 +1,132 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const prompt = state('')
+const provider = state('local')
+const sending = state(false)
+const problem = state('')
+const threadId = state('')
+const messages = state([])
+const approvedSet = state({})
+
+const aiAccess = derived(() => workspaceStore.connection()?.ai_access ?? 'schema')
+const visibilityLabel = derived(() => aiAccess() === 'off' ? 'AI off' : aiAccess() === 'rows' ? 'Structure and rows' : 'Structure only')
+
+async function loadThreads() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  try {
+    const res = await agent.get(`/connections/${id}/assistant/threads`)
+    const first = res.threads?.[0]
+    threadId.set(first?.uuid ?? '')
+    messages.set((first?.messages ?? []).map(parseMsg))
+  }
+  catch {
+    messages.set([])
+  }
+}
+
+function parseMsg(msg) {
+  let proposals = []
+  if (msg.tool_calls) {
+    try {
+      proposals = typeof msg.tool_calls === 'string' ? JSON.parse(msg.tool_calls) : msg.tool_calls
+    }
+    catch { /* ignore */ }
+  }
+  return { ...msg, proposals }
+}
+
+async function send() {
+  const id = workspaceStore.connection()?.uuid
+  const text = prompt().trim()
+  if (!id || !text || sending())
+    return
+  sending.set(true)
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/assistant/send`, {
+      prompt: text,
+      provider: provider(),
+      ...(threadId() ? { threadId: threadId() } : {}),
+    })
+    threadId.set(res.thread.uuid)
+    prompt.set('')
+    messages.set([...messages(), parseMsg(res.userMessage), parseMsg(res.assistantMessage)])
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  sending.set(false)
+}
+
+function openProposal(sql, key, isWrite) {
+  if (isWrite && !approvedSet()[key]) {
+    approvedSet.set({ ...approvedSet(), [key]: true })
+    return
+  }
+  workspaceStore.newQuery(sql, 'Assistant SQL')
+  shellStore.say('Opened SQL in a query tab.')
+}
+
+function startNewThread() {
+  threadId.set('')
+  messages.set([])
+  problem.set('')
+}
+
+effect(() => {
+  const id = workspaceStore.connection()?.uuid
+  if (id && shellStore.assistantOpen())
+    void loadThreads()
+})
+</script>
+
+<aside class="qb-inspector" aria-label="AI Assistant">
+  <div class="qb-field-head" style="margin-bottom: 6px">
+    <h2>Assistant</h2>
+    <span class="qb-tag" :text="visibilityLabel()"></span>
+  </div>
+  <div class="qb-field-head" style="margin-bottom: 10px">
+    <select x-model="provider" aria-label="AI provider" style="flex: 1">
+      <option value="local">Built-in schema helper</option>
+      <option value="anthropic">Anthropic</option>
+      <option value="openai">OpenAI</option>
+      <option value="ollama">Ollama (local)</option>
+    </select>
+    <button type="button" class="qb-quiet" @click="startNewThread()">New</button>
+  </div>
+
+  <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+
+  <div :if="!messages().length" class="qb-hint" style="margin-bottom: 12px">
+    Ask about tables, joins or SQL. By default only schema structure is shared (never row values or masked columns).
+  </div>
+
+  <div style="display: grid; gap: 10px; margin-bottom: 12px">
+    <div :for="msg in messages()" :key="msg.uuid" class="qb-review-card">
+      <strong class="qb-hint" :text="msg.role === 'user' ? 'You' : 'Assistant'"></strong>
+      <div style="white-space: pre-wrap; font-size: 12px" :text="msg.body"></div>
+      <div :for="(prop, pIdx) in msg.proposals" :key="pIdx" style="display: grid; gap: 6px; margin-top: 6px">
+        <pre class="qb-sql-preview" :text="prop.sql"></pre>
+        <p :if="prop.warning" class="qb-problem" :text="prop.warning"></p>
+        <div class="qb-dialog-buttons">
+          <span :if="prop.requiresApproval" class="qb-tag" data-kind="production">Write requires approval</span>
+          <span class="flex-1"></span>
+          <button type="button" class="qb-button" :data-kind="prop.requiresApproval && !approvedSet()[msg.uuid + ':' + pIdx] ? 'danger' : 'main'" @click="openProposal(prop.sql, msg.uuid + ':' + pIdx, prop.requiresApproval)" :text="prop.requiresApproval && !approvedSet()[msg.uuid + ':' + pIdx] ? 'Approve Write' : 'Open in Query'"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <form class="qb-inline-edit" @submit.prevent="send()">
+    <input type="text" x-model="prompt" placeholder="Ask about this schema…" :disabled="sending() || aiAccess() === 'off'">
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="submit" class="qb-button" data-kind="main" :disabled="sending() || !prompt().trim() || aiAccess() === 'off'" :text="sending() ? 'Thinking…' : 'Ask'"></button>
+    </div>
+  </form>
+</aside>

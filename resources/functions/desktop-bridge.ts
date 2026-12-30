@@ -91,6 +91,16 @@ export async function pickPlaceFor(name: string, extension: string): Promise<str
   return /\.[^\\/.]+$/.test(filePath) ? filePath : `${filePath}.${extension}`
 }
 
+export function downloadSvgFile(filename: string, svgText: string): void {
+  const blob = new Blob([svgText], { type: 'image/svg+xml' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 /**
  * The whole menu bar. Craft's own takes Cmd+W for closing the window and
  * Cmd+R for reloading the page, which would throw away open tabs, so neither

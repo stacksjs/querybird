@@ -14,6 +14,8 @@ export interface ConnectionInfo {
   tls_mode: 'off' | 'prefer' | 'require' | 'verify'
   environment: Environment
   access_mode: AccessMode
+  ai_access?: 'off' | 'schema' | 'rows'
+  mcp_access?: 'off' | 'read' | 'write'
   color?: string
   ssh_profile_id?: number | null
   stacks_project_id?: number | null

@@ -1,5 +1,7 @@
 import { STUDIO_THEME } from '@stacksjs/defaults/views/dashboard/composables/dashboard-themes'
 
+export const STUDIO_LIGHT = STUDIO_THEME.light
+
 /**
  * QueryBird's colours are the Stacks admin panel's: read from its Studio theme,
  * so the two apps cannot drift apart. Components use the `--qb-*` names, never

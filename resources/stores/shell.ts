@@ -28,6 +28,7 @@ export const shellStore = defineStore('qb-shell', () => {
   const sidebarOpen = state(true)
   const sidebarWidth = state(240)
   const inspectorOpen = state(true)
+  const assistantOpen = state(false)
   /** Which connections the first screen lists. */
   const environment = state('all')
   const dialog = state<DialogName>('')
@@ -72,7 +73,7 @@ export const shellStore = defineStore('qb-shell', () => {
   }
   const pick = (id: string): void => picks.get(id)?.()
 
-  return { sidebarOpen, sidebarWidth, inspectorOpen, environment, dialog, subject, status, inspected, notice, actions, exportFrom, show, say, act, menu, pick }
+  return { sidebarOpen, sidebarWidth, inspectorOpen, assistantOpen, environment, dialog, subject, status, inspected, notice, actions, exportFrom, show, say, act, menu, pick }
 })
 
 // Found by name in a packaged build too, where each component is its own script.
