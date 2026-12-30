@@ -124,9 +124,10 @@ for (const { name, url } of servers) {
     })
 
     test('applies staged edits transactionally, rolls back on conflict, and undoes cleanly', async () => {
+      const initial = String((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows[0]![0])
       const cols: ColumnMeta[] = [{ name: 'id', kind: 'number' }, { name: 'g', kind: 'number' }]
       const ops: StagedOperation[] = [
-        { kind: 'update', table: { schema: null, name: 'qb_many' }, keyColumns: ['id'], columns: cols, before: { id: '1', g: '1' }, after: { g: '99' } },
+        { kind: 'update', table: { schema: null, name: 'qb_many' }, keyColumns: ['id'], columns: cols, before: { id: '1', g: initial }, after: { g: '99' } },
         { kind: 'update', table: { schema: null, name: 'qb_many' }, keyColumns: ['id'], columns: cols, before: { id: '2', g: '999999' }, after: { g: '88' } },
       ]
       let conflict: any
@@ -139,7 +140,7 @@ for (const { name, url } of servers) {
       expect(conflict?.detail?.code).toBe('CONFLICT')
       expect(conflict?.detail?.operationIndex).toBe(1)
       // Row 1 must have rolled back to its original value!
-      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([['1']])
+      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([[initial]])
 
       const good: StagedOperation[] = [ops[0]!]
       expect((await pool.request('db', 'edit', 'applyChanges', { lane: 'edit', operations: good })).applied).toBe(1)
@@ -147,7 +148,7 @@ for (const { name, url } of servers) {
 
       const undone = await pool.request('db', 'edit', 'applyChanges', { lane: 'edit', operations: invertOperations(good) })
       expect(undone.applied).toBe(1)
-      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([['1']])
+      expect((await collect(pool, 'db', 'SELECT g FROM qb_many WHERE id = 1')).rows).toEqual([[initial]])
     })
 
     test('explains queries and lists server processes and users', async () => {
