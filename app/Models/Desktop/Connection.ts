@@ -19,7 +19,7 @@ export default defineModel({
   },
 
   belongsTo: ['ConnectionGroup', 'SshProfile', 'StacksProject'],
-  hasMany: ['CatalogSnapshot', 'Workspace', 'TableView', 'SavedQuery', 'QueryRun', 'ChangeSet', 'Transfer'],
+  hasMany: ['AssistantThread', 'CatalogSnapshot', 'Workspace', 'TableView', 'SavedQuery', 'QueryRun', 'ChangeSet', 'Transfer'],
 
   attributes: {
     name: {

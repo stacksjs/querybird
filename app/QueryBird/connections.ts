@@ -1,4 +1,6 @@
 import type { ConnectionTarget } from './engines/types'
+import AssistantMessage from '../Models/Desktop/AssistantMessage'
+import AssistantThread from '../Models/Desktop/AssistantThread'
 import CatalogSnapshot from '../Models/Desktop/CatalogSnapshot'
 import ChangeOperation from '../Models/Desktop/ChangeOperation'
 import ChangeSet from '../Models/Desktop/ChangeSet'
@@ -98,6 +100,9 @@ export async function deleteConnection(connection: ConnectionRow): Promise<void>
   if (connection.secret_ref)
     await runtime.secrets.delete(connection.secret_ref)
   const { id } = connection
+  for (const thread of AssistantThread.where('connection_id', id).get())
+    AssistantMessage.where('assistant_thread_id', thread.id).delete()
+  AssistantThread.where('connection_id', id).delete()
   for (const changeSet of ChangeSet.where('connection_id', id).get())
     ChangeOperation.where('change_set_id', changeSet.id).delete()
   ChangeSet.where('connection_id', id).delete()

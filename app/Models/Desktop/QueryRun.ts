@@ -19,7 +19,7 @@ export default defineModel({
     useTimestamps: true,
   },
 
-  belongsTo: ['Connection'],
+  belongsTo: ['Connection', 'McpToken'],
 
   attributes: {
     body: {
