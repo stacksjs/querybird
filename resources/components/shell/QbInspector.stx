@@ -2,7 +2,7 @@
 import { isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/model-rules'
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
-import { copyText } from '../../functions/desktop-bridge'
+import { copyText, haptic } from '../../functions/desktop-bridge'
 import { changesStore } from '../../stores/changes'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -16,6 +16,7 @@ const draftValue = state('')
 const modelError = state('')
 const savingModel = state(false)
 const prodConfirm = state('')
+const fieldFilter = state('')
 const related = state([])
 const loadingRelated = state(false)
 let relatedAbort = null
@@ -184,12 +185,21 @@ const fields = derived(() => {
       empty: text === null || text === '',
       text: text === null ? 'NULL' : text === '' ? 'empty' : kind === 'json' && !(short && full === undefined) ? pretty(text) : text,
       link: cell !== null && about.links.has(String(index)) && about.follow ? about.links.get(String(index)) : '',
-      choices,
+      choices: choices ?? (kind === 'boolean' ? (text === '0' || text === '1' ? ['1', '0'] : ['true', 'false']) : null),
+      multiline: kind === 'json' || (typeof text === 'string' && (text.includes('\n') || text.length > 80)),
       sensitive,
       revealed: isRevealed,
       maskedLocked,
     }
   })
+})
+
+const visibleFields = derived(() => {
+  const all = fields()
+  const q = fieldFilter().trim().toLowerCase()
+  if (!q)
+    return all
+  return all.filter(field => field.name.toLowerCase().includes(q) || field.type.toLowerCase().includes(q))
 })
 
 function startEdit(field) {
@@ -252,7 +262,61 @@ async function commitEdit(field, asNull = false) {
   const before = rowRecord(about)
   const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
   changesStore.stageUpdate(ed.table, ed.keyColumns, cols, before, field.name, nextVal)
+  haptic('selection')
   editingIndex.set(-1)
+}
+
+function revertField(field) {
+  const about = inspected()
+  const ed = about?.editable
+  if (!ed)
+    return
+  const before = rowRecord(about)
+  const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
+  const original = whole()[field.index] ?? cellText(about.row[field.index])
+  changesStore.stageUpdate(ed.table, ed.keyColumns, cols, before, field.name, original)
+  haptic('selection')
+}
+
+function formatDraftJson() {
+  try {
+    const text = draftValue().trim()
+    if (!text)
+      return
+    JSON.parse(text)
+    draftValue.set(pretty(text))
+    modelError.set('')
+  }
+  catch (error) {
+    modelError.set(`Invalid JSON: ${error.message}`)
+  }
+}
+
+function onEditorKey(event, field) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    editingIndex.set(-1)
+    modelError.set('')
+  }
+  else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    void commitEdit(field, false)
+  }
+}
+
+async function copyInspectedRowJson() {
+  const about = inspected()
+  if (!about)
+    return
+  const fetched = whole()
+  const obj = {}
+  for (let i = 0; i < about.columns.length; i++) {
+    const col = about.columns[i]
+    const staged = stagedValueFor(about, col.name)
+    obj[col.name] = staged !== undefined ? staged : (fetched[i] ?? cellText(about.row[i]))
+  }
+  const ok = await copyText(JSON.stringify(obj, null, 2))
+  shellStore.say(ok ? 'Copied row as JSON.' : 'Could not copy to the clipboard.')
 }
 
 function openModelFile() {
@@ -361,7 +425,10 @@ async function fetchWhole(index) {
 <aside class="qb-inspector" aria-label="Row details">
   <div class="qb-field-head">
     <h2 :text="inspected()?.title ?? 'Row'"></h2>
-    <button :if="canEdit()" type="button" class="qb-quiet" :data-kind="isRowDeleted() ? 'danger' : ''" @click="toggleDeleteRow()" :text="isRowDeleted() ? 'Keep Row' : 'Delete Row'"></button>
+    <span class="qb-field-actions">
+      <button :if="inspected()" type="button" class="qb-quiet" title="Copy whole row as JSON" @click="copyInspectedRowJson()">Copy JSON</button>
+      <button :if="canEdit()" type="button" class="qb-quiet" :data-kind="isRowDeleted() ? 'danger' : ''" @click="toggleDeleteRow()" :text="isRowDeleted() ? 'Keep Row' : 'Delete Row'"></button>
+    </span>
   </div>
   <div :if="currentModel()" class="qb-field-head" style="margin-bottom: 8px">
     <button type="button" class="qb-link" @click="openModelFile()" :text="currentModel().name + '.ts'"></button>
@@ -370,28 +437,34 @@ async function fetchWhole(index) {
       <button type="button" class="qb-quiet" :aria-pressed="workspaceStore.editMode() === 'model' ? 'true' : 'false'" @click="workspaceStore.editMode.set('model')">Model</button>
     </span>
   </div>
+  <div :if="fields().length > 12" style="margin-bottom: 10px">
+    <input type="search" x-model="fieldFilter" placeholder="Filter columns…" aria-label="Filter row columns" style="width: 100%" autocomplete="off" spellcheck="false" @keydown.escape="fieldFilter.set('')">
+  </div>
   <p :if="modelError()" class="qb-problem" role="alert" :text="modelError()"></p>
   <p :if="inspected()?.editable?.readonlyReason" class="qb-hint" :text="inspected().editable.readonlyReason"></p>
   <p :if="!inspected()" class="qb-muted">Select a cell to see its whole row.</p>
   <dl>
-    <div :for="field in fields()" :key="field.id" :data-changed="field.changed ? 'true' : 'false'">
+    <div :for="field in visibleFields()" :key="field.id" :data-changed="field.changed ? 'true' : 'false'">
       <dt class="qb-field-head">
-        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span> <span :if="field.sensitive" class="qb-tag" :text="field.revealed ? 'Revealed' : 'Masked'"></span></span>
+        <span><span :text="field.name"></span> <span class="qb-type" :text="field.type"></span> <span :if="field.changed" class="qb-tag">Edited</span> <span :if="field.sensitive" class="qb-tag" :text="field.revealed ? 'Revealed' : 'Masked'"></span></span>
         <span class="qb-field-actions">
+          <button :if="field.changed && canEdit()" type="button" class="qb-link" title="Revert staged change" @click="revertField(field)">Revert</button>
           <button :if="field.sensitive && inspected()?.toggleReveal" type="button" class="qb-link" @click="inspected().toggleReveal(field.name)" :text="field.revealed ? 'Hide' : 'Reveal'"></button>
           <button :if="canEdit() && !field.short && !field.maskedLocked && field.kind !== 'binary' && editingIndex() !== field.index" type="button" class="qb-copy" :aria-label="'Edit ' + field.name" title="Edit value" @click="startEdit(field)"><span class="i-hugeicons-pencil-edit-01" aria-hidden="true"></span></button>
           <button type="button" class="qb-copy" :aria-label="'Copy ' + field.name" title="Copy value" @click="copyValue(field.index)"><span class="i-hugeicons-copy-01" aria-hidden="true"></span></button>
         </span>
       </dt>
       <dd :if="editingIndex() !== field.index" :data-empty="field.empty ? 'true' : 'false'" :data-changed="field.changed ? 'true' : 'false'" @dblclick="startEdit(field)"><span :text="field.text"></span></dd>
-      <form :if="editingIndex() === field.index" class="qb-inline-edit" @submit.prevent="commitEdit(field, false)" @keydown.escape="editingIndex.set(-1)">
+      <form :if="editingIndex() === field.index" class="qb-inline-edit" @submit.prevent="commitEdit(field, false)" @keydown="onEditorKey($event, field)">
         <select :if="field.choices" x-model="draftValue">
           <option :for="choice in field.choices" :key="choice" :value="choice" :selected="choice === draftValue()">{{ choice }}</option>
         </select>
-        <input :if="!field.choices" type="text" x-model="draftValue" autocomplete="off" spellcheck="false">
+        <textarea :if="!field.choices && field.multiline" class="qb-sql-preview" rows="5" :value="draftValue()" @input="draftValue.set($event.target.value)" spellcheck="false"></textarea>
+        <input :if="!field.choices && !field.multiline" type="text" x-model="draftValue" autocomplete="off" spellcheck="false">
         <input :if="workspaceStore.editMode() === 'model' && currentModel() && isProduction()" type="text" x-model="prodConfirm" :placeholder="'Type ' + workspaceStore.connection()?.name + ' to confirm'" autocomplete="off" spellcheck="false">
         <span class="qb-inline-edit-buttons">
           <button type="submit" class="qb-button" data-kind="main" :disabled="savingModel()" :text="workspaceStore.editMode() === 'model' && currentModel() ? (savingModel() ? 'Saving…' : 'Update Model') : 'Stage'"></button>
+          <button :if="field.kind === 'json'" type="button" class="qb-button" @click="formatDraftJson()">Format JSON</button>
           <button type="button" class="qb-button" :disabled="savingModel()" @click="commitEdit(field, true)">Set NULL</button>
           <button type="button" class="qb-button" @click="editingIndex.set(-1); modelError.set('')">Cancel</button>
         </span>
