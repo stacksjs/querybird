@@ -135,7 +135,7 @@ describe('Phase 6 marketing site contracts (Section 13.5 & 16)', () => {
         hrefs.add(m[1]!)
     }
     for (const href of hrefs) {
-      if (href.startsWith('/images/') || href === '/site.webmanifest')
+      if (href.startsWith('/images/') || href === '/site.webmanifest' || href === '/favicon.ico' || href === '/apple-touch-icon.png')
         expect(existsSync(join(root, 'public', href))).toBe(true)
       else
         expect(routeExists(href)).toBe(true)
@@ -150,6 +150,9 @@ describe('Phase 6 marketing site contracts (Section 13.5 & 16)', () => {
     expect(og).toContain('QueryBird')
     expect(og).toContain('<svg')
     expect(existsSync(resolve(root, 'public/images/og-querybird.png'))).toBe(true)
+    expect(existsSync(resolve(root, 'resources/brand/app-icon.png'))).toBe(true)
+    expect(existsSync(resolve(root, 'public/apple-touch-icon.png'))).toBe(true)
+    expect(existsSync(resolve(root, 'public/favicon.ico'))).toBe(true)
 
     // Web manifest & SEO sitemap completeness
     const manifest = JSON.parse(readFileSync(resolve(root, 'public/site.webmanifest'), 'utf8')) as { name: string }

@@ -11,6 +11,8 @@ export default {
     appId: 'org.querybird.app',
     description: 'A database app that understands your Stacks models.',
     homepage: productionOrigin(),
+    // 1024 pixels square; the build makes each platform's icon (.icns/.ico/.png) from it.
+    icon: 'resources/brand/app-icon.png',
     window: {
       width: 1360,
       height: 860,

@@ -34,6 +34,8 @@ const structuredJson = JSON.stringify(includeFaqs ? [buildAppStructuredData(orig
     <meta name="twitter:description" content="{{ description }}">
     <meta name="twitter:image" content="{{ ogImage }}">
     <link rel="icon" type="image/svg+xml" href="/images/logo-querybird.svg">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <link rel="canonical" href="{{ canonical }}">
     <script>{!! siteEarlyThemeScript !!}</script>
