@@ -3,6 +3,7 @@ import { Action } from '@stacksjs/actions'
 import { answer } from '../../../QueryBird/answer'
 import { ensureOpen, findConnection, projectOf } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
+import { assertLocalProjectConnection, assertWriteAllowed } from '../../../QueryBird/guard'
 import { runtime } from '../../../QueryBird/runtime'
 import { structureSql } from '../../../QueryBird/sql/structure'
 import { readProjectModels } from '../../../QueryBird/stacks/models'
@@ -47,8 +48,11 @@ export default new Action({
       if (!apply)
         return { modelFile: model.file, modelName: model.name, ...preview, ddl, applied: false }
 
-      if (connection.access_mode === 'readonly')
-        throw new EngineFailure({ message: 'This connection is read-only, so model files cannot be modified.', code: 'READ_ONLY' })
+      assertLocalProjectConnection(connection, 'Generating model migrations')
+      assertWriteAllowed(connection, {
+        confirmed: request.get('confirmed') ?? true,
+        confirmProduction: request.get('confirmProduction'),
+      }, `modifying model ${model.name} and generating a migration`)
 
       writeFileSync(model.absoluteFile, preview.after, 'utf8')
       const gen = await runBuddyCommand(project.path, ['generate:migrations'], 45_000)

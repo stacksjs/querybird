@@ -1,11 +1,13 @@
 import { Action } from '@stacksjs/actions'
 import { stream } from '../../../QueryBird/answer'
-import { ensureOpen, findConnection } from '../../../QueryBird/connections'
+import { ensureOpen, findConnection, maskedColumnsForSql } from '../../../QueryBird/connections'
 import { isPartiQLWrite } from '../../../QueryBird/engines/dynamodb'
 import { isRedisReadCommand, parseRedisCommand } from '../../../QueryBird/engines/redis'
 import { recordRuns } from '../../../QueryBird/history'
 import { runtime } from '../../../QueryBird/runtime'
 import { reviewScript } from '../../../QueryBird/sql/policy'
+
+const MASK = '••••••••'
 
 export default new Action({
   name: 'Run a query',
@@ -52,7 +54,35 @@ export default new Action({
 
       const record = recordRuns(connection, 'editor')
       const limit = Number(request.get('limit')) || null
-      await runtime.pool.run(id, { lane, sql, limit }, (event) => { record(event); send(event) }).catch((error) => {
+      const includeMasked = request.get('includeMasked') === true
+      const maskedSet = includeMasked ? new Set<string>() : maskedColumnsForSql(connection, sql)
+      let maskedIndexes = new Set<number>()
+
+      await runtime.pool.run(id, { lane, sql, limit }, (event) => {
+        record(event)
+        if (event.t === 'statement') {
+          maskedIndexes = new Set<number>()
+          send(event)
+          return
+        }
+        if (event.t === 'columns') {
+          maskedIndexes = new Set(
+            event.columns
+              .map((c, idx) => maskedSet.has(c.name.toLowerCase()) ? idx : -1)
+              .filter(idx => idx >= 0),
+          )
+          send(event)
+          return
+        }
+        if (event.t === 'rows' && maskedIndexes.size > 0) {
+          send({
+            t: 'rows',
+            rows: event.rows.map(row => row.map((cell, idx) => (maskedIndexes.has(idx) && cell !== null) ? MASK : cell)),
+          })
+          return
+        }
+        send(event)
+      }).catch((error) => {
         // A stopped SQLite process cannot say so itself.
         record({ t: 'error', message: error.message, cancelled: error.detail?.cancelled, ms: 0 })
         throw error

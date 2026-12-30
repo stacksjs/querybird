@@ -90,11 +90,17 @@ export default new Action({
       if (!chosen)
         throw new EngineFailure({ message: `No database connection was found in "${info.name}".`, code: 'NO_DATABASE' })
 
-      const existing = Connection.where('stacks_project_id', project.id).where('source', 'project').first()
+      const connLabel = chosen.isDefault ? info.name : `${info.name} (${chosen.name})`
+      const candidates = Connection.where('stacks_project_id', project.id).where('source', 'project').get()
+      const existing = candidates.find(c =>
+        c.name === connLabel
+        || (chosen.filePath && c.file_path === chosen.filePath)
+        || (!chosen.filePath && c.engine === chosen.engine && c.database === (chosen.database ?? null) && c.host === (chosen.host ?? null)),
+      )
       const connection = existing
         ? existing.toJSON()
         : await saveConnection({
-            name: info.name,
+            name: connLabel,
             engine: chosen.engine,
             source: 'project',
             filePath: chosen.filePath,

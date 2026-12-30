@@ -1,8 +1,9 @@
 import type { PageRequest } from '../../../QueryBird/sql/select'
-import { Action } from '@stacksjs/actions'
 import { isAbsolute } from 'node:path'
+import { Action } from '@stacksjs/actions'
+import Transfer from '../../../Models/Desktop/Transfer'
 import { answer } from '../../../QueryBird/answer'
-import { ensureOpen, findConnection } from '../../../QueryBird/connections'
+import { ensureOpen, findConnection, maskedColumnsForSql, maskedColumnsForTable } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
 import { EXPORT_FORMATS } from '../../../QueryBird/engines/protocol'
 import { runtime } from '../../../QueryBird/runtime'
@@ -11,20 +12,62 @@ import { selectSql } from '../../../QueryBird/sql/select'
 
 export default new Action({
   name: 'Export',
-  description: 'Writes every row of a table or a query to a file.',
+  description: 'Writes every row of a table or a query to a file, masking sensitive columns by default (Rule 10).',
   method: 'POST',
 
   handle(request) {
     return answer(async () => {
       const id = request.getParam('id')
-      await ensureOpen(findConnection(id))
+      const connection = findConnection(id)
+      await ensureOpen(connection)
       const path = String(request.get('path') ?? '')
       const format = EXPORT_FORMATS.find(name => name === request.get('format'))
       if (!format || !isAbsolute(path))
         throw new EngineFailure({ message: 'Choose a format and a place for the file.', code: 'INCOMPLETE' })
       const page = request.get('page') as PageRequest | undefined
       const sql = page ? browseSql(dialect => selectSql(page, dialect), runtime.pool.about(id)!.dialect) : String(request.get('sql') ?? '')
-      return runtime.pool.request(id, 'export', 'export', { lane: 'export', sql, format, path, ordered: Boolean(page?.key?.length), ...(page ? { table: page.table } : {}) })
+
+      const includeMasked = request.get('includeMasked') === true
+      const maskedSet = includeMasked
+        ? new Set<string>()
+        : (page?.table?.name ? maskedColumnsForTable(connection, page.table.name) : maskedColumnsForSql(connection, sql))
+
+      const transfer = Transfer.create({
+        connection_id: connection.id,
+        kind: 'export',
+        format,
+        path,
+        options: JSON.stringify({ includeMasked, table: page?.table?.name ?? null }),
+        status: 'running',
+        progress: 0,
+        rows_done: 0,
+        rows_failed: 0,
+      } as never)
+
+      try {
+        const result = await runtime.pool.request(id, 'export', 'export', {
+          lane: 'export',
+          sql,
+          format,
+          path,
+          ordered: Boolean(page?.key?.length),
+          ...(page ? { table: page.table } : {}),
+          ...(maskedSet.size ? { maskedColumns: [...maskedSet] } : {}),
+        })
+        Transfer.where('id', transfer.id).update({
+          status: 'done',
+          progress: 100,
+          rows_done: result.rows,
+        } as never)
+        return { ...result, maskedColumns: [...maskedSet] }
+      }
+      catch (error) {
+        Transfer.where('id', transfer.id).update({
+          status: 'failed',
+          error_message: (error as Error).message.slice(0, 2000),
+        } as never)
+        throw error
+      }
     })
   },
 })

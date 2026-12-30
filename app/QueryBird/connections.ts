@@ -49,6 +49,25 @@ export function maskedColumnsForTable(connection: ConnectionRow, tableName: stri
   return new Set(model.maskedColumns.map(c => c.toLowerCase()))
 }
 
+/** Collects every hidden/sensitive/encrypted column across models referenced in a SQL query (or the whole project when unspecified). */
+export function maskedColumnsForSql(connection: ConnectionRow, sql: string): Set<string> {
+  const project = projectOf(connection)
+  if (!project?.path)
+    return new Set()
+  const models = readProjectModels(project.path)
+  const lowerSql = sql.toLowerCase()
+  const masked = new Set<string>()
+  for (const model of models) {
+    if (!model.maskedColumns.length)
+      continue
+    if (lowerSql.includes(model.table.toLowerCase())) {
+      for (const col of model.maskedColumns)
+        masked.add(col.toLowerCase())
+    }
+  }
+  return masked
+}
+
 export async function targetOf(connection: ConnectionRow, options?: { tunnelId?: string }): Promise<ConnectionTarget> {
   const originalHost = connection.host ?? undefined
   let host = originalHost

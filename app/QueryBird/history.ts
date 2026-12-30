@@ -7,13 +7,20 @@ const KEPT_RUNS = 5000
 /** A pasted import can be megabytes long; the history keeps enough to recognise it. */
 const KEPT_CHARACTERS = 100_000
 
+const SENSITIVE_ASSIGNMENT = /\b(password|passwd|secret|token|api_key|apikey|access_key|private_key|passphrase|auth_token|payment_token)\b(\s*=\s*)'(?:''|[^'])*'/gi
+
+/** Masks inline string literals assigned to sensitive column names before storing query history (Section 5 & Rule 10). */
+export function sanitizeSqlForHistory(sql: string): string {
+  return sql.replace(SENSITIVE_ASSIGNMENT, `$1$2'••••••••'`).slice(0, KEPT_CHARACTERS)
+}
+
 /** Watches a script's events and writes one line of history for each statement that ran. */
 export function recordRuns(connection: ConnectionRow, source: RunSource): (event: RunEvent) => void {
   let sql = ''
   let startedAt = ''
   const save = (status: RunStatus, facts: Record<string, unknown>): void => {
     if (sql)
-      QueryRun.create({ body: sql.slice(0, KEPT_CHARACTERS), status, source, startedAt, connection_id: connection.id, ...facts } as never)
+      QueryRun.create({ body: sanitizeSqlForHistory(sql), status, source, startedAt, connection_id: connection.id, ...facts } as never)
     sql = ''
   }
   return (event) => {

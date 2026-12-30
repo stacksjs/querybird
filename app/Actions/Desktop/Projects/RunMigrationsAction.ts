@@ -2,6 +2,7 @@ import { Action } from '@stacksjs/actions'
 import { answer } from '../../../QueryBird/answer'
 import { findConnection, projectOf } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
+import { assertLocalProjectConnection, assertWriteAllowed, recordActionRun } from '../../../QueryBird/guard'
 import { runBuddyCommand } from '../../../QueryBird/stacks/project-ops'
 
 export default new Action({
@@ -15,14 +16,26 @@ export default new Action({
       const project = projectOf(connection)
       if (!project?.path)
         throw new EngineFailure({ message: 'This connection is not linked to a Stacks project.', code: 'NOT_STACKS_PROJECT' })
-      if (connection.access_mode === 'readonly')
-        throw new EngineFailure({ message: 'This connection is read-only, so migrations cannot run.', code: 'READ_ONLY' })
-      if (connection.environment === 'production' && request.get('confirmProduction') !== connection.name)
-        throw new EngineFailure({ message: `Type "${connection.name}" to confirm running migrations on production.`, code: 'CONFIRM_PRODUCTION' })
 
+      assertLocalProjectConnection(connection, 'Running buddy migrate')
       const pretend = Boolean(request.get('pretend'))
+      if (!pretend) {
+        assertWriteAllowed(connection, {
+          confirmed: request.get('confirmed') ?? true,
+          confirmProduction: request.get('confirmProduction'),
+        }, 'running migrations')
+      }
+
       const args = pretend ? ['migrate', '--pretend'] : ['migrate', '--force']
+      const started = performance.now()
       const res = await runBuddyCommand(project.path, args, 60_000)
+      if (!pretend) {
+        recordActionRun(connection, 'project', `buddy ${args.join(' ')}`, {
+          ok: res.ok,
+          durationMs: performance.now() - started,
+          ...(res.ok ? {} : { errorMessage: res.stderr || res.stdout }),
+        })
+      }
       return { ok: res.ok, stdout: res.stdout, stderr: res.stderr, code: res.code }
     })
   },

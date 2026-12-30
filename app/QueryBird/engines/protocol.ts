@@ -13,7 +13,7 @@ export interface EngineRequests {
   cancel: { args: { lane: string }, result: null }
   closeLane: { args: { lane: string }, result: null }
   /** Writes a query's whole result to a file. `table` is the one SQL inserts go into. */
-  export: { args: { lane: string, sql: string, ordered: boolean, format: ExportFormat, path: string, table?: TableRef }, result: { rows: number, bytes: number } }
+  export: { args: { lane: string, sql: string, ordered: boolean, format: ExportFormat, path: string, table?: TableRef, maskedColumns?: string[] }, result: { rows: number, bytes: number } }
   value: { args: { ref: string }, result: { text: string } | { base64: string } | null }
   /** Applies staged row edits in one transaction; rolls back completely on conflict or error. */
   applyChanges: { args: { lane: string, operations: StagedOperation[] }, result: { applied: number, sql: string, ms: number } }

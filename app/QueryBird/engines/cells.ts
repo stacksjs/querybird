@@ -9,10 +9,9 @@ const KEPT_BYTES = 64 * 1024 * 1024
 
 const kept = new Map<string, string | Uint8Array>()
 let keptBytes = 0
-let nextRef = 0
 
 function keep(value: string | Uint8Array): string {
-  const ref = String(++nextRef)
+  const ref = crypto.randomUUID()
   kept.set(ref, value)
   keptBytes += value.length
   for (const [oldest, old] of kept) {

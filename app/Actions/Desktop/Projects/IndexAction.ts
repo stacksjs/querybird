@@ -5,7 +5,7 @@ import { discoverStacksProjects } from '../../../QueryBird/stacks/discover'
 
 export default new Action({
   name: 'List Stacks projects',
-  description: 'Discovers local Stacks projects and merges with previously opened ones.',
+  description: 'Discovers local Stacks projects and merges with previously opened ones without exposing passwords.',
   method: 'GET',
 
   handle() {
@@ -17,6 +17,11 @@ export default new Action({
     return response.json({
       projects: discovered.map(item => ({
         ...item,
+        // Never send plaintext .env database passwords to the renderer (Section 9).
+        connections: item.connections.map(({ password, ...safe }) => ({
+          ...safe,
+          hasPassword: Boolean(password),
+        })),
         saved: savedByPath.get(item.path) ?? null,
       })),
     })

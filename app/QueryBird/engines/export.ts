@@ -5,30 +5,39 @@ import { Buffer } from 'node:buffer'
 import { rename, rm } from 'node:fs/promises'
 import { quoteName, quoteTable, quoteValue } from '../sql/select'
 
-export interface ExportOptions { format: ExportFormat, path: string, table?: TableRef }
+export interface ExportOptions { format: ExportFormat, path: string, table?: TableRef, maskedColumns?: string[] }
+
+const MASK_PLACEHOLDER = '••••••••'
 
 /**
  * Writes a result to a file as it arrives. It goes to a file beside the chosen
  * one first, so stopping halfway or a full disk never leaves half an export
  * under the real name, or destroys the file it was to replace.
  */
-export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<ResultSet>, dialect: SupportedDialect, { format, path, table }: ExportOptions): Promise<{ rows: number, bytes: number }> {
+export async function exportTo(parts: AsyncIterable<ResultSet> | Iterable<ResultSet>, dialect: SupportedDialect, { format, path, table, maskedColumns }: ExportOptions): Promise<{ rows: number, bytes: number }> {
   const unfinished = `${path}.${process.pid}.part`
   const file = Bun.file(unfinished).writer()
+  const maskedSet = new Set((maskedColumns ?? []).map(c => c.toLowerCase()))
   let rows = 0
   let bytes = 0
   let columns: ResultColumn[] | undefined
   let names: string[] | undefined
+  let maskedIndexes: Set<number> | undefined
   const write = (text: string): void => { bytes += Buffer.byteLength(text); file.write(text) }
   try {
     for await (const part of parts) {
       if (!columns) {
         columns = part.columns
         names = format === 'json' ? uniqueNames(columns) : undefined
+        maskedIndexes = new Set(columns.map((c, idx) => maskedSet.has(c.name.toLowerCase()) ? idx : -1).filter(i => i >= 0))
         write(opening(columns, format))
       }
-      for (const row of part.rows)
-        write(line(row, columns, names, rows++, dialect, format, table))
+      for (const row of part.rows) {
+        const safeRow = maskedIndexes?.size
+          ? row.map((v, idx) => (maskedIndexes!.has(idx) && v !== null) ? MASK_PLACEHOLDER : v)
+          : row
+        write(line(safeRow, columns, names, rows++, dialect, format, table))
+      }
       await file.flush()
     }
     if (!columns && format === 'json')
