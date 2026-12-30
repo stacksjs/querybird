@@ -181,7 +181,7 @@ class TinkerWorker {
     }
   }
 
-  async eval(code: string, options: { readOnly?: boolean, sandbox?: boolean, timeoutMs?: number } = {}): Promise<TinkerEvalResult> {
+  async evaluate(code: string, options: { readOnly?: boolean, sandbox?: boolean, timeoutMs?: number } = {}): Promise<TinkerEvalResult> {
     await this.ensureStarted()
     this.lastUsed = Date.now()
     const id = `t_${++this.counter}`
@@ -236,8 +236,8 @@ export class TinkerPool {
     return worker
   }
 
-  async eval(projectPath: string, code: string, options: { readOnly?: boolean, sandbox?: boolean } = {}): Promise<TinkerEvalResult> {
-    return this.workerFor(projectPath).eval(code, options)
+  async evaluate(projectPath: string, code: string, options: { readOnly?: boolean, sandbox?: boolean } = {}): Promise<TinkerEvalResult> {
+    return this.workerFor(projectPath).evaluate(code, options)
   }
 
   /**
@@ -263,7 +263,7 @@ export class TinkerPool {
       __record.update(${JSON.stringify(args.changes)})
       ${args.modelName}.where(${JSON.stringify(args.primaryKey)}, ${JSON.stringify(args.id)}).first()?.toJSON()
     `.trim()
-    return this.eval(args.projectPath, code, { readOnly: false })
+    return this.evaluate(args.projectPath, code, { readOnly: false })
   }
 
   close(projectPath: string): void {

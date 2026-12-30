@@ -235,9 +235,12 @@ async function openSession(target: ConnectionTarget, encrypted: boolean, postgre
       if (postgres)
         return void running.cancel()
       // MySQL's client cannot stop a query on the server; a second connection can.
+      const threadId = Math.trunc(Number(thread))
+      if (!Number.isFinite(threadId) || threadId <= 0)
+        return
       const second = client(target, encrypted)
       try {
-        await second.unsafe(`KILL QUERY ${thread}`)
+        await second.unsafe('KILL QUERY ' + String(threadId))
       }
       finally {
         await second.close({ timeout: 0 }).catch(() => {})

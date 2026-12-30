@@ -162,7 +162,7 @@ export async function openRedis(target: ConnectionTarget): Promise<EngineConnect
   const url = redisUrlOf(target)
   const client = new RedisClient(url, {
     connectionTimeout: 10_000,
-    ...(target.tls === 'verify' ? { tls: { rejectUnauthorized: true } } : target.tls === 'require' ? { tls: { rejectUnauthorized: false } } : {}),
+    ...(target.tls === 'verify' || target.tls === 'require' ? { tls: { rejectUnauthorized: target.tls === 'verify' } } : {}),
   })
 
   let version = 'Redis'

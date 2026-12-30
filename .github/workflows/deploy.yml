@@ -167,6 +167,7 @@ jobs:
           # fall back to defaults, which is how an app deploys with the wrong
           # APP_KEY and invalidates every session it had.
           DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
           # DNS records are written through the registrar that administers the
           # zone, declared in config/cloud.ts. Keep these in the environment
           # even when they are also in .env.production — a missing one now
@@ -197,4 +198,5 @@ jobs:
           exit 1
         env:
           DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
           TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}

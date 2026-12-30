@@ -22,7 +22,7 @@ export default new Action({
 
       const readOnly = connection.access_mode === 'readonly' || Boolean(request.get('readOnly'))
       const sandbox = Boolean(request.get('sandbox'))
-      return runtime.tinker.eval(project.path, code, { readOnly, sandbox })
+      return runtime.tinker.evaluate(project.path, code, { readOnly, sandbox })
     })
   },
 })
