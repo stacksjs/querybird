@@ -2,6 +2,7 @@
 import { isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/model-rules'
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
+import { copyText } from '../../functions/desktop-bridge'
 import { changesStore } from '../../stores/changes'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -336,13 +337,8 @@ async function copyValue(index) {
     return
   const full = whole()[index]
   const raw = full ?? cellText(about.row[index])
-  try {
-    await navigator.clipboard.writeText(raw === null ? 'NULL' : raw)
-    shellStore.say('Copied.')
-  }
-  catch {
-    shellStore.say('Could not copy to the clipboard.')
-  }
+  const ok = await copyText(raw === null ? 'NULL' : raw)
+  shellStore.say(ok ? 'Copied.' : 'Could not copy to the clipboard.')
 }
 
 async function fetchWhole(index) {

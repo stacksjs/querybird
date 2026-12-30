@@ -6,7 +6,7 @@ import { quoteName, quoteTable, selectSql } from '../../../app/QueryBird/sql/sel
 import { isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/model-rules'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
-import { haptic } from '../../functions/desktop-bridge'
+import { copyText, haptic } from '../../functions/desktop-bridge'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { TableSession } from '../../functions/table-session'
@@ -437,9 +437,8 @@ function rowObjectOf(session, row) {
 }
 
 function copyRowJson(session, row) {
-  void navigator.clipboard.writeText(JSON.stringify(rowObjectOf(session, row), null, 2))
-    .then(() => shellStore.say('Copied row as JSON.'))
-    .catch(() => shellStore.say('Could not copy to the clipboard.'))
+  void copyText(JSON.stringify(rowObjectOf(session, row), null, 2))
+    .then(ok => shellStore.say(ok ? 'Copied row as JSON.' : 'Could not copy to the clipboard.'))
 }
 
 function copyRowInsert(session, row) {
@@ -447,9 +446,8 @@ function copyRowInsert(session, row) {
   const table = quoteTable({ schema: session.table.schema || null, name: session.table.name }, dialect)
   const cols = session.columns.map(c => quoteName(c.name, dialect)).join(', ')
   const vals = session.columns.map((c, i) => sqlLiteral(cellText(row[i]), c.kind, dialect)).join(', ')
-  void navigator.clipboard.writeText(`INSERT INTO ${table} (${cols}) VALUES (${vals});`)
-    .then(() => shellStore.say('Copied row as SQL INSERT.'))
-    .catch(() => shellStore.say('Could not copy to the clipboard.'))
+  void copyText(`INSERT INTO ${table} (${cols}) VALUES (${vals});`)
+    .then(ok => shellStore.say(ok ? 'Copied row as SQL INSERT.' : 'Could not copy to the clipboard.'))
 }
 
 function duplicateRow(session, row) {
@@ -707,8 +705,14 @@ function stageNewRow() {
 
 function openImport() {
   const session = sessions.get(shown)
-  if (session && isWritable())
-    shellStore.show('import', { table: { schema: session.table.schema || null, name: session.table.name }, columns: session.columns })
+  if (session && isWritable()) {
+    const initialPath = typeof shellStore.subject().initialPath === 'string' ? shellStore.subject().initialPath : undefined
+    shellStore.show('import', {
+      table: { schema: session.table.schema || null, name: session.table.name },
+      columns: session.columns,
+      ...(initialPath ? { initialPath } : {}),
+    })
+  }
 }
 
 async function undoLast() {

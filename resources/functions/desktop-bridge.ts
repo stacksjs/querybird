@@ -1,6 +1,6 @@
 import type { ContextMenuItem, MenuItem } from '@stacksjs/desktop/browser'
 import type { Command } from './commands'
-import { contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
+import { clipboard, contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, shell, showOpenDialog, showSaveDialog, standardMenus } from '@stacksjs/desktop/browser'
 
 /**
  * What the page asks of the window around it, in one place. In a browser
@@ -309,6 +309,40 @@ export function readStudioPalette(): { canvas: string, surface: string, border: 
   }
 }
 
+/** Copies text via Craft's native OS pasteboard when available, falling back to browser clipboard API. */
+export async function copyText(text: string): Promise<boolean> {
+  if (hasMenuBar()) {
+    try {
+      await clipboard.writeText(text)
+      return true
+    }
+    catch { /* fall back to Web API */ }
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+    catch {
+      return false
+    }
+  }
+  return false
+}
+
+/** Reveals a file or folder in Finder (macOS), Explorer (Windows), or the Linux file manager. */
+export async function revealInFinder(path: string): Promise<boolean> {
+  if (!hasMenuBar() || !path)
+    return false
+  try {
+    await shell.showInFinder(path)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 export function downloadSvgFile(filename: string, svgText: string): void {
   const blob = new Blob([svgText], { type: 'image/svg+xml' })
   const url = URL.createObjectURL(blob)
@@ -317,6 +351,20 @@ export function downloadSvgFile(filename: string, svgText: string): void {
   link.download = filename
   link.click()
   URL.revokeObjectURL(url)
+}
+
+/** Saves an SVG file with a native OS Save dialog in Craft, or falls back to a browser download. */
+export async function saveSvgFile(filename: string, svgText: string): Promise<string | null> {
+  if (hasMenuBar()) {
+    const base = filename.replace(/\.svg$/i, '')
+    const path = await pickPlaceFor(base, 'svg')
+    if (!path)
+      return null
+    await fs.writeFile(path, svgText)
+    return path
+  }
+  downloadSvgFile(filename, svgText)
+  return filename
 }
 
 /**

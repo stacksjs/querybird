@@ -1,7 +1,7 @@
 <script client>
 import { agent } from '../../functions/agent-client'
 import { openDatabaseFile } from '../../functions/commands'
-import { openNewWindow } from '../../functions/desktop-bridge'
+import { hasMenuBar, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
 import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS_SET, placeOf } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -97,6 +97,7 @@ function menu(at, connection) {
   shellStore.menu(at, [
     { label: 'Open', run: () => void open(connection) },
     { label: 'Open in New Window', run: () => void openNewWindow({ uuid: connection.uuid, name: connection.name }) },
+    ...(connection.file_path && hasMenuBar() ? [{ label: 'Reveal File in Finder', run: () => void revealInFinder(connection.file_path) }] : []),
     ...(connection.stacks_project_id ? [{ label: 'Discover Deployed Servers…', run: () => void discoverCloud(connection) }] : []),
     { label: 'Edit…', run: () => shellStore.show('connection', { connection }) },
     { label: 'Duplicate…', run: () => shellStore.show('connection', { connection: { ...connection, uuid: undefined, name: `${connection.name} copy` } }) },
@@ -158,7 +159,7 @@ async function remove() {
           </span>
           <span class="qb-button" data-kind="main" :text="openingProject() === project.path ? 'Opening…' : 'Open'"></span>
         </button>
-        <button :if="project.connections.length > 1" type="button" class="qb-icon-button" aria-label="Choose project database" title="Choose project database" aria-haspopup="menu" @click="shellStore.menu($event.currentTarget, project.connections.map(c => ({ label: c.name + ' (' + c.engine + ')', run: () => void openProject(project, c.name) })))"><span class="i-hugeicons-more-horizontal" aria-hidden="true"></span></button>
+        <button :if="project.connections.length > 1 || hasMenuBar()" type="button" class="qb-icon-button" aria-label="More for project" title="More" aria-haspopup="menu" @click="shellStore.menu($event.currentTarget, [...project.connections.map(c => ({ label: c.name + ' (' + c.engine + ')', run: () => void openProject(project, c.name) })), ...(hasMenuBar() ? [{ separator: true }, { label: 'Reveal Folder in Finder', run: () => void revealInFinder(project.path) }] : [])])"><span class="i-hugeicons-more-horizontal" aria-hidden="true"></span></button>
       </li>
     </ul>
   </div>

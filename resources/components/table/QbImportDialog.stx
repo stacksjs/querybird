@@ -1,6 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
-import { pickImportFile } from '../../functions/desktop-bridge'
+import { haptic, notifyIfAway, pickImportFile } from '../../functions/desktop-bridge'
 import { plural } from '../../functions/places'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -46,9 +46,10 @@ effect(() => {
       previewAbort = null
       return dialog.current?.close()
     }
+    const initialPath = typeof shellStore.subject().initialPath === 'string' ? shellStore.subject().initialPath : ''
     batch(() => {
-      path.set('')
-      format.set('csv')
+      path.set(initialPath)
+      format.set(/\.json$/i.test(initialPath) ? 'json' : 'csv')
       emptyAsNull.set(true)
       preview.set(null)
       confirmName.set('')
@@ -56,6 +57,8 @@ effect(() => {
     })
     if (!dialog.current?.open)
       dialog.current?.showModal()
+    if (initialPath)
+      void loadPreview()
   })
 })
 
@@ -100,6 +103,7 @@ async function runImport() {
     return
   busy.set(true)
   problem.set('')
+  const started = performance.now()
   try {
     const res = await agent.post(`/connections/${id}/import`, {
       path: path().trim(),
@@ -109,11 +113,15 @@ async function runImport() {
       emptyAsNull: emptyAsNull(),
       ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
     })
+    const durationMs = Math.round(performance.now() - started)
+    haptic('success')
+    notifyIfAway('Import complete', `Imported ${plural(res.inserted, 'row')} into ${target().name}.`, durationMs)
     shellStore.dialog.set('')
     shellStore.say(`Imported ${plural(res.inserted, 'row')} into ${target().name}.`)
     shellStore.act('refresh')
   }
   catch (error) {
+    haptic('error')
     problem.set(error.message)
   }
   busy.set(false)

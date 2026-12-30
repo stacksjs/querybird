@@ -1,5 +1,5 @@
 <script client>
-import { downloadSvgFile, readStudioPalette } from '../../functions/desktop-bridge'
+import { readStudioPalette, revealInFinder, saveSvgFile } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -103,7 +103,7 @@ const layout = derived(() => {
   return { nodes, edges, width, height }
 })
 
-function exportSvg() {
+async function exportSvg() {
   const palette = readStudioPalette()
   const { nodes, edges, width, height } = layout()
   const lines = edges.map((edge) => {
@@ -117,8 +117,16 @@ function exportSvg() {
     return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${palette.surface}" stroke="${palette.border}" /><text x="${x + 12}" y="${y + 23}" font-size="13" font-weight="600" fill="${palette.text}">${header}</text><line x1="${x}" y1="${y + 30}" x2="${x + w}" y2="${y + 30}" stroke="${palette.border}" />${colLines}${extra}`
   }).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" style="font-family: system-ui, sans-serif; background: ${palette.canvas}">${lines}${boxes}</svg>`
-  downloadSvgFile(`${workspaceStore.connection()?.name || 'schema'}-diagram.svg`, svg)
-  shellStore.say('Exported schema diagram SVG.')
+  try {
+    const saved = await saveSvgFile(`${workspaceStore.connection()?.name || 'schema'}-diagram.svg`, svg)
+    if (saved) {
+      shellStore.say('Exported schema diagram SVG.')
+      void revealInFinder(saved)
+    }
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
 }
 
 effect(() => {

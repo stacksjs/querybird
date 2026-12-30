@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { connectionsStore } from '../../stores/connections'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
@@ -134,13 +135,8 @@ async function createMcpToken() {
 async function copyNewToken() {
   if (!newPlaintext())
     return
-  try {
-    await navigator.clipboard.writeText(newPlaintext())
-    shellStore.say('Copied MCP token.')
-  }
-  catch {
-    shellStore.say('Could not copy to the clipboard.')
-  }
+  const ok = await copyText(newPlaintext())
+  shellStore.say(ok ? 'Copied MCP token.' : 'Could not copy to the clipboard.')
 }
 
 async function revokeMcpToken(uuid) {

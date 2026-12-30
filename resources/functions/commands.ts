@@ -30,6 +30,7 @@ export async function openDatabaseFile(): Promise<void> {
 
 const DATABASE_FILE = /\.(?:sqlite3?|db3?)$/i
 const SQL_FILE = /\.sql$/i
+const IMPORT_FILE = /\.(?:csv|json)$/i
 
 /** Picks the first SQLite database file from a dropped list, if any. */
 export function droppedDatabaseFile(paths: string[]): string | undefined {
@@ -41,7 +42,12 @@ export function droppedSqlFile(paths: string[]): string | undefined {
   return paths.find(path => SQL_FILE.test(path.trim()))
 }
 
-/** Opens a dropped SQLite file, or opens a dropped `.sql` file in a new query tab when connected. */
+/** Picks the first CSV or JSON data file from a dropped list, if any. */
+export function droppedImportFile(paths: string[]): string | undefined {
+  return paths.find(path => IMPORT_FILE.test(path.trim()))
+}
+
+/** Opens a dropped SQLite file, loads a `.sql` script into a Query tab, or opens Import for `.csv`/`.json`. */
 export async function openDroppedPaths(paths: string[]): Promise<void> {
   const file = droppedDatabaseFile(paths)
   if (file) {
@@ -49,18 +55,32 @@ export async function openDroppedPaths(paths: string[]): Promise<void> {
     return
   }
   const sqlFile = droppedSqlFile(paths)
-  if (!sqlFile)
-    return
-  if (!workspaceStore.connection()) {
-    shellStore.say('Open a connection first to load a dropped SQL file.')
+  if (sqlFile) {
+    if (!workspaceStore.connection()) {
+      shellStore.say('Open a connection first to load a dropped SQL file.')
+      return
+    }
+    const text = await readDroppedFileText(sqlFile)
+    if (text === null) {
+      shellStore.say('Could not read the dropped SQL file (files over 2 MB must be imported instead).')
+      return
+    }
+    workspaceStore.newQuery(text, fileName(sqlFile))
     return
   }
-  const text = await readDroppedFileText(sqlFile)
-  if (text === null) {
-    shellStore.say('Could not read the dropped SQL file (files over 2 MB must be imported instead).')
+  const importFile = droppedImportFile(paths)
+  if (!importFile)
+    return
+  if (workspaceStore.activeTab()?.kind !== 'table') {
+    shellStore.say('Open a table tab first, then drop a CSV or JSON file to import it.')
     return
   }
-  workspaceStore.newQuery(text, fileName(sqlFile))
+  if (workspaceStore.connection()?.access_mode === 'readonly') {
+    shellStore.say('This connection is read-only, so files cannot be imported.')
+    return
+  }
+  shellStore.subject.set({ initialPath: importFile })
+  shellStore.act('import')
 }
 
 /** Opens a SQLite file, under the connection it already has if there is one. */

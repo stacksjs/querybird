@@ -4,7 +4,7 @@ import { shellStore } from '../stores/shell'
 import { workspaceStore } from '../stores/workspace'
 import { agent } from './agent-client'
 import { sizeOf } from './cell-format'
-import { pickPlaceFor } from './desktop-bridge'
+import { haptic, notifyIfAway, pickPlaceFor, revealInFinder } from './desktop-bridge'
 import { fileName, plural } from './places'
 
 /** What to export: a table with its filters and sorting, or one query. */
@@ -24,11 +24,18 @@ async function exportTo(name: string, format: ExportFormat, source: ExportSource
   if (!path)
     return
   shellStore.say('Exporting…')
+  const started = performance.now()
   try {
     const { rows, bytes } = await agent.post<{ rows: number, bytes: number }>(`/connections/${workspaceStore.connection()!.uuid}/export`, { ...source, format, path })
-    shellStore.say(`Wrote ${plural(rows, 'row')} to ${fileName(path)}, ${sizeOf(bytes)}.`)
+    const durationMs = Math.round(performance.now() - started)
+    const summary = `Wrote ${plural(rows, 'row')} to ${fileName(path)}, ${sizeOf(bytes)}.`
+    haptic('success')
+    notifyIfAway('Export finished', summary, durationMs)
+    shellStore.say(summary)
+    void revealInFinder(path)
   }
   catch (error) {
+    haptic('error')
     shellStore.say(`The export did not finish. ${(error as Error).message}`)
   }
 }

@@ -2,7 +2,7 @@ import type { Catalog, CatalogTable } from 'bun-query-builder/inspect'
 import type { ConnectionInfo } from '../../resources/stores/connections'
 import { describe, expect, test } from 'bun:test'
 import { cleanPreferences } from '../../app/QueryBird/preferences'
-import { droppedDatabaseFile, droppedSqlFile, pressed, shellCommands } from '../../resources/functions/commands'
+import { droppedDatabaseFile, droppedImportFile, droppedSqlFile, pressed, shellCommands } from '../../resources/functions/commands'
 import { formatNativeShortcut } from '../../resources/functions/desktop-bridge'
 import { ago, plural } from '../../resources/functions/places'
 import { connectionGroups, databaseGroups, filterTreeGroups } from '../../resources/functions/sidebar-groups'
@@ -25,11 +25,14 @@ describe('commands', () => {
     expect(press('f', 'KeyF', {})).toBeUndefined()
   })
 
-  test('dropped files pick SQLite databases and SQL scripts cleanly', () => {
+  test('dropped files pick SQLite databases, SQL scripts, and CSV/JSON imports cleanly', () => {
     expect(droppedDatabaseFile(['/tmp/notes.txt', '/tmp/Shop.SQLITE3', '/tmp/other.db'])).toBe('/tmp/Shop.SQLITE3')
     expect(droppedDatabaseFile(['/tmp/notes.txt'])).toBeUndefined()
     expect(droppedSqlFile(['/tmp/readme.md', '/tmp/Migration.SQL'])).toBe('/tmp/Migration.SQL')
     expect(droppedSqlFile(['/tmp/notes.txt'])).toBeUndefined()
+    expect(droppedImportFile(['/tmp/notes.txt', '/tmp/Orders.CSV'])).toBe('/tmp/Orders.CSV')
+    expect(droppedImportFile(['/tmp/rows.json'])).toBe('/tmp/rows.json')
+    expect(droppedImportFile(['/tmp/notes.txt'])).toBeUndefined()
   })
 
   test('formats menu shortcuts for Craft native NSMenu bindings', () => {

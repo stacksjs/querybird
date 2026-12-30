@@ -1,6 +1,7 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { connectionGroups, databaseGroups, filterTreeGroups, tableId } from '../../functions/sidebar-groups'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -96,11 +97,11 @@ function menu({ item, x, y }) {
     { label: 'Structure', run: () => workspaceStore.openStructure({ schema, name }) },
     ...(model ? [
       { label: `Open Model (${model.name}.ts)`, run: () => openModelFile(name) },
-      { label: `Copy as ${model.name}.all()`, run: () => void navigator.clipboard.writeText(`${model.name}.orderByDesc('${model.primaryKey}').limit(50).get()`).then(() => shellStore.say('Copied model query.')) },
+      { label: `Copy as ${model.name}.all()`, run: () => void copyText(`${model.name}.orderByDesc('${model.primaryKey}').limit(50).get()`).then(ok => shellStore.say(ok ? 'Copied model query.' : 'Could not copy to the clipboard.')) },
     ] : []),
     { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery({ schema, name })) },
     { separator: true },
-    { label: 'Copy Name', run: () => void navigator.clipboard.writeText(name) },
+    { label: 'Copy Name', run: () => void copyText(name).then(ok => ok && shellStore.say(`Copied "${name}".`)) },
   ])
 }
 
