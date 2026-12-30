@@ -1,5 +1,5 @@
 <script client>
-import { haptic } from '../../functions/desktop-bridge'
+import { copyText, haptic } from '../../functions/desktop-bridge'
 import { plural } from '../../functions/places'
 import { changesStore } from '../../stores/changes'
 import { shellStore } from '../../stores/shell'
@@ -91,6 +91,13 @@ function discard() {
   changesStore.discard()
   shellStore.dialog.set('')
 }
+
+function copySql() {
+  const sql = plan()?.sql
+  if (!sql)
+    return
+  void copyText(sql).then(ok => shellStore.say(ok ? 'Copied SQL to clipboard.' : 'Could not copy to the clipboard.'))
+}
 </script>
 
 <dialog ref="review-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-review-title" @close="shellStore.dialog.set('')">
@@ -108,6 +115,7 @@ function discard() {
     <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
     <div class="qb-dialog-buttons">
       <button type="button" class="qb-button" data-kind="danger" :disabled="applying()" @click="discard()">Discard all</button>
+      <button :if="plan()?.sql" type="button" class="qb-button" @click="copySql()">Copy SQL</button>
       <span class="flex-1"></span>
       <button type="button" class="qb-button" :disabled="applying()" @click="shellStore.dialog.set('')">Cancel</button>
       <button type="submit" class="qb-button" data-kind="main" :disabled="!canApply()" :text="applying() ? 'Applying…' : 'Apply'"></button>

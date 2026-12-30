@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText, haptic } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -120,9 +121,11 @@ async function applyProposal() {
       idxName.set('')
       idxColumns.set('')
     })
+    haptic('success')
     shellStore.say('Structure updated.')
   }
   catch (error) {
+    haptic('error')
     problem.set(error.message)
   }
   applying.set(false)
@@ -179,6 +182,12 @@ function proposeTruncate() {
     void propose({ kind: 'truncate-table', table: { schema: current.schema || null, name: current.name } })
 }
 
+function copyProposedSql(sql) {
+  if (!sql)
+    return
+  void copyText(sql).then(ok => shellStore.say(ok ? 'Copied SQL to clipboard.' : 'Could not copy to the clipboard.'))
+}
+
 function dropIndex(name) {
   const current = table()
   if (current)
@@ -225,6 +234,7 @@ function dropIndex(name) {
         <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="pending().connectionName">
       </label>
       <div class="qb-dialog-buttons">
+        <button type="button" class="qb-button" @click="copyProposedSql(pending().sql)">Copy SQL</button>
         <span class="flex-1"></span>
         <button type="button" class="qb-button" :disabled="applying()" @click="pending.set(null)">Cancel</button>
         <button type="submit" class="qb-button" data-kind="main" :disabled="applying() || (pending().requiresNameConfirm && confirmName().trim() !== pending().connectionName)" :text="applying() ? 'Applying…' : 'Apply SQL'"></button>

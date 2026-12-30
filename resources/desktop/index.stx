@@ -4,6 +4,7 @@ import { agent } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
 import { focusLandmark, hasMenuBar, initialConnectionParam, installMenus, keepWindowUsable, matchWindowAppearance, setWindowTitle, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
+import { changesStore } from '../stores/changes'
 import { connectionsStore } from '../stores/connections'
 import { preferencesStore } from '../stores/preferences'
 import { shellStore } from '../stores/shell'
@@ -178,8 +179,14 @@ useEventListener('keydown', (event) => {
     command.run()
   }
 })
-// The last words typed are kept when the window goes away.
+// The last words typed are kept when the window goes away, and staged edits guard accidental closes.
 useEventListener('pagehide', () => void workspaceStore.flush())
+useEventListener('beforeunload', (event) => {
+  if (changesStore.entries().length > 0) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+})
 
 function resized({ width }) {
   shellStore.sidebarWidth.set(width)
@@ -277,7 +284,14 @@ function pin(id, pinned) {
       .qb-sidebar-footer { display: flex; align-items: center; height: 46px; padding: 0 0 2px; }
 
       /* The card the work happens on. It never scrolls; what is inside it does. */
-      .qb-topbar { display: flex; align-items: center; gap: 4px; flex: none; height: 44px; padding: 0 8px 0 var(--stx-workspace-bar-inset, 16px); }
+      .qb-topbar { display: flex; align-items: center; gap: 4px; flex: none; height: 44px; padding: 0 8px 0 var(--stx-workspace-bar-inset, 16px); border-top: 2px solid transparent; box-sizing: border-box; }
+      .qb-topbar[data-badge-color="teal"] { border-top-color: var(--qb-badge-teal); }
+      .qb-topbar[data-badge-color="green"] { border-top-color: var(--qb-badge-green); }
+      .qb-topbar[data-badge-color="amber"] { border-top-color: var(--qb-badge-amber); }
+      .qb-topbar[data-badge-color="coral"] { border-top-color: var(--qb-badge-coral); }
+      .qb-topbar[data-badge-color="purple"] { border-top-color: var(--qb-badge-purple); }
+      .qb-topbar[data-badge-color="slate"] { border-top-color: var(--qb-badge-slate); }
+      .qb-topbar[data-env="production"] { border-top-color: var(--qb-warn); }
       .qb-crumb { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; white-space: nowrap; }
       .qb-crumb > span:first-child { flex: none; width: 15px; height: 15px; }
       .qb-crumb strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }

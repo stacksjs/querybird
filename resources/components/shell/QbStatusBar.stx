@@ -1,11 +1,13 @@
 <script client>
 import { ACCESS_ICONS, ACCESS_NAMES, ENGINE_NAMES, plural } from '../../functions/places'
+import { changesStore } from '../../stores/changes'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const connection = derived(() => workspaceStore.connection())
 const status = derived(() => shellStore.status())
+const stagedCount = derived(() => changesStore.entries().length, { equals: Object.is })
 const version = derived(() => {
   const about = workspaceStore.about()
   return connection() && about ? `${ENGINE_NAMES[connection().engine]} ${about.version.split(/[\s-]/)[0]}` : ''
@@ -21,6 +23,8 @@ const facts = derived(() => {
 <footer class="qb-status">
   <span class="qb-status-text" role="status" :text="shellStore.notice() || facts()"></span>
   <span class="flex-1"></span>
+  <button :if="stagedCount() > 0" type="button" class="qb-link" style="margin: 0" title="Review staged changes (Cmd+S)" @click="shellStore.show('review')" :text="plural(stagedCount(), 'staged change')"></button>
+  <span :if="workspaceStore.about()?.encrypted === true" title="Connection is encrypted with TLS.">TLS</span>
   <span :if="workspaceStore.about()?.encrypted === false" title="What travels between this computer and the database can be read on the way.">Not encrypted</span>
   <span :text="version()"></span>
   <span :if="connection()" class="qb-status-mode"><span :class="ACCESS_ICONS[connection().access_mode]" aria-hidden="true"></span><span :text="ACCESS_NAMES[connection().access_mode]"></span></span>
