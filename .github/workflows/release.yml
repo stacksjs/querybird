@@ -89,7 +89,7 @@ jobs:
           install: 'false'
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Build QueryBird desktop app
         shell: bash

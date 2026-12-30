@@ -58,7 +58,7 @@
     "test:types": "./buddy test:types",
     "bud": "./buddy",
     "probe:integrations": "./buddy integrations:probe",
-    "postinstall": "./buddy generate:types"
+    "postinstall": "bun node_modules/@stacksjs/buddy/dist/cli.js generate:types"
   },
   "dependencies": {
     "@stacksjs/actions": "^0.76.38",
