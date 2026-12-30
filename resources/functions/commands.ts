@@ -62,6 +62,7 @@ export function shellCommands(): Command[] {
     { id: 'connection.new', title: 'New Connection…', menu: 'File', shortcut: 'cmd+n', run: () => shellStore.show('connection') },
     { id: 'file.open', title: 'Open Database File…', menu: 'File', shortcut: 'cmd+o', run: () => void openDatabaseFile() },
     { id: 'query.new', title: 'New Query', menu: 'File', shortcut: 'cmd+t', when: connected, run: () => connected() && workspaceStore.newQuery() },
+    { id: 'table.import', title: 'Import CSV or JSON…', menu: 'File', when: () => workspaceStore.activeTab()?.kind === 'table' && workspaceStore.connection()?.access_mode !== 'readonly', run: act('import') },
     { id: 'export', title: 'Export…', menu: 'File', shortcut: 'cmd+e', when: inTab, run: act('export') },
     {
       id: 'tab.close',
@@ -79,6 +80,7 @@ export function shellCommands(): Command[] {
     { id: 'filter', title: 'Filter Rows', menu: 'View', shortcut: 'cmd+f', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('filter') },
     { id: 'sidebar.toggle', title: 'Show or Hide Sidebar', menu: 'View', hint: 'Alt+Shift+B', run: () => shellStore.sidebarOpen.set(!shellStore.sidebarOpen()) },
     { id: 'inspector.toggle', title: 'Show or Hide Row Details', menu: 'View', shortcut: 'cmd+i', run: () => shellStore.inspectorOpen.set(!shellStore.inspectorOpen()) },
+    { id: 'server.processes', title: 'Server Processes and Users', menu: 'View', when: connected, run: () => connected() && workspaceStore.openProcesses() },
 
     { id: 'query.run', title: 'Run Statement', menu: 'Query', hint: 'Mod+Enter', when: inQuery, run: act('run') },
     { id: 'query.all', title: 'Run Everything', menu: 'Query', hint: 'Shift+Mod+Enter', when: inQuery, run: act('run-all') },

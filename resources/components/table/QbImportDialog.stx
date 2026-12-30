@@ -1,0 +1,143 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { pickImportFile } from '../../functions/desktop-bridge'
+import { plural } from '../../functions/places'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('import-dialog')
+const path = state('')
+const format = state('csv')
+const emptyAsNull = state(true)
+const preview = state(null)
+const confirmName = state('')
+const busy = state(false)
+const problem = state('')
+
+const target = derived(() => shellStore.subject().table)
+const targetColumns = derived(() => shellStore.subject().columns ?? [])
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
+const canImport = derived(() => {
+  if (busy() || !preview()?.totalRows || !target())
+    return false
+  if (isProduction() && confirmName().trim() !== workspaceStore.connection()?.name)
+    return false
+  return matchedColumns().length > 0
+})
+
+const matchedColumns = derived(() => {
+  const fileCols = new Set(preview()?.columns ?? [])
+  return targetColumns().filter(col => fileCols.has(col.name))
+})
+
+effect(() => {
+  const open = shellStore.dialog() === 'import'
+  peek(() => {
+    if (!open)
+      return dialog.current?.close()
+    path.set('')
+    format.set('csv')
+    emptyAsNull.set(true)
+    preview.set(null)
+    confirmName.set('')
+    problem.set('')
+    if (!dialog.current?.open)
+      dialog.current?.showModal()
+  })
+})
+
+async function browse() {
+  const chosen = await pickImportFile()
+  if (!chosen)
+    return
+  path.set(chosen)
+  format.set(/\.json$/i.test(chosen) ? 'json' : 'csv')
+  await loadPreview()
+}
+
+async function loadPreview() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || !path().trim())
+    return
+  problem.set('')
+  preview.set(null)
+  try {
+    const res = await agent.post(`/connections/${id}/import/preview`, {
+      path: path().trim(),
+      format: format(),
+      emptyAsNull: emptyAsNull(),
+    })
+    preview.set(res)
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+async function runImport() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || !canImport())
+    return
+  busy.set(true)
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/import`, {
+      path: path().trim(),
+      format: format(),
+      table: target(),
+      columns: matchedColumns().map(col => ({ name: col.name, kind: col.kind })),
+      emptyAsNull: emptyAsNull(),
+      ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
+    })
+    shellStore.dialog.set('')
+    shellStore.say(`Imported ${plural(res.inserted, 'row')} into ${target().name}.`)
+    shellStore.act('refresh')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  busy.set(false)
+}
+</script>
+
+<dialog ref="import-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-import-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="runImport()">
+    <h2 id="qb-import-title" :text="'Import into ' + (target()?.name ?? 'table')"></h2>
+    <div class="qb-form-row">
+      <label class="qb-wide">File
+        <span class="qb-form-row">
+          <input class="qb-wide" type="text" x-model="path" placeholder="/path/to/rows.csv" autocomplete="off" spellcheck="false" @change="loadPreview()">
+          <button type="button" class="qb-button" @click="browse()">Choose…</button>
+        </span>
+      </label>
+      <label>Format
+        <select x-model="format" @change="loadPreview()"><option value="csv">CSV</option><option value="json">JSON</option></select>
+      </label>
+    </div>
+    <label :if="format() === 'csv'" class="qb-check-inline">
+      <input type="checkbox" :checked="emptyAsNull()" @change="emptyAsNull.set($event.target.checked); loadPreview()">
+      Treat empty CSV cells as NULL
+    </label>
+    <p :if="preview()" class="qb-hint" :text="plural(preview().totalRows, 'row') + ' found · ' + matchedColumns().length + ' of ' + preview().columns.length + ' columns match ' + target()?.name"></p>
+    <table :if="preview()?.sample.length" class="qb-meta-table">
+      <thead>
+        <tr><th :for="col in preview().columns.slice(0, 6)" :key="col" :text="col"></th></tr>
+      </thead>
+      <tbody>
+        <tr :for="(row, rIdx) in preview().sample.slice(0, 5)" :key="rIdx">
+          <td :for="col in preview().columns.slice(0, 6)" :key="col" :text="row[col] === null ? 'NULL' : row[col]"></td>
+        </tr>
+      </tbody>
+    </table>
+    <label :if="isProduction()">
+      Type <strong :text="workspaceStore.connection()?.name"></strong> to import into production
+      <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="workspaceStore.connection()?.name">
+    </label>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" :disabled="busy()" @click="shellStore.dialog.set('')">Cancel</button>
+      <button type="submit" class="qb-button" data-kind="main" :disabled="!canImport()" :text="busy() ? 'Importing…' : 'Import'"></button>
+    </div>
+  </form>
+</dialog>

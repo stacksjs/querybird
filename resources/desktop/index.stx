@@ -325,6 +325,7 @@ function pin(id, pinned) {
           <div :show="kind() === 'table'" class="qb-table"><QbTableTab /></div>
           <div :show="kind() === 'query'" class="qb-table"><QbQueryTab /></div>
           <div :show="kind() === 'structure'" class="qb-table"><QbStructureTab /></div>
+          <div :show="kind() === 'processes'" class="qb-table"><QbProcessesTab /></div>
           <div :show="!kind() && workspaceStore.phase() !== 'failed'" class="qb-empty">
             <strong>Pick a table</strong>
             <p class="qb-muted">Or write a query.</p>
@@ -340,6 +341,7 @@ function pin(id, pinned) {
     <QbSettingsDialog />
     <QbSaveQueryDialog />
     <QbReviewDialog />
+    <QbImportDialog />
     <ContextMenu id="qb-menu" label="Menu" @select="shellStore.pick($event.id)"><span></span></ContextMenu>
   </body>
 </html>

@@ -79,6 +79,11 @@ export async function pickDatabaseFile(): Promise<string | undefined> {
   return canceled ? undefined : filePaths[0]
 }
 
+export async function pickImportFile(): Promise<string | undefined> {
+  const { canceled, filePaths } = await showOpenDialog({ title: 'Choose a CSV or JSON file to import', filters: [{ name: 'CSV and JSON', extensions: ['csv', 'json'] }] })
+  return canceled ? undefined : filePaths[0]
+}
+
 export async function pickPlaceFor(name: string, extension: string): Promise<string | undefined> {
   const { canceled, filePath } = await showSaveDialog({ title: 'Export', defaultPath: `${name}.${extension}`, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] })
   if (canceled || !filePath)
