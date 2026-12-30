@@ -1,19 +1,14 @@
 @extends('site')
 @section('content')
 <script server>
-import { featureBySlug, FEATURES } from '../../data/features'
-import { highlightCli, highlightSql, highlightTs } from '../../data/highlight'
+import { featureBySlug, FEATURES, featureSampleHtml } from '../../data/features'
 
 const slug = typeof params !== 'undefined' && params?.feature ? String(params.feature) : 'browse'
 const feature = featureBySlug(slug) ?? FEATURES[0]!
 const pageTitle = `${feature.name} - QueryBird`
 const pageDescription = feature.summary
 const pageCanonical = `https://querybird.org/features/${feature.slug}`
-const sampleHtml = feature.sampleCodeKind === 'sql'
-  ? highlightSql(feature.sampleCode)
-  : feature.sampleCodeKind === 'ts'
-    ? highlightTs(feature.sampleCode)
-    : highlightCli(feature.sampleCode)
+const sampleHtml = featureSampleHtml(feature.slug)
 const relatedItems = feature.related.map(r => featureBySlug(r)).filter(Boolean)
 </script>
 

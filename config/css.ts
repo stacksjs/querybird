@@ -35,7 +35,7 @@ export default {
    * `appearance-none` or `appearance-auto` on a select opts it out.
    */
   preflights: [selectPreflight],
-  minify: false,
+  minify: process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production',
 
   /*
    * Classes that only exist at runtime, so no file names them: an icon chosen

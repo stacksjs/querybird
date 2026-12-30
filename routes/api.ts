@@ -20,7 +20,7 @@ import { response, route } from '@stacksjs/router'
 
 // Your custom routes go here. This one answers `GET /api/hello`:
 route.get('/hello', () => response.text('hello world'))
-route.get('/health', () => response.json({ ok: true, app: 'QueryBird' }))
+route.get('/health', () => new Response('{"ok":true,"app":"QueryBird"}', { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }))
 route.get('/plans', 'Actions/Site/PlansAction')
 route.post('/engine-requests', 'Actions/Site/EngineRequestAction').skipCsrf()
 

@@ -145,4 +145,14 @@ export default {
   security: {
     embeddable: [],
   },
+
+  cache: {
+    renders: true,
+    renderVary: 'url',
+    prewarm: true,
+    documents: {
+      maxAge: 300,
+      staleWhileRevalidate: 86400,
+    },
+  },
 } satisfies ServerConfig

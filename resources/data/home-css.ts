@@ -5,7 +5,7 @@ import { STUDIO_THEME } from '@stacksjs/defaults/views/dashboard/composables/das
  * Pulls pane, surface, text, border and accent colors directly from STUDIO_THEME
  * so the website and the desktop app share one Stacks-blue palette.
  */
-export const homeCss: string = `
+const rawHomeCss: string = `
 body.site {
   margin: 0;
   font: 15px/1.55 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
@@ -792,3 +792,9 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   .hero-pause-btn { display: none; }
 }
 `
+
+export const homeCss: string = rawHomeCss
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\s*\n\s*/g, ' ')
+  .replace(/\s{2,}/g, ' ')
+  .trim()

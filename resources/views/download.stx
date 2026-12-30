@@ -2,13 +2,11 @@
 @section('content')
 <script server>
 import { DOWNLOAD_ARTIFACTS, DOWNLOAD_VERSION } from '../data/changelog'
-import { highlightCli } from '../data/highlight'
+import { HERO_SNIPPET_HTML as cliSnippet } from '../data/home'
 
 const pageTitle = 'Download QueryBird - macOS, Windows, and Linux'
 const pageDescription = 'Download QueryBird for macOS, Windows, and Linux. Free for every local database.'
 const pageCanonical = 'https://querybird.org/download'
-
-const cliSnippet = highlightCli('buddy db:open orders')
 </script>
 
 <div class="inner-shell">

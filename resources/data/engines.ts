@@ -1,3 +1,5 @@
+import { highlightSql } from './highlight'
+
 export interface EngineCardInfo {
   slug: string
   name: string
@@ -150,5 +152,11 @@ export const ENGINE_CARDS: readonly EngineCardInfo[] = [
   },
 ] as const
 
+const ENGINE_BY_SLUG = new Map<string, EngineCardInfo>(ENGINE_CARDS.map(item => [item.slug, item]))
+const ENGINE_SAMPLE_HTML = new Map<string, string>(ENGINE_CARDS.map(item => [item.slug, highlightSql(item.sampleSql)]))
+
 export const engineBySlug = (slug: string): EngineCardInfo | undefined =>
-  ENGINE_CARDS.find(item => item.slug === slug)
+  ENGINE_BY_SLUG.get(slug)
+
+export const engineSampleHtml = (slug: string): string =>
+  ENGINE_SAMPLE_HTML.get(slug) ?? ''

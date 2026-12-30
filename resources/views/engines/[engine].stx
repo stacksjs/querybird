@@ -1,15 +1,14 @@
 @extends('site')
 @section('content')
 <script server>
-import { ENGINE_CARDS, engineBySlug } from '../../data/engines'
-import { highlightSql } from '../../data/highlight'
+import { ENGINE_CARDS, engineBySlug, engineSampleHtml } from '../../data/engines'
 
 const slug = typeof params !== 'undefined' && params?.engine ? String(params.engine) : 'sqlite'
 const eng = engineBySlug(slug) ?? ENGINE_CARDS[0]!
 const pageTitle = `${eng.name} - QueryBird`
 const pageDescription = `${eng.summary} ${eng.detail}`
 const pageCanonical = `https://querybird.org/engines/${eng.slug}`
-const sampleHtml = highlightSql(eng.sampleSql)
+const sampleHtml = engineSampleHtml(eng.slug)
 </script>
 
 <div class="inner-shell">

@@ -1,3 +1,5 @@
+import { highlightCli, highlightSql, highlightTs } from './highlight'
+
 export interface FeatureDetail {
   slug: string
   name: string
@@ -135,5 +137,19 @@ export const FEATURES: readonly FeatureDetail[] = [
   },
 ] as const
 
+const FEATURE_BY_SLUG = new Map<string, FeatureDetail>(FEATURES.map(item => [item.slug, item]))
+
+const FEATURE_SAMPLE_HTML = new Map<string, string>(FEATURES.map(item => [
+  item.slug,
+  item.sampleCodeKind === 'sql'
+    ? highlightSql(item.sampleCode)
+    : item.sampleCodeKind === 'ts'
+      ? highlightTs(item.sampleCode)
+      : highlightCli(item.sampleCode),
+]))
+
 export const featureBySlug = (slug: string): FeatureDetail | undefined =>
-  FEATURES.find(item => item.slug === slug)
+  FEATURE_BY_SLUG.get(slug)
+
+export const featureSampleHtml = (slug: string): string =>
+  FEATURE_SAMPLE_HTML.get(slug) ?? ''

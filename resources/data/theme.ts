@@ -3,16 +3,24 @@
  * Kept in TypeScript data (not inline template script blocks) so the home page
  * itself contains zero `<script>` tags and never hydrates.
  */
-export const siteEarlyThemeScript = `(() => {
+function compactScript(src: string): string {
+  return src
+    .split('\n')
+    .map(line => line.replace(/^\s*\/\/.*$/, '').trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+export const siteEarlyThemeScript = compactScript(`(() => {
   try {
     const saved = localStorage.getItem('qb-site-theme')
     if (saved === 'light' || saved === 'dark')
       document.documentElement.setAttribute('data-theme', saved)
   }
   catch {}
-})()`
+})()`)
 
-export const siteBootScript = `(() => {
+export const siteBootScript = compactScript(`(() => {
   const root = document.documentElement
   const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
   const isDark = () => {
@@ -145,4 +153,4 @@ export const siteBootScript = `(() => {
       }
     })
   }
-})()`
+})()`)

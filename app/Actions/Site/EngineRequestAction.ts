@@ -22,7 +22,8 @@ export default new Action({
     if (existing) {
       if (note)
         EngineRequest.where('id', existing.id).update({ note } as never)
-      return response.json({ request: EngineRequest.find(existing.id)!.toJSON(), duplicate: true })
+      const json = existing.toJSON()
+      return response.json({ request: note ? { ...json, note } : json, duplicate: true })
     }
 
     const created = EngineRequest.create({ engine, email, note } as never)
