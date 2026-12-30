@@ -1,0 +1,37 @@
+@extends('site')
+@section('content')
+<script server>
+import { ENGINE_CARDS } from '../../data/engines'
+
+const pageTitle = 'Supported Databases - QueryBird'
+const pageDescription = 'Eight database engine families in QueryBird, each labelled with its real test status.'
+const pageCanonical = 'https://querybird.org/engines'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Engines"
+    title="Eight database families, each with its honest status."
+    summary="Native Bun clients for relational and key-value engines. Every card below reflects how that adapter is tested today."
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      @foreach(ENGINE_CARDS as eng)
+        <a href="/engines/{{ eng.slug }}" class="inner-card">
+          <div style="display: flex; align-items: center; justify-content: space-between">
+            <strong style="font-size: 16px">{{ eng.name }}</strong>
+            <span class="{{ eng.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
+          </div>
+          <span class="engine-status">{{ eng.status }}</span>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ eng.summary }}</p>
+          <p style="margin: 0; font-size: 12.5px; color: var(--bento-muted)">{{ eng.detail }}</p>
+        </a>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

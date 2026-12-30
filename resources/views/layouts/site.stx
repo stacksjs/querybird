@@ -10,9 +10,13 @@ const structuredJson = JSON.stringify(buildHomeStructuredData())
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>QueryBird - The database app that knows your models</title>
-    <meta name="description" content="Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.">
-    <link rel="canonical" href="https://querybird.org/">
+    <title>{{ pageTitle || 'QueryBird - The database app that knows your models' }}</title>
+    <meta name="description" content="{{ pageDescription || 'Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.' }}">
+    <meta property="og:title" content="{{ pageTitle || 'QueryBird - The database app that knows your models' }}">
+    <meta property="og:description" content="{{ pageDescription || 'Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.' }}">
+    <meta property="og:image" content="https://querybird.org/images/og-querybird.svg">
+    <link rel="icon" type="image/svg+xml" href="/images/logo-querybird.svg">
+    <link rel="canonical" href="{{ pageCanonical || 'https://querybird.org/' }}">
     <style>{!! homeCss !!}</style>
     <script type="application/ld+json">{!! structuredJson !!}</script>
   </head>

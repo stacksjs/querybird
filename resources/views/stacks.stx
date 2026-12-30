@@ -1,0 +1,90 @@
+@extends('site')
+@section('content')
+<script server>
+import { highlightTs } from '../data/highlight'
+import { WORKFLOW_STEPS } from '../data/home'
+
+const pageTitle = 'QueryBird for Stacks - Models, relations, and migrations built in'
+const pageDescription = 'Open any Stacks project in QueryBird and bring its models, validation rules, state machines, masking, tinker session, and migrations with it.'
+const pageCanonical = 'https://querybird.org/stacks'
+
+const modelDemoHtml = highlightTs(`export default defineModel({
+  name: 'Order',
+  belongsTo: ['Customer'],
+  hasMany: ['OrderItem'],
+  states: {
+    status: {
+      initial: 'draft',
+      transitions: {
+        draft: ['paid', 'cancelled'],
+        paid: ['shipped', 'refunded'],
+      },
+    },
+  },
+  traits: { useSoftDeletes: true, useAudit: true },
+  attributes: {
+    paymentToken: { hidden: true, sensitive: true, encrypted: true },
+  },
+})`)
+
+const capabilities = [
+  { declared: 'Relations (belongsTo, hasMany, polymorphic, pivots)', behavior: 'Follow related rows in one click and render solid model lines in the Schema Diagram.' },
+  { declared: 'Validation rules & states', behavior: 'Only legal next state values are offered; Model mode runs Model.update() in tinker.' },
+  { declared: 'hidden, sensitive, encrypted', behavior: 'Masked automatically in grids, exports, AI prompts, and MCP tool responses.' },
+  { declared: 'Framework & trait tables', behavior: 'Grouped apart from your app tables in the sidebar, with dedicated Migrations, Queue, Slow queries, and Audit views.' },
+  { declared: 'buddy db:open & model files', behavior: 'Jump from CLI to QueryBird or click Open Model from any table right into your editor.' },
+  { declared: 'Copy as Stacks code', behavior: 'Convert SQL queries directly into Stacks Model or db builder calls.' },
+]
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Stacks"
+    title="The database app that speaks Stacks."
+    summary="Other clients see anonymous tables. QueryBird reads app/Models, groups framework tables apart, edits through your models, and turns column changes into generated migrations."
+  />
+
+  <ProductShot title="app/Models/Order.ts -> QueryBird model metadata" :html="modelDemoHtml" />
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Everything declared in your model.</h2>
+      <p class="inline-lead-muted"> Reflected immediately without extra configuration.</p>
+    </div>
+    <table class="inner-table">
+      <thead>
+        <tr>
+          <th>Declared in the model</th>
+          <th>In QueryBird</th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach(capabilities as item)
+          <tr>
+            <td><strong>{{ item.declared }}</strong></td>
+            <td style="color: var(--bento-muted)">{{ item.behavior }}</td>
+          </tr>
+        @endforeach
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Six steps from cell to migration.</h2>
+    </div>
+    <div class="inner-grid-2">
+      @foreach(WORKFLOW_STEPS as step, idx)
+        <div class="inner-card">
+          <span class="engine-status">Step 0{{ idx + 1 }}</span>
+          <strong>{{ step.title }}</strong>
+          <code style="font: 12px/1.5 var(--bento-mono); color: var(--bento-muted)">{{ step.command }}</code>
+        </div>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

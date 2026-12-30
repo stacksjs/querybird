@@ -1,0 +1,37 @@
+@extends('site')
+@section('content')
+<script server>
+import { USE_CASES, useCaseBySlug } from '../../data/useCases'
+
+const slug = typeof params !== 'undefined' && params?.useCase ? String(params.useCase) : 'stacks-developers'
+const item = useCaseBySlug(slug) ?? USE_CASES[0]!
+const pageTitle = `${item.name} - QueryBird`
+const pageDescription = item.summary
+const pageCanonical = `https://querybird.org/use-cases/${item.slug}`
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    parentHref="/use-cases"
+    parentLabel="Use cases"
+    :current="item.name"
+    :title="item.headline"
+    :summary="item.summary"
+  />
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Key workflows.</h2>
+    </div>
+    <ul style="margin: 0; padding-left: 1.2rem; display: grid; gap: 8px; color: var(--bento-muted); font-size: 15px">
+      @foreach(item.highlights as point)
+        <li>{{ point }}</li>
+      @endforeach
+    </ul>
+    <p style="margin: 1.25rem 0 0; font-size: 13.5px; color: var(--bento-accent)">{{ item.workflowNote }}</p>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

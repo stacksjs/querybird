@@ -1,0 +1,33 @@
+@extends('site')
+@section('content')
+<script server>
+import { COMPETITORS } from '../../data/competitors'
+
+const pageTitle = 'Compare QueryBird - TablePlus, DataGrip, DBeaver, Beekeeper Studio'
+const pageDescription = 'Honest, sourced comparisons between QueryBird and TablePlus, DataGrip, DBeaver, and Beekeeper Studio.'
+const pageCanonical = 'https://querybird.org/compare'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Compare"
+    title="Honest comparisons, with sources."
+    summary="Every comparison puts where the other tool wins first, followed by sourced facts with the date they were checked."
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      @foreach(COMPETITORS as comp)
+        <a href="/compare/{{ comp.slug }}" class="inner-card">
+          <strong style="font-size: 16px">QueryBird vs {{ comp.name }}</strong>
+          <span class="engine-status">Checked {{ comp.checkedAt }}</span>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ comp.chooseQueryBirdIf[0] }}</p>
+        </a>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

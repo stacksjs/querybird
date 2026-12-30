@@ -1,0 +1,35 @@
+@extends('site')
+@section('content')
+<script server>
+const pageTitle = 'Account & Licenses - QueryBird'
+const pageDescription = 'Manage your QueryBird Pro or Lifetime license keys, activated devices, renewals, and receipts.'
+const pageCanonical = 'https://querybird.org/account'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Account"
+    title="License Portal"
+    summary="View activated devices, release a device, resend license keys, or renew update coverage once Pro checkout opens."
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      <div class="inner-card">
+        <strong>Already have a license key?</strong>
+        <p style="margin: 0; font-size: 14px; color: var(--bento-muted)">
+          Open QueryBird, press <code>Cmd+,</code> (or <code>Ctrl+,</code>), open the <strong>License</strong> tab, and paste your <code>QBPRO-...</code> or <code>QBLIFE-...</code> key.
+        </p>
+      </div>
+      <div class="inner-card">
+        <strong>Checkout opens with public release</strong>
+        <p style="margin: 0; font-size: 14px; color: var(--bento-muted)">
+          Local databases remain free forever with no account required. Sign-in and license management will activate when public checkout launches.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <SiteFooter />
+</div>
+@endsection

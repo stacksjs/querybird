@@ -52,11 +52,11 @@ const snippetHtml = highlightCli('buddy db:open orders')
           Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.
         </p>
         <div class="hero-actions">
-          <a href="#download" class="qb-cta-btn qb-cta-btn--main">
+          <a href="/download" class="qb-cta-btn qb-cta-btn--main">
             <span>Download</span>
             <span class="qb-cta-arrow" aria-hidden="true"><span class="i-hugeicons-arrow-right-01"></span></span>
           </a>
-          <a href="#workflow" class="qb-cta-btn">See the Stacks features</a>
+          <a href="/stacks" class="qb-cta-btn">See the Stacks features</a>
         </div>
         <pre class="hero-snippet"><code>{!! snippetHtml !!}</code></pre>
         <div class="hero-platforms">
@@ -167,14 +167,14 @@ const snippetHtml = highlightCli('buddy db:open orders')
 
     <div class="engines-grid">
       @foreach(ENGINE_CARDS as eng)
-        <article class="engine-card">
+        <a href="/engines/{{ eng.slug }}" class="engine-card" style="text-decoration: none; color: inherit">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
             <strong>{{ eng.name }}</strong>
             <span class="{{ eng.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
           </div>
           <span class="engine-status">{{ eng.status }}</span>
           <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ eng.summary }}</p>
-        </article>
+        </a>
       @endforeach
     </div>
   </section>

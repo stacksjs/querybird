@@ -1,0 +1,51 @@
+@extends('site')
+@section('content')
+<script server>
+import { ENGINE_CARDS, engineBySlug } from '../../data/engines'
+import { highlightSql } from '../../data/highlight'
+
+const slug = typeof params !== 'undefined' && params?.engine ? String(params.engine) : 'sqlite'
+const eng = engineBySlug(slug) ?? ENGINE_CARDS[0]!
+const pageTitle = `${eng.name} - QueryBird`
+const pageDescription = `${eng.summary} ${eng.detail}`
+const pageCanonical = `https://querybird.org/engines/${eng.slug}`
+const sampleHtml = highlightSql(eng.sampleSql)
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    parentHref="/engines"
+    parentLabel="Engines"
+    :current="eng.name"
+    :title="eng.name + ' in QueryBird'"
+    :summary="eng.summary + ' ' + eng.detail"
+  />
+
+  <section class="bento-pane">
+    <span class="engine-status">Test status: {{ eng.status }}</span>
+    <div class="inner-grid-2" style="margin-top: 1rem">
+      <div class="inner-card">
+        <strong>What works</strong>
+        <ul style="margin: 0; padding-left: 1.15rem; color: var(--bento-muted); font-size: 13.5px; display: grid; gap: 6px">
+          @foreach(eng.works as item)
+            <li>{{ item }}</li>
+          @endforeach
+        </ul>
+      </div>
+      <div class="inner-card">
+        <strong>Known limits</strong>
+        <ul style="margin: 0; padding-left: 1.15rem; color: var(--bento-muted); font-size: 13.5px; display: grid; gap: 6px">
+          @foreach(eng.limits as item)
+            <li>{{ item }}</li>
+          @endforeach
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <ProductShot :title="eng.name + ' sample query'" :html="sampleHtml" />
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

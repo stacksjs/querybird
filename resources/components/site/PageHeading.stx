@@ -1,0 +1,13 @@
+<section class="bento-pane">
+  <nav class="inner-breadcrumb" aria-label="Breadcrumb">
+    <a href="/">QueryBird</a>
+    @if(parentHref)
+      <span aria-hidden="true">/</span>
+      <a href="{{ parentHref }}">{{ parentLabel }}</a>
+    @endif
+    <span aria-hidden="true">/</span>
+    <span>{{ current }}</span>
+  </nav>
+  <h1 class="inner-title">{{ title }}</h1>
+  <p class="inner-summary">{{ summary }}</p>
+</section>

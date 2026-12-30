@@ -1,0 +1,69 @@
+@extends('site')
+@section('content')
+<script server>
+import { competitorBySlug, COMPETITORS } from '../../data/competitors'
+
+const slug = typeof params !== 'undefined' && params?.competitor ? String(params.competitor) : 'tableplus'
+const comp = competitorBySlug(slug) ?? COMPETITORS[0]!
+const pageTitle = `QueryBird vs ${comp.name} - Honest Comparison`
+const pageDescription = `Compare QueryBird and ${comp.name}. Where ${comp.name} wins first, followed by sourced pricing and capability rows.`
+const pageCanonical = `https://querybird.org/compare/${comp.slug}`
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    parentHref="/compare"
+    parentLabel="Compare"
+    :current="'vs ' + comp.name"
+    :title="'QueryBird vs ' + comp.name"
+    :summary="'Last checked ' + comp.checkedAt + '. We list where ' + comp.name + ' is the better choice first.'"
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      <div class="inner-card">
+        <strong>Choose {{ comp.name }} if</strong>
+        <ul style="margin: 0; padding-left: 1.15rem; color: var(--bento-muted); font-size: 13.5px; display: grid; gap: 6px">
+          @foreach(comp.chooseThemIf as item)
+            <li>{{ item }}</li>
+          @endforeach
+        </ul>
+      </div>
+      <div class="inner-card">
+        <strong>Choose QueryBird if</strong>
+        <ul style="margin: 0; padding-left: 1.15rem; color: var(--bento-muted); font-size: 13.5px; display: grid; gap: 6px">
+          @foreach(comp.chooseQueryBirdIf as item)
+            <li>{{ item }}</li>
+          @endforeach
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="bento-pane">
+    <table class="inner-table">
+      <thead>
+        <tr>
+          <th>Area</th>
+          <th>QueryBird</th>
+          <th>{{ comp.name }}</th>
+          <th>Source</th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach(comp.rows as row)
+          <tr>
+            <td><strong>{{ row.topic }}</strong></td>
+            <td>{{ row.querybird }}</td>
+            <td style="color: var(--bento-muted)">{{ row.competitor }}</td>
+            <td style="font-size: 12px; color: var(--bento-muted)">{{ row.source }}</td>
+          </tr>
+        @endforeach
+      </tbody>
+    </table>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

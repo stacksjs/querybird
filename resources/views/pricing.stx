@@ -1,0 +1,44 @@
+@extends('site')
+@section('content')
+<script server>
+import { PRICING_CARDS } from '../data/home'
+
+const pageTitle = 'Pricing - QueryBird'
+const pageDescription = 'Free for local databases forever. Pay once for Pro ($39) or Lifetime ($149).'
+const pageCanonical = 'https://querybird.org/pricing'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Pricing"
+    title="Free for local databases. Pay once for Pro."
+    summary="No 2-tab caps, no filter caps, and no forced monthly subscription. Paid checkout opens when the public release ships."
+  />
+
+  <section class="bento-pane">
+    <div class="pricing-grid">
+      @foreach(PRICING_CARDS as plan)
+        <article class="price-card">
+          <strong>{{ plan.name }}</strong>
+          <div class="price-amount">{{ plan.price }}</div>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ plan.summary }}</p>
+          <ul style="margin: 6px 0 0; padding-left: 1.15rem; font-size: 13px; color: var(--bento-muted); display: grid; gap: 6px">
+            @foreach(plan.features as feat)
+              <li>{{ feat }}</li>
+            @endforeach
+          </ul>
+          <div style="margin-top: auto; padding-top: 12px">
+            @if(plan.priceCents === 0)
+              <a href="/download" class="qb-cta-btn qb-cta-btn--main" style="height: 2.3rem; font-size: 13px">Download Free</a>
+            @else
+              <span class="engine-status">{{ plan.ctaLabel }}</span>
+            @endif
+          </div>
+        </article>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteFooter />
+</div>
+@endsection

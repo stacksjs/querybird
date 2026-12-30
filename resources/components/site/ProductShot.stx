@@ -1,0 +1,12 @@
+<section class="bento-pane hero-backdrop" style="padding: clamp(1.25rem, 2.5vw, 2.25rem)">
+  <div class="demo-window">
+    <div class="demo-chrome">
+      <span class="demo-dot"></span>
+      <span class="demo-dot"></span>
+      <span class="demo-dot"></span>
+      <span style="margin-left: 6px; color: #e3e8f1">{{ title }}</span>
+      <span style="margin-left: auto" class="sample-badge">Sample data</span>
+    </div>
+    <pre style="margin: 0; padding: 16px 18px; overflow-x: auto; font: 13px/1.6 var(--bento-mono)"><code>{!! html !!}</code></pre>
+  </div>
+</section>

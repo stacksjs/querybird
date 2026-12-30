@@ -1,0 +1,36 @@
+@extends('site')
+@section('content')
+<script server>
+import { FEATURES } from '../../data/features'
+
+const pageTitle = 'Features - QueryBird'
+const pageDescription = 'Browse, edit safely, query, Stacks integration, servers and safety, and AI/MCP in QueryBird.'
+const pageCanonical = 'https://querybird.org/features'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Features"
+    title="Everything you need for daily database work."
+    summary="Six focused feature areas built around speed, transactional safety, and deep Stacks awareness."
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      @foreach(FEATURES as item)
+        <a href="/features/{{ item.slug }}" class="inner-card">
+          <div style="display: flex; align-items: center; justify-content: space-between">
+            <strong style="font-size: 16px">{{ item.name }}</strong>
+            <span class="{{ item.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
+          </div>
+          <p style="margin: 0; font-size: 14px; font-weight: 500">{{ item.headline }}</p>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ item.summary }}</p>
+        </a>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

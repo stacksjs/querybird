@@ -547,8 +547,90 @@ html[data-home-nav="ready"][data-home-nav-visible="false"] .site-nav:not(:focus-
   color: var(--bento-muted);
 }
 
+/* Calmer inner page layout (projectshq.org rhythm) */
+.inner-shell {
+  max-width: 78rem;
+  margin-inline: auto;
+  padding: 76px var(--pane-gap) var(--pane-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pane-gap);
+}
+.inner-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--bento-muted);
+  margin-bottom: 1rem;
+}
+.inner-breadcrumb a { color: inherit; text-decoration: none; }
+.inner-breadcrumb a:hover { color: var(--bento-accent); }
+.inner-title {
+  margin: 0 0 0.75rem;
+  font-size: clamp(1.9rem, 3vw, 2.75rem);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+.inner-summary {
+  margin: 0;
+  max-width: 46rem;
+  font-size: 16px;
+  color: var(--bento-muted);
+  line-height: 1.55;
+}
+.inner-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.inner-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.inner-card {
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px solid var(--bento-border);
+  background: var(--bento-pane-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-decoration: none;
+  color: inherit;
+}
+.inner-card:hover { border-color: var(--bento-accent); }
+.inner-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.inner-table th, .inner-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--bento-border);
+  text-align: left;
+  vertical-align: top;
+}
+.inner-table th {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bento-muted);
+}
+.sample-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(126, 163, 255, 0.16);
+  color: #93c5fd;
+}
+
 @media (max-width: 1080px) {
-  .home-hero, .workflow-split, .pair-grid, .explorer-panel { grid-template-columns: 1fr; }
+  .home-hero, .workflow-split, .pair-grid, .explorer-panel, .inner-grid-2, .inner-grid-3 { grid-template-columns: 1fr; }
   .engines-grid, .pillars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pricing-grid { grid-template-columns: 1fr; }
 }

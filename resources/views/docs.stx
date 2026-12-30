@@ -1,0 +1,64 @@
+@extends('site')
+@section('content')
+<script server>
+const pageTitle = 'Documentation - QueryBird'
+const pageDescription = 'Quick start, keyboard shortcuts, safety rules, Stacks CLI integration, and MCP server reference for QueryBird.'
+const pageCanonical = 'https://querybird.org/docs'
+
+const shortcuts = [
+  { keys: 'Cmd+P', action: 'Open anything (tables, queries, commands)' },
+  { keys: 'Cmd+K', action: 'Switch databases' },
+  { keys: 'Cmd+T / Cmd+W', action: 'New query tab / Close current tab' },
+  { keys: 'Cmd+Return', action: 'Run statement at cursor or selection' },
+  { keys: 'Cmd+Shift+Return', action: 'Run entire SQL script' },
+  { keys: 'Cmd+.', action: 'Stop running query on the server' },
+  { keys: 'Cmd+S', action: 'Review staged edits or save query' },
+  { keys: 'Cmd+I', action: 'Toggle Row inspector' },
+  { keys: 'Alt+Shift+B', action: 'Toggle sidebar' },
+  { keys: 'F6', action: 'Cycle keyboard focus across window landmarks' },
+]
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Docs"
+    title="QueryBird Documentation"
+    summary="Keyboard shortcuts, safety guarantees, Stacks CLI integration, and local MCP configuration."
+  />
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Keyboard shortcuts.</h2>
+      <p class="inline-lead-muted"> Use Ctrl instead of Cmd on Windows and Linux.</p>
+    </div>
+    <table class="inner-table">
+      <thead>
+        <tr>
+          <th>Shortcut</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach(shortcuts as sc)
+          <tr>
+            <td><code style="font: 12.5px var(--bento-mono)">{{ sc.keys }}</code></td>
+            <td>{{ sc.action }}</td>
+          </tr>
+        @endforeach
+      </tbody>
+    </table>
+  </section>
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Local MCP server.</h2>
+      <p class="inline-lead-muted"> Off by default until you create a token and enable MCP per connection.</p>
+    </div>
+    <p style="margin: 0; color: var(--bento-muted)">
+      Create a read or write token in <strong>Settings -> MCP</strong>, enable MCP on the connections you want external agents to reach, and send JSON-RPC 2.0 requests to <code>/api/desktop/mcp</code> with <code>Authorization: Bearer qb_mcp_...</code>.
+    </p>
+  </section>
+
+  <SiteFooter />
+</div>
+@endsection

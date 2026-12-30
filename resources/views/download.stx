@@ -1,0 +1,40 @@
+@extends('site')
+@section('content')
+<script server>
+import { DOWNLOAD_ARTIFACTS, DOWNLOAD_VERSION } from '../data/changelog'
+
+const pageTitle = 'Download QueryBird - macOS, Windows, and Linux'
+const pageDescription = 'Download QueryBird for macOS, Windows, and Linux. Free for every local database.'
+const pageCanonical = 'https://querybird.org/download'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Download"
+    title="Download QueryBird"
+    summary="Current build series: 0.1.0-alpha. Built as a native Craft webview with a compiled Bun agent for macOS, Windows, and Linux."
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-3">
+      @foreach(DOWNLOAD_ARTIFACTS as item)
+        <article class="inner-card">
+          <div style="display: flex; align-items: center; justify-content: space-between">
+            <strong>{{ item.platform }}</strong>
+            <span class="{{ item.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
+          </div>
+          <span class="engine-status">{{ item.state }}</span>
+          <p style="margin: 0; font-size: 13px; color: var(--bento-muted)">{{ item.arch }} · {{ item.size }}</p>
+          <code style="font: 12px/1.4 var(--bento-mono); color: var(--bento-muted)">{{ item.filename }}</code>
+          <span style="font-size: 12px; color: var(--bento-muted)">SHA-256: {{ item.checksum }}</span>
+        </article>
+      @endforeach
+    </div>
+    <p style="margin: 1rem 0 0; font-size: 13px; color: var(--bento-muted)">
+      Version {{ DOWNLOAD_VERSION }}. Public signed installers will be linked here once the first public release is approved.
+    </p>
+  </section>
+
+  <SiteFooter />
+</div>
+@endsection

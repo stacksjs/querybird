@@ -1,0 +1,36 @@
+@extends('site')
+@section('content')
+<script server>
+import { CHANGELOG } from '../data/changelog'
+
+const pageTitle = 'Changelog - QueryBird'
+const pageDescription = 'Release history for QueryBird across desktop engines, Stacks integration, AI, MCP, and safety.'
+const pageCanonical = 'https://querybird.org/changelog'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Changelog"
+    title="Changelog"
+    summary="Every milestone built in QueryBird 0.x before the first public release."
+  />
+
+  <section class="bento-pane" style="display: grid; gap: 12px">
+    @foreach(CHANGELOG as entry)
+      <article class="inner-card">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px">
+          <strong style="font-size: 16px">{{ entry.version }} - {{ entry.title }}</strong>
+          <span style="font: 12px var(--bento-mono); color: var(--bento-muted)">{{ entry.date }}</span>
+        </div>
+        <ul style="margin: 0; padding-left: 1.15rem; color: var(--bento-muted); font-size: 14px; display: grid; gap: 4px">
+          @foreach(entry.items as line)
+            <li>{{ line }}</li>
+          @endforeach
+        </ul>
+      </article>
+    @endforeach
+  </section>
+
+  <SiteFooter />
+</div>
+@endsection

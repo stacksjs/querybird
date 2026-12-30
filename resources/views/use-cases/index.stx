@@ -1,0 +1,36 @@
+@extends('site')
+@section('content')
+<script server>
+import { USE_CASES } from '../../data/useCases'
+
+const pageTitle = 'Use Cases - QueryBird'
+const pageDescription = 'How Stacks developers, solo developers, agencies, and support engineers use QueryBird.'
+const pageCanonical = 'https://querybird.org/use-cases'
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    current="Use cases"
+    title="Built for how developers actually open databases."
+    summary="From daily localhost work on SQLite to read-only production debugging over SSH."
+  />
+
+  <section class="bento-pane">
+    <div class="inner-grid-2">
+      @foreach(USE_CASES as item)
+        <a href="/use-cases/{{ item.slug }}" class="inner-card">
+          <div style="display: flex; align-items: center; justify-content: space-between">
+            <strong style="font-size: 16px">{{ item.name }}</strong>
+            <span class="{{ item.icon }}" style="color: var(--bento-accent)" aria-hidden="true"></span>
+          </div>
+          <p style="margin: 0; font-size: 14px; font-weight: 500">{{ item.headline }}</p>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ item.summary }}</p>
+        </a>
+      @endforeach
+    </div>
+  </section>
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection

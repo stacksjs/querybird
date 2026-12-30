@@ -1,0 +1,13 @@
+<section class="bento-pane" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem">
+  <div>
+    <h2 style="margin: 0 0 4px; font-size: 1.35rem; font-weight: 600">Free for every local database.</h2>
+    <p style="margin: 0; color: var(--bento-muted); font-size: 14px">No tab, window, or filter limits on localhost. Pay once for Pro when you need remote teams, AI, or MCP.</p>
+  </div>
+  <div class="hero-actions">
+    <a href="/download" class="qb-cta-btn qb-cta-btn--main">
+      <span>Download QueryBird</span>
+      <span class="qb-cta-arrow" aria-hidden="true"><span class="i-hugeicons-arrow-right-01"></span></span>
+    </a>
+    <a href="/pricing" class="qb-cta-btn">See pricing</a>
+  </div>
+</section>

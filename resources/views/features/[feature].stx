@@ -1,0 +1,73 @@
+@extends('site')
+@section('content')
+<script server>
+import { featureBySlug, FEATURES } from '../../data/features'
+import { highlightCli, highlightSql, highlightTs } from '../../data/highlight'
+
+const slug = typeof params !== 'undefined' && params?.feature ? String(params.feature) : 'browse'
+const feature = featureBySlug(slug) ?? FEATURES[0]!
+const pageTitle = `${feature.name} - QueryBird`
+const pageDescription = feature.summary
+const pageCanonical = `https://querybird.org/features/${feature.slug}`
+const sampleHtml = feature.sampleCodeKind === 'sql'
+  ? highlightSql(feature.sampleCode)
+  : feature.sampleCodeKind === 'ts'
+    ? highlightTs(feature.sampleCode)
+    : highlightCli(feature.sampleCode)
+const relatedItems = feature.related.map(r => featureBySlug(r)).filter(Boolean)
+</script>
+
+<div class="inner-shell">
+  <PageHeading
+    parentHref="/features"
+    parentLabel="Features"
+    :current="feature.name"
+    :title="feature.headline"
+    :summary="feature.summary"
+  />
+
+  <ProductShot :title="feature.sampleTitle" :html="sampleHtml" />
+
+  <section class="bento-pane">
+    <div class="inner-grid-3">
+      @foreach(feature.sections as sec)
+        <article class="inner-card">
+          <strong>{{ sec.title }}</strong>
+          <p style="margin: 0; font-size: 13.5px; color: var(--bento-muted)">{{ sec.body }}</p>
+        </article>
+      @endforeach
+    </div>
+  </section>
+
+  <section class="bento-pane">
+    <div class="inline-lead-group">
+      <h2>Exact limits.</h2>
+      <p class="inline-lead-muted"> Stated plainly so there are no surprises.</p>
+    </div>
+    <ul style="margin: 0; padding-left: 1.2rem; color: var(--bento-muted); display: grid; gap: 6px">
+      @foreach(feature.limits as lim)
+        <li>{{ lim }}</li>
+      @endforeach
+    </ul>
+  </section>
+
+  @if(relatedItems.length)
+    <section class="bento-pane">
+      <div class="inline-lead-group">
+        <h2>Related features.</h2>
+      </div>
+      <div class="inner-grid-3">
+        @foreach(relatedItems as rel)
+          <a href="/features/{{ rel.slug }}" class="inner-card">
+            <strong>{{ rel.name }}</strong>
+            <p style="margin: 0; font-size: 13px; color: var(--bento-muted)">{{ rel.summary }}</p>
+          </a>
+        @endforeach
+      </div>
+    </section>
+  @endif
+
+  <SiteCta />
+  <SiteFooter />
+</div>
+@endsection
