@@ -20,6 +20,8 @@ import { response, route } from '@stacksjs/router'
 
 // Your custom routes go here. This one answers `GET /api/hello`:
 route.get('/hello', () => response.text('hello world'))
+route.get('/plans', 'Actions/Site/PlansAction')
+route.post('/engine-requests', 'Actions/Site/EngineRequestAction')
 
 // `/coming-soon` is served as an STX view from
 // `storage/framework/defaults/resources/views/coming-soon.stx`. The
