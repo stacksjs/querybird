@@ -93,7 +93,7 @@ function show(tab) {
   // Set first: the editor reports the new text at once, and it belongs to the new tab.
   shown = tab.id
   shellStore.inspected.set(null)
-  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
+  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'export': () => exportResult() })
   if (!sessions.has(tab.id)) {
     const session = new QuerySession(agent, workspaceStore.connection().uuid, tab.id, (changed, what) => {
       if (changed === sessions.get(shown))

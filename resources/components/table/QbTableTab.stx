@@ -1,5 +1,7 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
+import { formatSql } from '../../../app/QueryBird/sql/format'
+import { selectSql } from '../../../app/QueryBird/sql/select'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, gridColumns } from '../../functions/cell-format'
 import { exportMenu } from '../../functions/export-result'
@@ -57,7 +59,7 @@ function show(tab, phase, catalog) {
     leave()
     shown = tab.id
     shellStore.inspected.set(null)
-    Object.assign(shellStore.actions, { 'filter': () => startFilter(), 'stop': () => sessions.get(shown)?.stop(), 'refresh': () => refresh(), 'export': () => exportMenu(sessions.get(shown)?.table.name ?? 'table', { page: sessions.get(shown).page }) })
+    Object.assign(shellStore.actions, { 'filter': () => startFilter(), 'stop': () => sessions.get(shown)?.stop(), 'refresh': () => refresh(), 'as-query': () => openAsQuery(), 'export': () => exportMenu(sessions.get(shown)?.table.name ?? 'table', { page: sessions.get(shown).page }) })
     draw(sessions.get(tab.id))
   }
   const table = workspaceStore.tableOf(tab.target)
@@ -235,6 +237,15 @@ function resetColumns() {
   workspaceStore.saveColumns(session.table, [])
 }
 
+function openAsQuery() {
+  const session = sessions.get(shown)
+  if (!session)
+    return
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  const sql = formatSql(`${selectSql(session.page, dialect)}\nLIMIT 300;`, dialect)
+  workspaceStore.newQuery(sql)
+}
+
 // The filter being written.
 const OPERATORS = [['=', 'is'], ['!=', 'is not'], ['contains', 'contains'], ['not contains', 'does not contain'], ['starts with', 'starts with'], ['ends with', 'ends with'], ['<', 'is less than'], ['<=', 'is at most'], ['>', 'is more than'], ['>=', 'is at least'], ['between', 'is between'], ['in', 'is one of'], ['is null', 'is NULL'], ['is not null', 'is not NULL']]
 const WORDS = Object.fromEntries(OPERATORS)
@@ -308,6 +319,7 @@ function applyByHand() {
     <button :show="!adding() && !byHand()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
     <button :show="!adding() && !byHand() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
     <span class="flex-1"></span>
+    <button type="button" class="qb-quiet" title="Open this view as a SQL query" @click="openAsQuery()"><span class="i-hugeicons-source-code" aria-hidden="true"></span>Open SQL</button>
     <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
   </div>
   <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span><span class="flex-1"></span><button type="button" class="qb-button" @click="refresh()">Try Again</button></div>
