@@ -31,6 +31,7 @@ export class TableSession {
   ms = 0
   problem = ''
   private request: AbortController | undefined
+  private countRequest: AbortController | undefined
   /** Each question gets a number, so an answer to an earlier one is dropped. */
   private turn = 0
 
@@ -66,6 +67,7 @@ export class TableSession {
 
   async reload(): Promise<void> {
     this.request?.abort()
+    this.countRequest?.abort()
     this.complete = false
     this.total = null
     await this.load(0)
@@ -85,6 +87,7 @@ export class TableSession {
 
   stop(): void {
     this.request?.abort()
+    this.countRequest?.abort()
     this.loading = false
     this.events.onState(this)
   }
@@ -137,9 +140,11 @@ export class TableSession {
   /** Counting is a courtesy: without an answer the server's own estimate stands. */
   private async count(): Promise<void> {
     const turn = this.turn
+    this.countRequest?.abort()
+    const controller = this.countRequest = new AbortController()
     try {
-      const { count } = await this.agent.post<{ count: string | null }>(`/connections/${this.connection}/count`, this.page)
-      if (turn === this.turn && count !== null)
+      const { count } = await this.agent.post<{ count: string | null }>(`/connections/${this.connection}/count`, this.page, controller.signal)
+      if (turn === this.turn && !controller.signal.aborted && count !== null)
         this.total = Number(count)
     }
     catch { /* The rows are here; how many there are is not worth a complaint. */ }

@@ -68,9 +68,59 @@ describe('a table being looked at', () => {
     expect(keyOf({ indexes: [{ ...unique, partial: true, columns: ['id'] }] })).toEqual([])
     expect(keyOf({ rowid: 'rowid' })).toEqual(['rowid'])
   })
+
+  test('aborts an in-flight count request when stopped or reloaded', async () => {
+    let capturedSignal: AbortSignal | undefined
+    const pendingCount = Promise.withResolvers<{ count: string | null }>()
+    const customAgent = {
+      async stream(_path: string, _body: Record<string, unknown>, onLine: (line: StreamLine) => void) {
+        for (const line of page(PAGE))
+          onLine(line)
+      },
+      post(_path: string, _body: Record<string, unknown>, signal?: AbortSignal) {
+        capturedSignal = signal
+        return pendingCount.promise
+      },
+    } as unknown as Agent
+    const session = new TableSession(customAgent, 'c', table, { filters: [], sorts: [], where: '' }, quiet)
+    const loading = session.reload()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(capturedSignal?.aborted).toBe(false)
+    session.stop()
+    expect(capturedSignal?.aborted).toBe(true)
+    pendingCount.resolve({ count: '999' })
+    await loading
+    expect(session.total).toBeNull()
+  })
 })
 
 describe('a query tab', () => {
+  test('emits incremental row batches while streaming large results', async () => {
+    const events: string[] = []
+    const appended: number[] = []
+    const streamingAgent = {
+      async stream(_path: string, _body: Record<string, unknown>, onLine: (line: StreamLine) => void) {
+        onLine({ t: 'statement', index: 0, start: 0, end: 8, sql: 'SELECT 1' })
+        onLine({ t: 'columns', columns: [{ name: 'id', type: 'int', kind: 'number' }] })
+        onLine({ t: 'rows', rows: [['1'], ['2']] })
+        await Bun.sleep(25)
+        onLine({ t: 'rows', rows: [['3'], ['4'], ['5']] })
+        await Bun.sleep(25)
+        onLine({ t: 'done', rows: 5, affected: null, ms: 4, more: false })
+        onLine({ t: 'end', transaction: false })
+      },
+    } as unknown as Agent
+    const session = new QuerySession(streamingAgent, 'c', 't', (_s, what, batch) => {
+      events.push(what)
+      if (batch)
+        appended.push(batch.rows.length)
+    })
+    await session.run('SELECT 1', 0, 1000)
+    expect(events).toContain('more')
+    expect(appended).toEqual([3])
+    expect(session.results[0]!.rows.length).toBe(5)
+  })
   test('one result for each statement, and mistakes shown where they are in the editor', async () => {
     const { agent } = fakeAgent([() => [
       { t: 'statement', index: 0, start: 0, end: 8, sql: 'SELECT 1' }, ...page(1), { t: 'statement', index: 1, start: 10, end: 18, sql: 'SELECT x' }, { t: 'error', message: 'nope', offset: 7, ms: 1 }, { t: 'end', transaction: true },

@@ -69,9 +69,13 @@ export const agent = {
         break
       const lines = (rest + value).split('\n')
       rest = lines.pop()!
-      for (const line of lines)
-        onLine(JSON.parse(line) as StreamLine)
+      for (const line of lines) {
+        if (line)
+          onLine(JSON.parse(line) as StreamLine)
+      }
     }
+    if (rest.trim())
+      onLine(JSON.parse(rest) as StreamLine)
   },
 }
 

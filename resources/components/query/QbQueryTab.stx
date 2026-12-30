@@ -38,6 +38,8 @@ const pane = state('results')
 let startedAt = 0
 let ticker
 let hasDiagnostics = false
+let lastResultColumnsKey = ''
+let cellMetaInstalled = false
 
 function setEditorDiagnostics(items) {
   if (!items.length && !hasDiagnostics)
@@ -125,9 +127,16 @@ function show(tab) {
   planError.set('')
   pane.set('results')
   if (!sessions.has(tab.id)) {
-    const session = new QuerySession(agent, workspaceStore.connection().uuid, tab.id, (changed, what) => {
-      if (changed === sessions.get(shown))
-        report(changed, what === 'rows')
+    const session = new QuerySession(agent, workspaceStore.connection().uuid, tab.id, (changed, what, batch) => {
+      if (changed !== sessions.get(shown))
+        return
+      if (what === 'more' && batch) {
+        if (which() === batch.index && pane() === 'results')
+          grid()?.appendRows(batch.rows)
+        status(changed)
+        return
+      }
+      report(changed, what === 'rows')
     })
     sessions.set(tab.id, session)
   }
@@ -178,9 +187,18 @@ function pick(index, byHand = false) {
   shellStore.inspected.set(null)
   nextTick(() => {
     const api = grid()
-    api?.setCellMeta(cellMeta(new Map()))
-    api?.setColumns(gridColumns(columns))
-    api?.setRows(rows)
+    if (!api)
+      return
+    if (!cellMetaInstalled) {
+      api.setCellMeta(cellMeta(new Map()))
+      cellMetaInstalled = true
+    }
+    const colsKey = columns.map(col => `${col.name}:${col.kind}`).join('\0')
+    if (colsKey !== lastResultColumnsKey) {
+      api.setColumns(gridColumns(columns))
+      lastResultColumnsKey = colsKey
+    }
+    api.setRows(rows)
   })
   if (session)
     status(session)

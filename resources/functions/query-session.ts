@@ -16,6 +16,11 @@ export interface QueryResult {
 
 export interface Write { sql: string, everyRow: boolean }
 
+export interface QueryRowBatch {
+  index: number
+  rows: Cell[][]
+}
+
 /** What a query tab has run, and what it is running. Rows stay out of signals, as in a table's session. */
 export class QuerySession {
   results: QueryResult[] = []
@@ -26,7 +31,7 @@ export class QuerySession {
   transaction = false
   private request: AbortController | undefined
 
-  constructor(private readonly agent: Agent, readonly connection: string, readonly tab: string, private readonly onChange: (session: QuerySession, what: 'state' | 'rows') => void) {}
+  constructor(private readonly agent: Agent, readonly connection: string, readonly tab: string, private readonly onChange: (session: QuerySession, what: 'state' | 'rows' | 'more', batch?: QueryRowBatch) => void) {}
 
   /** Runs a script that starts at `base` in the editor, so a mistake can be shown in place. */
   async run(sql: string, base: number, limit: number | null, confirmed = false): Promise<void> {
@@ -40,7 +45,40 @@ export class QuerySession {
       this.results = []
     const results: QueryResult[] = []
     let start = base
+    let paintedIndex = -1
+    let pendingRows: Cell[][] = []
+    let pendingFrame = 0
     const latest = (): QueryResult => results.at(-1) ?? results[results.push(empty(sql)) - 1]!
+    const flushPending = (): void => {
+      pendingFrame = 0
+      if (!pendingRows.length)
+        return
+      const index = results.length - 1
+      const batch = pendingRows
+      pendingRows = []
+      if (paintedIndex !== index) {
+        paintedIndex = index
+        this.results = results
+        this.onChange(this, 'rows')
+      }
+      else {
+        this.onChange(this, 'more', { index, rows: batch })
+      }
+    }
+    const scheduleFlush = (): void => {
+      if (pendingFrame)
+        return
+      if (typeof requestAnimationFrame === 'function')
+        pendingFrame = requestAnimationFrame(flushPending)
+      else
+        flushPending()
+    }
+    const cancelFlush = (): void => {
+      if (pendingFrame && typeof cancelAnimationFrame === 'function')
+        cancelAnimationFrame(pendingFrame)
+      pendingFrame = 0
+      pendingRows = []
+    }
     this.onChange(this, 'state')
     this.request = new AbortController()
     try {
@@ -52,6 +90,7 @@ export class QuerySession {
           this.refused = line.reason
         }
         else if (line.t === 'statement') {
+          cancelFlush()
           results.push(empty(line.sql))
           this.results = results
           start = base + line.start
@@ -60,14 +99,22 @@ export class QuerySession {
           latest().columns = line.columns
         }
         else if (line.t === 'rows') {
-          for (const row of line.rows)
-            latest().rows.push(row)
+          const target = latest().rows
+          for (let i = 0; i < line.rows.length; i++) {
+            const row = line.rows[i]!
+            target.push(row)
+            pendingRows.push(row)
+          }
+          scheduleFlush()
         }
         else if (line.t === 'done') {
+          cancelFlush()
           Object.assign(latest(), { affected: line.affected, ms: line.ms, more: line.more })
+          paintedIndex = results.length - 1
           this.onChange(this, 'rows')
         }
         else if (line.t === 'error') {
+          cancelFlush()
           this.results = results
           Object.assign(latest(), { ms: line.ms, problem: { message: line.message, code: line.code, stopped: line.cancelled, ...(line.offset === undefined ? {} : { offset: start + line.offset }) } })
         }
@@ -77,9 +124,11 @@ export class QuerySession {
       }, this.request.signal)
     }
     catch (error) {
+      cancelFlush()
       this.results = results
       latest().problem = { message: (error as Error).message }
     }
+    cancelFlush()
     this.running = false
     this.onChange(this, 'rows')
   }

@@ -15,11 +15,33 @@ import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 /** One grid serves every table tab: the rows of the tab in front are handed to it. */
+const MAX_WARM_SESSIONS = 8
 const grid = () => componentApi('qb-rows')
 const sessions = new Map()
 const lastRow = new Map()
 let shown = ''
 let reinspectRowIndex = -1
+let drawnSchemaKey = ''
+let drawnSortKey = ''
+
+function touchSession(id) {
+  const existing = sessions.get(id)
+  if (!existing)
+    return
+  // Refresh insertion order so the 8 most recently used tabs stay warm in RAM.
+  sessions.delete(id)
+  sessions.set(id, existing)
+  if (sessions.size <= MAX_WARM_SESSIONS)
+    return
+  for (const [oldId, oldSession] of sessions) {
+    if (oldId === shown || oldId === id)
+      continue
+    oldSession.stop()
+    sessions.delete(oldId)
+    if (sessions.size <= MAX_WARM_SESSIONS)
+      break
+  }
+}
 
 const ready = state(false)
 const query = state({ filters: [], sorts: [], where: '', revealedColumns: [] })
@@ -95,6 +117,7 @@ function show(tab, phase, catalog) {
       },
     })
     draw(sessions.get(tab.id))
+    touchSession(tab.id)
   }
   const table = workspaceStore.tableOf(tab.target)
   missing.set(phase === 'open' && Boolean(catalog) && !table)
@@ -120,7 +143,8 @@ function show(tab, phase, catalog) {
     onState: changed => changed === sessions.get(shown) && report(changed),
   })
   sessions.set(tab.id, session)
-  draw(session)
+  touchSession(tab.id)
+  report(session)
   void session.reload()
 }
 
@@ -159,22 +183,37 @@ function draw(session) {
   const api = grid()
   if (!api)
     return
-  const links = buildLinks(session)
-  const place = name => String(session.columns.findIndex(column => column.name === name))
-  api.setCellMeta(cellMeta(links))
-  api.setColumns(gridColumns(session?.columns ?? []))
-  if (session?.columns.length) {
-    const saved = workspaceStore.columnsOf(session.table).filter(({ key }) => place(key) !== '-1')
-    if (saved.length)
-      api.setColumnState(saved.map(column => ({ ...column, key: place(column.key) })))
-    api.setSort(session.query.sorts.map(({ column, direction }) => ({ key: place(column), direction })))
+  const sessionCols = session?.columns ?? []
+  const schemaKey = session
+    ? `${session.connection}:${session.table.schema}:${session.table.name}:${sessionCols.map(c => `${c.name}:${c.kind}`).join(',')}`
+    : ''
+  if (schemaKey !== drawnSchemaKey) {
+    drawnSchemaKey = schemaKey
+    drawnSortKey = ''
+    const links = buildLinks(session)
+    api.setCellMeta(cellMeta(links))
+    api.setColumns(gridColumns(sessionCols))
+    if (session && sessionCols.length) {
+      const colPlace = new Map(sessionCols.map((col, idx) => [col.name, String(idx)]))
+      const saved = workspaceStore.columnsOf(session.table).filter(({ key }) => colPlace.has(key))
+      if (saved.length)
+        api.setColumnState(saved.map(column => ({ ...column, key: colPlace.get(column.key) })))
+    }
+  }
+  if (session && sessionCols.length) {
+    const sortKey = session.query.sorts.map(({ column, direction }) => `${column}:${direction}`).join(',')
+    if (sortKey !== drawnSortKey) {
+      drawnSortKey = sortKey
+      const colPlace = new Map(sessionCols.map((col, idx) => [col.name, String(idx)]))
+      api.setSort(session.query.sorts.filter(({ column }) => colPlace.has(column)).map(({ column, direction }) => ({ key: colPlace.get(column), direction })))
+    }
   }
   api.setRows(session?.rows ?? [])
   rowCount.set(session?.rows.length ?? 0)
   const row = lastRow.get(shown)
   if (row > 0 && row < (session?.rows.length ?? 0))
     api.scrollToRow(row)
-  columns.set(session?.columns ?? [])
+  columns.set(sessionCols)
   report(session)
 }
 
