@@ -1,0 +1,165 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const tableName = derived(() => workspaceStore.activeTab()?.target?.name ?? '')
+const tableMeta = derived(() => workspaceStore.tableOf(workspaceStore.activeTab()?.target))
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+
+const indexName = state('')
+const pkName = state('')
+const pkValue = state('')
+const pkType = state('S')
+const skName = state('')
+const skOp = state('=')
+const skValue = state('')
+const skType = state('S')
+const limit = state('50')
+
+const items = state([])
+const meta = state(null)
+const loading = state(false)
+const problem = state('')
+const confirmScan = state(false)
+const newItemJson = state('{\n  \n}')
+const editing = state(false)
+
+effect(() => {
+  const tbl = tableMeta()
+  if (tbl) {
+    pkName.set(tbl.primaryKey[0] ?? '')
+    skName.set(tbl.primaryKey[1] ?? '')
+    items.set([])
+    meta.set(null)
+    problem.set('')
+    confirmScan.set(false)
+  }
+})
+
+async function runQuery(allowFullScan = false) {
+  const id = workspaceStore.connection()?.uuid
+  const table = tableName()
+  if (!id || !table)
+    return
+  loading.set(true)
+  problem.set('')
+  confirmScan.set(false)
+  try {
+    const res = await agent.post(`/connections/${id}/dynamo/query`, {
+      table,
+      ...(indexName() ? { indexName: indexName() } : {}),
+      ...(pkName().trim() && pkValue().trim() ? { partitionKey: { name: pkName().trim(), value: pkValue().trim(), type: pkType() } } : {}),
+      ...(skName().trim() && skValue().trim() ? { sortKey: { name: skName().trim(), op: skOp(), value: skValue().trim(), type: skType() } } : {}),
+      limit: Number(limit()) || 50,
+      allowFullScan,
+    })
+    items.set(res.items ?? [])
+    meta.set(res)
+  }
+  catch (error) {
+    if (error.detail?.code === 'FULL_SCAN_WARNING')
+      confirmScan.set(true)
+    else
+      problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+async function putItem() {
+  const id = workspaceStore.connection()?.uuid
+  const table = tableName()
+  if (!id || !table)
+    return
+  problem.set('')
+  try {
+    const parsed = JSON.parse(newItemJson())
+    await agent.post(`/connections/${id}/dynamo/write`, { table, item: parsed })
+    editing.set(false)
+    shellStore.say('Item saved.')
+    await runQuery(Boolean(meta()?.isFullScan))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+async function deleteItem(item) {
+  const id = workspaceStore.connection()?.uuid
+  const table = tableName()
+  const keyCols = tableMeta()?.primaryKey ?? []
+  if (!id || !table || !keyCols.length)
+    return
+  const key = {}
+  for (const col of keyCols)
+    key[col] = item[col]
+  try {
+    await agent.post(`/connections/${id}/dynamo/write`, { op: 'delete', table, key })
+    items.set(items().filter(i => i !== item))
+    shellStore.say('Item deleted.')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+</script>
+
+<section class="qb-scroll-pane" aria-label="DynamoDB items">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2 :text="tableName() || 'DynamoDB'"></h2>
+        <p class="qb-hint">Query by Partition/Sort key or secondary index. Full scans ask before running.</p>
+      </div>
+      <span class="flex-1"></span>
+      <button :if="isWritable()" type="button" class="qb-button" @click="editing.set(!editing())" :text="editing() ? 'Hide Editor' : 'Put Item'"></button>
+    </div>
+
+    <form class="qb-filter-form" @submit.prevent="runQuery(false)">
+      <select x-model="indexName" aria-label="Index">
+        <option value="">Primary Table</option>
+        <option :for="idx in tableMeta()?.indexes ?? []" :key="idx.name" :value="idx.name">{{ idx.name }}</option>
+      </select>
+      <input type="text" x-model="pkName" placeholder="Partition key" style="width: 8rem">
+      <input type="text" x-model="pkValue" placeholder="Partition value">
+      <select x-model="pkType" style="width: 4.5rem"><option value="S">S</option><option value="N">N</option></select>
+      <input type="text" x-model="skName" placeholder="Sort key (opt)" style="width: 8rem">
+      <select x-model="skOp" style="width: 6.5rem"><option value="=">=</option><option value="begins_with">begins_with</option><option value="<">&lt;</option><option value="<=">&lt;=</option><option value=">">&gt;</option><option value=">=">&gt;=</option></select>
+      <input type="text" x-model="skValue" placeholder="Sort value">
+      <input type="text" inputmode="numeric" x-model="limit" style="width: 4.5rem" aria-label="Limit">
+      <button type="submit" class="qb-button" data-kind="main" :disabled="loading()" :text="loading() ? 'Querying…' : 'Query'"></button>
+    </form>
+
+    <div :if="confirmScan()" class="qb-notice" data-kind="warning" role="alertdialog">
+      <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+      <span class="qb-notice-text">No Partition Key was provided. Running a full table scan reads every item up to the limit and consumes read capacity.</span>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="confirmScan.set(false)">Cancel</button>
+      <button type="button" class="qb-button" data-kind="main" @click="runQuery(true)">Run Full Scan</button>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+
+    <form :if="editing() && isWritable()" class="qb-review-card" @submit.prevent="putItem()">
+      <strong>Put DynamoDB Item (JSON)</strong>
+      <textarea class="qb-sql-preview" rows="7" :value="newItemJson()" @input="newItemJson.set($event.target.value)"></textarea>
+      <div class="qb-dialog-buttons">
+        <span class="flex-1"></span>
+        <button type="button" class="qb-button" @click="editing.set(false)">Cancel</button>
+        <button type="submit" class="qb-button" data-kind="main">Save Item</button>
+      </div>
+    </form>
+
+    <p :if="meta()" class="qb-hint" :text="meta().count + ' item(s) returned · ' + meta().scannedCount + ' scanned' + (meta().isFullScan ? ' (Full Scan)' : ' (Indexed Query)')"></p>
+
+    <div :for="(item, idx) in items()" :key="idx" class="qb-review-card">
+      <div class="qb-structure-head">
+        <strong :text="'Item ' + (idx + 1)"></strong>
+        <span class="flex-1"></span>
+        <button :if="isWritable()" type="button" class="qb-quiet" @click="newItemJson.set(JSON.stringify(item, null, 2)); editing.set(true)">Edit</button>
+        <button :if="isWritable()" type="button" class="qb-quiet" @click="deleteItem(item)">Delete</button>
+      </div>
+      <pre class="qb-sql-preview" :text="JSON.stringify(item, null, 2)"></pre>
+    </div>
+  </div>
+</section>

@@ -12,7 +12,7 @@ export interface TableTarget { schema: string, name: string }
 export type ProjectViewKind = 'migrations' | 'queue' | 'slow-queries' | 'audit'
 export interface WorkTab {
   id: string
-  kind: 'table' | 'query' | 'structure' | 'processes' | ProjectViewKind
+  kind: 'table' | 'query' | 'structure' | 'processes' | 'key' | 'item' | ProjectViewKind
   title: string
   target?: TableTarget
   preview?: boolean
@@ -82,7 +82,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     about.set(saved.about)
     catalog.set(saved.catalog)
     connection.set(chosen)
-    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
+    tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure' || kind === 'key' || kind === 'item') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
     // Before connecting, so a table picked in the meantime stays in front.
     active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
     await connect(turn)
@@ -157,14 +157,16 @@ export const workspaceStore = defineStore('qb-workspace', () => {
 
   /** A look takes the place of the look before it. `keep` makes a tab that stays. */
   function openTable(target: TableTarget, keep = false, look: Partial<TableQuery> = {}): void {
-    const existing = Object.keys(look).length ? undefined : tabs().find(tab => tab.kind === 'table' && tab.target && viewKey(tab.target) === viewKey(target))
+    const engine = connection()?.engine
+    const tabKind: WorkTab['kind'] = engine === 'redis' ? 'key' : engine === 'dynamodb' ? 'item' : 'table'
+    const existing = Object.keys(look).length ? undefined : tabs().find(tab => tab.kind === tabKind && tab.target && viewKey(tab.target) === viewKey(target))
     if (existing) {
       if (keep)
         keepTab(existing.id)
       active.set(existing.id)
       return
     }
-    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'table', title: target.name, target: { schema: target.schema, name: target.name }, preview: !keep }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: tabKind, title: target.name, target: { schema: target.schema, name: target.name }, preview: !keep }
     looks[tab.id] = look
     const before = tabs().findIndex(other => other.preview)
     tabs.set(before < 0 || keep ? [...tabs(), tab] : tabs().map((other, index) => index === before ? tab : other))

@@ -1,0 +1,194 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const pattern = state('*')
+const cursor = state('0')
+const keys = state([])
+const loading = state(false)
+const problem = state('')
+const selected = state(null)
+const editValue = state('')
+const editTtl = state('')
+const saving = state(false)
+
+const newKey = state('')
+const newType = state('string')
+const newValue = state('')
+const newTtl = state('')
+
+const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+
+async function scan(reset = true) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  loading.set(true)
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/redis/scan`, {
+      pattern: pattern().trim() || '*',
+      cursor: reset ? '0' : cursor(),
+      count: 100,
+    })
+    cursor.set(res.cursor)
+    keys.set(reset ? res.keys : [...keys(), ...res.keys])
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+async function inspectKey(keyName) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  problem.set('')
+  try {
+    const detail = await agent.post(`/connections/${id}/redis/get`, { key: keyName })
+    selected.set(detail)
+    editValue.set(typeof detail.value === 'string' ? detail.value : JSON.stringify(detail.value ?? '', null, 2))
+    editTtl.set(detail.ttl >= 0 ? String(detail.ttl) : '')
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+async function saveKey() {
+  const id = workspaceStore.connection()?.uuid
+  const current = selected()
+  if (!id || !current || saving())
+    return
+  saving.set(true)
+  problem.set('')
+  try {
+    const parsedVal = current.type === 'string' ? editValue() : JSON.parse(editValue())
+    await agent.post(`/connections/${id}/redis/write`, {
+      key: current.key,
+      type: current.type,
+      value: parsedVal,
+      ttl: editTtl().trim() === '' ? -1 : Number(editTtl()),
+    })
+    shellStore.say(`Saved ${current.key}.`)
+    await inspectKey(current.key)
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  saving.set(false)
+}
+
+async function deleteKey(keyName) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  try {
+    await agent.post(`/connections/${id}/redis/write`, { op: 'delete', key: keyName })
+    if (selected()?.key === keyName)
+      selected.set(null)
+    keys.set(keys().filter(k => k.key !== keyName))
+    shellStore.say(`Deleted ${keyName}.`)
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+async function createKey() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || !newKey().trim())
+    return
+  problem.set('')
+  try {
+    const val = newType() === 'string' ? newValue() : JSON.parse(newValue() || (newType() === 'hash' ? '{}' : '[]'))
+    await agent.post(`/connections/${id}/redis/write`, {
+      key: newKey().trim(),
+      type: newType(),
+      value: val,
+      ttl: newTtl().trim() === '' ? null : Number(newTtl()),
+    })
+    const created = newKey().trim()
+    newKey.set('')
+    newValue.set('')
+    newTtl.set('')
+    await scan(true)
+    await inspectKey(created)
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+effect(() => {
+  if (workspaceStore.activeTab()?.kind === 'key')
+    void scan(true)
+})
+</script>
+
+<section class="qb-scroll-pane" aria-label="Redis keys">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <div>
+        <h2>Redis Keyspace</h2>
+        <p class="qb-hint">Scanned incrementally with <code>SCAN</code> (never <code>KEYS</code>).</p>
+      </div>
+      <span class="flex-1"></span>
+      <form class="qb-filter-form" @submit.prevent="scan(true)">
+        <input type="text" x-model="pattern" placeholder="Pattern (e.g. user:*)" aria-label="Key pattern">
+        <button type="submit" class="qb-button" data-kind="main" :disabled="loading()" :text="loading() ? 'Scanning…' : 'Scan'"></button>
+        <button :if="cursor() !== '0'" type="button" class="qb-button" :disabled="loading()" @click="scan(false)">Load More</button>
+      </form>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+
+    <div :if="selected()" class="qb-review-card">
+      <div class="qb-structure-head">
+        <strong :text="selected().key"></strong>
+        <span class="qb-tag" :text="selected().type"></span>
+        <span class="qb-hint" :text="selected().ttl < 0 ? 'No expiry' : 'TTL ' + selected().ttl + ' s'"></span>
+        <span :if="selected().memoryBytes" class="qb-hint" :text="selected().memoryBytes + ' B'"></span>
+        <span class="flex-1"></span>
+        <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="deleteKey(selected().key)">Delete Key</button>
+      </div>
+      <textarea class="qb-sql-preview" rows="8" :readonly="!isWritable()" :value="editValue()" @input="editValue.set($event.target.value)"></textarea>
+      <div :if="isWritable()" class="qb-filter-form">
+        <label class="qb-check-inline">TTL (seconds, blank = persist)
+          <input type="text" inputmode="numeric" x-model="editTtl" style="width: 8rem">
+        </label>
+        <span class="flex-1"></span>
+        <button type="button" class="qb-button" data-kind="main" :disabled="saving()" @click="saveKey()" :text="saving() ? 'Saving…' : 'Save Key'"></button>
+      </div>
+    </div>
+
+    <form :if="isWritable()" class="qb-filter-form" @submit.prevent="createKey()">
+      <input type="text" x-model="newKey" placeholder="New key name">
+      <select x-model="newType">
+        <option value="string">string</option>
+        <option value="hash">hash (JSON)</option>
+        <option value="list">list (JSON)</option>
+        <option value="set">set (JSON)</option>
+        <option value="zset">zset (JSON)</option>
+      </select>
+      <input type="text" x-model="newValue" placeholder="Value or JSON">
+      <input type="text" inputmode="numeric" x-model="newTtl" placeholder="TTL (s)" style="width: 6rem">
+      <button type="submit" class="qb-button">Add Key</button>
+    </form>
+
+    <table :if="keys().length" class="qb-meta-table">
+      <thead><tr><th>Key</th><th>Type</th><th>TTL</th><th></th></tr></thead>
+      <tbody>
+        <tr :for="entry in keys()" :key="entry.key">
+          <td><button type="button" class="qb-link" @click="inspectKey(entry.key)" :text="entry.key"></button></td>
+          <td><code :text="entry.type"></code></td>
+          <td :text="entry.ttl < 0 ? '∞' : entry.ttl + ' s'"></td>
+          <td><button type="button" class="qb-quiet" @click="inspectKey(entry.key)">Inspect</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <p :if="!keys().length && !loading()" class="qb-hint">No keys matched this scan.</p>
+  </div>
+</section>
