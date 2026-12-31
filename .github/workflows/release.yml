@@ -83,6 +83,7 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Setup Pantry
+        id: signing
         uses: pantry-pm/pantry/packages/action@e9b3c9baf80a75c2650f0bb5dbf509158d874811 # v0.11.240
         with:
           install: 'false'
@@ -100,6 +101,10 @@ jobs:
           APP_URL: https://querybird.org
           VERSION: ${{ needs.prepare.outputs.version }}
           TARGET: ${{ matrix.target }}
+          DESKTOP_SIGNING_IDENTITY: ${{ steps.signing.outputs.apple-signing-identity }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           bun scripts/desktop.ts build:desktop --target "$TARGET"
@@ -108,13 +113,43 @@ jobs:
           ls -la "$OUT_DIR"
 
           if [[ "$TARGET" == darwin-* ]]; then
-            tar -czf "release-assets/QueryBird-${VERSION}-${TARGET}.tar.gz" -C "$OUT_DIR" QueryBird.app
+            APP="$OUT_DIR/QueryBird.app"
+            DMG="release-assets/QueryBird-${VERSION}-${TARGET}.dmg"
+
+            if [[ -n "${DESKTOP_SIGNING_IDENTITY:-}" ]]; then
+              codesign --force --deep --options runtime --timestamp --sign "$DESKTOP_SIGNING_IDENTITY" "$APP"
+              codesign --verify --deep --strict "$APP"
+            fi
+
             hdiutil create \
               -volname "QueryBird" \
-              -srcfolder "$OUT_DIR/QueryBird.app" \
+              -srcfolder "$APP" \
               -ov \
               -format UDZO \
-              "release-assets/QueryBird-${VERSION}-${TARGET}.dmg"
+              "$DMG"
+
+            if [[ -n "${DESKTOP_SIGNING_IDENTITY:-}" ]]; then
+              codesign --force --timestamp --sign "$DESKTOP_SIGNING_IDENTITY" "$DMG"
+            fi
+
+            if [[ -n "${DESKTOP_SIGNING_IDENTITY:-}" && -n "${APP_STORE_CONNECT_API_KEY_ID:-}" && -n "${APP_STORE_CONNECT_ISSUER_ID:-}" && -n "${APP_STORE_CONNECT_PRIVATE_KEY:-}" ]]; then
+              KEY_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/asc-notary-XXXXXX.p8")"
+              chmod 600 "$KEY_FILE"
+              trap 'rm -f "$KEY_FILE"' EXIT
+              printf '%s\n' "$APP_STORE_CONNECT_PRIVATE_KEY" > "$KEY_FILE"
+              xcrun notarytool submit "$DMG" \
+                --key "$KEY_FILE" \
+                --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+                --issuer "$APP_STORE_CONNECT_ISSUER_ID" \
+                --wait
+              xcrun stapler staple "$DMG"
+              xcrun stapler validate "$DMG"
+              xcrun stapler staple "$APP"
+              xcrun stapler validate "$APP"
+              spctl --assess --type execute --verbose "$APP"
+            fi
+
+            tar -czf "release-assets/QueryBird-${VERSION}-${TARGET}.tar.gz" -C "$OUT_DIR" QueryBird.app
           elif [[ "$TARGET" == linux-* ]]; then
             tar -czf "release-assets/QueryBird-${VERSION}-${TARGET}.tar.gz" -C "$OUT_DIR" .
           else

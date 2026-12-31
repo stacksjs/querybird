@@ -9,6 +9,7 @@ export default {
   webview: {
     appName: 'QueryBird',
     appId: 'org.querybird.app',
+    publisher: 'Stacks.js, Inc.',
     description: 'A database app that understands your Stacks models.',
     homepage: productionOrigin(),
     // 1024 pixels square; the build makes each platform's icon (.icns/.ico/.png) from it.
@@ -39,6 +40,20 @@ export default {
       database: { filename: 'querybird.sqlite', migrations: 'database/desktop' },
     },
     urlSchemes: ['querybird'],
+    appStore: {
+      teamId: '3JJRNQW6B7',
+      bundleId: 'com.stacksjs.querybird',
+      testflightGroups: ['Internal Testers'],
+      testers: ['chris@stacksjs.com', 'chrisbreuer93@gmail.com'],
+    },
+    macos: {
+      minimumSystemVersion: '13.0',
+      category: 'public.app-category.developer-tools',
+      infoPlist: {
+        ITSAppUsesNonExemptEncryption: false,
+        NSHumanReadableCopyright: 'QueryBird. MIT licensed.',
+      },
+    },
     linux: { categories: ['Development', 'Database'] },
   },
 } satisfies DesktopConfig
