@@ -277,7 +277,7 @@ export const PRICING_CARDS = PLANS.map(plan => ({
   interval: plan.interval,
   summary: plan.summary,
   features: plan.features,
-  ctaLabel: plan.priceCents === 0 ? 'Download Free' : 'Checkout opens soon',
+  ctaLabel: plan.priceCents === 0 ? 'Download Free' : plan.id === 'lifetime' ? 'Buy Lifetime' : 'Buy Pro',
 }))
 
 /** Pre-highlighted static hero & explorer markup computed once at module load for sub-millisecond SSR. */

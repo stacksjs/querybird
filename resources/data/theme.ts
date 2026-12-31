@@ -126,7 +126,11 @@ export const siteBootScript = compactScript(`(() => {
       const out = form.querySelector('[data-qb-license-result]')
       const val = String(input && input.value || '').trim().toUpperCase()
       if (!out) return
-      if (/^QBPRO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(val)) {
+      if (/^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){4}$/.test(val)) {
+        out.textContent = 'Valid QueryBird license key format. Paste it into QueryBird Settings -> License to activate this device.'
+        out.setAttribute('data-tone', 'ok')
+      }
+      else if (/^QBPRO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(val)) {
         out.textContent = 'Valid QueryBird Pro key format (2 devices, 12 months of updates). Paste it into QueryBird Settings -> License.'
         out.setAttribute('data-tone', 'ok')
       }
@@ -135,11 +139,137 @@ export const siteBootScript = compactScript(`(() => {
         out.setAttribute('data-tone', 'ok')
       }
       else {
-        out.textContent = 'Key should match QBPRO-XXXX-XXXX-XXXX or QBLIFE-XXXX-XXXX-XXXX.'
+        out.textContent = 'Key should match XXXX-XXXX-XXXX-XXXX-XXXX or QBPRO-XXXX-XXXX-XXXX.'
         out.setAttribute('data-tone', 'error')
       }
     })
   })
+
+  // Progressive Stripe Checkout trigger on /pricing
+  const checkoutButtons = document.querySelectorAll('[data-qb-checkout]')
+  if (checkoutButtons.length > 0) {
+    const status = document.querySelector('[data-qb-checkout-status]')
+    checkoutButtons.forEach((button) => {
+      button.addEventListener('click', async () => {
+        const plan = button.getAttribute('data-qb-checkout') || ''
+        checkoutButtons.forEach((b) => { b.disabled = true })
+        if (status) {
+          status.textContent = 'Opening Stripe Checkout...'
+          status.setAttribute('data-tone', 'info')
+        }
+        try {
+          const res = await fetch('/api/checkout', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+            body: JSON.stringify({ plan }),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (res.ok && data.url) {
+            location.assign(data.url)
+            return
+          }
+          if (status) {
+            status.textContent = data.error || 'Could not start Stripe Checkout right now. Please try again.'
+            status.setAttribute('data-tone', 'error')
+          }
+        }
+        catch {
+          if (status) {
+            status.textContent = 'Network error while starting checkout. Please try again.'
+            status.setAttribute('data-tone', 'error')
+          }
+        }
+        checkoutButtons.forEach((b) => { b.disabled = false })
+      })
+    })
+  }
+
+  // Progressive license resend form on /account
+  document.querySelectorAll('[data-qb-license-resend]').forEach((form) => {
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault()
+      const input = form.querySelector('input[name="email"]')
+      const out = form.querySelector('[data-qb-resend-result]')
+      const submitBtn = form.querySelector('button[type="submit"]')
+      const email = String(input && input.value || '').trim()
+      if (submitBtn) submitBtn.disabled = true
+      if (out) {
+        out.textContent = 'Sending license keys...'
+        out.setAttribute('data-tone', 'info')
+      }
+      try {
+        const res = await fetch('/api/licenses/resend', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+          body: JSON.stringify({ email }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (out) {
+          out.textContent = data.message || (res.ok ? 'If that address has a license, its key is on the way.' : 'Could not resend license keys right now.')
+          out.setAttribute('data-tone', res.ok ? 'ok' : 'error')
+        }
+        if (res.ok) form.reset()
+      }
+      catch {
+        if (out) {
+          out.textContent = 'Network error while requesting a resend. Please try again.'
+          out.setAttribute('data-tone', 'error')
+        }
+      }
+      if (submitBtn) submitBtn.disabled = false
+    })
+  })
+
+  // Post-checkout license fulfillment polling on /account?purchase=lic_...
+  const purchaseBanner = document.querySelector('[data-qb-purchase-banner]')
+  const purchaseRef = new URLSearchParams(location.search).get('purchase')
+  if (purchaseBanner && purchaseRef && purchaseRef.startsWith('lic_')) {
+    purchaseBanner.hidden = false
+    const statusEl = purchaseBanner.querySelector('[data-qb-purchase-status]')
+    const keyWrap = purchaseBanner.querySelector('[data-qb-purchase-key-wrap]')
+    const keyEl = purchaseBanner.querySelector('[data-qb-purchase-key]')
+    const metaEl = purchaseBanner.querySelector('[data-qb-purchase-meta]')
+    const copyBtn = purchaseBanner.querySelector('[data-qb-copy-key]')
+    if (copyBtn && keyEl) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(keyEl.textContent || '')
+          copyBtn.textContent = 'Copied'
+          setTimeout(() => { copyBtn.textContent = 'Copy key' }, 2000)
+        }
+        catch {}
+      })
+    }
+    let attempts = 0
+    const poll = async () => {
+      attempts += 1
+      try {
+        const res = await fetch('/api/checkout/license?purchase=' + encodeURIComponent(purchaseRef), {
+          headers: { accept: 'application/json' },
+        })
+        const data = await res.json().catch(() => ({}))
+        if (res.ok && data.ready && data.license && data.license.key) {
+          if (statusEl) statusEl.textContent = 'Payment confirmed. Paste this key into QueryBird Settings -> License.'
+          if (keyEl) keyEl.textContent = data.license.key
+          if (keyWrap) keyWrap.hidden = false
+          if (metaEl) {
+            const label = data.license.tier === 'lifetime' ? 'QueryBird Lifetime' : 'QueryBird Pro'
+            const emailNote = data.license.email ? ' A copy was emailed to ' + data.license.email + '.' : ''
+            metaEl.textContent = label + ' (' + data.license.maxDevices + ' devices).' + emailNote
+          }
+          return
+        }
+      }
+      catch {}
+      if (attempts < 15) {
+        setTimeout(poll, 1500)
+      }
+      else if (statusEl) {
+        statusEl.textContent = 'Still waiting for payment confirmation. Your key will also arrive by email, or use Resend below in a minute.'
+      }
+    }
+    poll()
+  }
 
   // Highlight matching OS download card on /download
   const ua = navigator.userAgent || ''

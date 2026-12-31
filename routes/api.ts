@@ -22,6 +22,9 @@ import { response, route } from '@stacksjs/router'
 route.get('/hello', () => response.text('hello world'))
 route.get('/health', () => new Response('{"ok":true,"app":"QueryBird"}', { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }))
 route.get('/plans', 'Actions/Site/PlansAction')
+route.post('/checkout', 'Actions/Site/CheckoutAction').skipCsrf().rateLimit(20, 'minute')
+route.get('/checkout/license', 'Actions/Site/CheckoutLicenseAction').rateLimit(60, 'minute')
+route.post('/licenses/resend', 'Actions/Commerce/Licensing/LicenseResendAction').skipCsrf().rateLimit(10, 'minute')
 route.post('/engine-requests', 'Actions/Site/EngineRequestAction').skipCsrf()
 
 // `/coming-soon` is served as an STX view from

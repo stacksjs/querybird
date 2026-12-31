@@ -10,20 +10,34 @@ const pageCanonical = 'https://querybird.org/account'
   <PageHeading
     current="Account"
     title="License Portal"
-    summary="View activated devices, release a device, resend license keys, or renew update coverage once Pro checkout opens."
+    summary="Retrieve your license key after checkout, resend lost keys to your purchase email, or verify a key before activating QueryBird."
   />
+
+  <section class="bento-pane" data-qb-purchase-banner hidden>
+    <div class="inner-card" style="gap: 10px">
+      <strong>Your QueryBird license</strong>
+      <p style="margin: 0; font-size: 14px; color: var(--bento-muted)" data-qb-purchase-status role="status" aria-live="polite">
+        Confirming your purchase with Stripe...
+      </p>
+      <div data-qb-purchase-key-wrap hidden style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+        <code data-qb-purchase-key style="padding: 8px 12px; border-radius: 8px; background: var(--bento-pane); border: 1px solid var(--bento-border); font-family: var(--bento-mono); font-size: 14px; font-weight: 600; letter-spacing: 0.04em"></code>
+        <button type="button" class="qb-cta-btn qb-cta-btn--main" style="height: 2.2rem; font-size: 12.5px" data-qb-copy-key>Copy key</button>
+      </div>
+      <p style="margin: 0; font-size: 12.5px; color: var(--bento-muted)" data-qb-purchase-meta></p>
+    </div>
+  </section>
 
   <section class="bento-pane">
     <div class="inner-grid-2">
       <div class="inner-card">
-        <strong>Already have a license key?</strong>
+        <strong>Activate your license key</strong>
         <p style="margin: 0; font-size: 14px; color: var(--bento-muted)">
-          Open QueryBird, press <code>Cmd+,</code> (or <code>Ctrl+,</code>), open the <strong>License</strong> tab, and paste your <code>QBPRO-...</code> or <code>QBLIFE-...</code> key. Keys are kept in your OS keychain with offline grace support.
+          Open QueryBird, press <code>Cmd+,</code> (or <code>Ctrl+,</code>), open the <strong>License</strong> tab, and paste your key. Keys are stored in your OS keychain with signed offline verification.
         </p>
         <form data-qb-license-checker style="display: grid; gap: 10px; margin-top: 8px">
           <label style="display: grid; gap: 6px; font-size: 12.5px; font-weight: 500">
             <span>Check license key format</span>
-            <input name="licenseKey" type="text" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" class="site-input" style="background: var(--bento-pane); font-family: var(--bento-mono); font-size: 12.5px">
+            <input name="licenseKey" type="text" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" class="site-input" style="background: var(--bento-pane); font-family: var(--bento-mono); font-size: 12.5px">
           </label>
           <div>
             <button type="submit" class="qb-cta-btn" style="height: 2.3rem; font-size: 12.5px">Verify Format</button>
@@ -32,13 +46,23 @@ const pageCanonical = 'https://querybird.org/account'
         </form>
       </div>
       <div class="inner-card">
-        <strong>Checkout opens with public release</strong>
+        <strong>Resend your license key</strong>
         <p style="margin: 0; font-size: 14px; color: var(--bento-muted)">
-          Local databases remain free forever with no account required. Sign-in, device seat release, renewals, and invoices activate here when public Pro checkout opens.
+          Enter the email address you used at checkout and we will email your active QueryBird license keys again.
         </p>
+        <form data-qb-license-resend style="display: grid; gap: 10px; margin-top: 8px">
+          <label style="display: grid; gap: 6px; font-size: 12.5px; font-weight: 500">
+            <span>Purchase email</span>
+            <input name="email" type="email" required placeholder="you@company.com" autocomplete="email" class="site-input" style="background: var(--bento-pane); font-size: 13px">
+          </label>
+          <div>
+            <button type="submit" class="qb-cta-btn qb-cta-btn--main" style="height: 2.3rem; font-size: 12.5px">Email My Keys</button>
+          </div>
+          <p class="form-status" data-qb-resend-result role="status" aria-live="polite"></p>
+        </form>
         <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 8px">
-          <a href="/pricing" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px">View Pricing</a>
-          <a href="/download" class="qb-cta-btn qb-cta-btn--main" style="height: 2.15rem; font-size: 12.5px">Download Free</a>
+          <a href="/pricing" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px">Buy a License</a>
+          <a href="/download" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px">Download Free</a>
           <a href="/support" class="qb-cta-btn" style="height: 2.15rem; font-size: 12.5px">Support</a>
         </div>
       </div>
