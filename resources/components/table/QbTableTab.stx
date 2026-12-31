@@ -59,6 +59,9 @@ const currentModel = derived(() => {
 })
 
 const modelScopes = derived(() => currentModel()?.scopes ?? [])
+const hasSoftDelete = derived(() => columns().some(c => c.name === 'deleted_at'))
+const hidingDeleted = derived(() => query().filters.some(f => f.column === 'deleted_at' && f.operator === 'is null'))
+const hiddenColumnCount = state(0)
 const tablePresets = derived(() => workspaceStore.presetsOf(workspaceStore.activeTab()?.target))
 const savingView = state(false)
 const viewName = state('')
@@ -305,6 +308,7 @@ function draw(session) {
   if (row > 0 && row < (session?.rows.length ?? 0))
     api.scrollToRow(row)
   columns.set(sessionCols)
+  hiddenColumnCount.set((api.getColumnState() ?? []).filter(col => col.hidden).length)
   report(session)
 }
 
@@ -362,7 +366,10 @@ function refresh() {
 }
 
 const sorted = sorts => ask({ sorts: sorts.map(({ key, direction }) => ({ column: columns()[Number(key)].name, direction })) })
-const saveColumns = list => workspaceStore.saveColumns(sessions.get(shown).table, list.map(({ key, ...facts }) => ({ key: columns()[Number(key)].name, ...facts })))
+function saveColumns(list) {
+  hiddenColumnCount.set(list.filter(col => col.hidden).length)
+  workspaceStore.saveColumns(sessions.get(shown).table, list.map(({ key, ...facts }) => ({ key: columns()[Number(key)].name, ...facts })))
+}
 
 function inspect({ row, rowIndex }) {
   const session = sessions.get(shown)
@@ -506,6 +513,29 @@ function revertRowChanges(session, row) {
     changesStore.remove(delId)
   haptic('selection')
   shellStore.say('Reverted staged changes for this row.')
+}
+
+function cloneRowToEditor(session, row) {
+  const init = {}
+  const skip = new Set([...session.table.primaryKey, 'created_at', 'updated_at', 'deleted_at'])
+  session.columns.forEach((col, i) => {
+    if (skip.has(col.name)) {
+      init[col.name] = ''
+      return
+    }
+    const val = cellText(row[i])
+    init[col.name] = val === null ? 'NULL' : val === MASKED_PLACEHOLDER ? '' : val
+  })
+  newRowValues.set(init)
+  inserting.set(true)
+}
+
+function toggleSoftDeleted() {
+  const current = query().filters
+  if (hidingDeleted())
+    ask({ filters: current.filter(f => !(f.column === 'deleted_at' && f.operator === 'is null')) })
+  else
+    ask({ filters: [...current, { column: 'deleted_at', kind: 'date', operator: 'is null' }] })
 }
 
 function duplicateRow(session, row) {
@@ -667,12 +697,17 @@ function cellMenu({ row, rowIndex, column, x, y }) {
       { separator: true },
       ...(rowHasStaged ? [{ label: 'Revert Staged Changes on Row', run: () => revertRowChanges(session, row) }] : []),
       { label: `Set ${name} to NULL`, disabled: text === MASKED_PLACEHOLDER, run: () => stageCellNull(session, row, name) },
+      { label: 'Clone Row & Edit…', run: () => cloneRowToEditor(session, row) },
       { label: 'Duplicate Row', run: () => duplicateRow(session, row) },
       { label: 'Stage Delete Row', danger: true, run: () => stageRowDelete(session, row) },
     ] : []),
     { separator: true },
     { label: `Only ${name} = ${short}`, disabled: !whole, run: add('=') },
     { label: `Leave Out ${name} = ${short}`, disabled: !whole, run: add('!=') },
+    ...(whole && (kind === 'number' || kind === 'date') && typeof value === 'string' ? [
+      { label: `Only ${name} >= ${short}`, run: add('>=') },
+      { label: `Only ${name} <= ${short}`, run: add('<=') },
+    ] : []),
     ...(whole && typeof value === 'string' && value.length > 0 ? [{ label: `Only ${name} contains ${short}`, run: add('contains') }] : []),
     { label: `Only ${name} IS NULL`, run: () => ask({ filters: [...query().filters, { column: name, kind, operator: 'is null' }] }) },
     { label: `Only ${name} IS NOT NULL`, run: () => ask({ filters: [...query().filters, { column: name, kind, operator: 'is not null' }] }) },
@@ -699,6 +734,7 @@ function resetColumns() {
     return
   const reset = columns().map((_, index) => ({ key: String(index), hidden: false, pinned: false }))
   api.setColumnState(reset)
+  hiddenColumnCount.set(0)
   workspaceStore.saveColumns(session.table, [])
 }
 
@@ -924,6 +960,7 @@ function applyByHand() {
     <button :for="scope in modelScopes()" :key="scope" :show="!adding() && !byHand()" type="button" class="qb-chip" :title="'Apply model scope: ' + scope" @click="applyScopeChip(scope)">
       <span class="i-hugeicons-filter-horizontal" aria-hidden="true"></span><span :text="scope"></span>
     </button>
+    <button :if="hasSoftDelete() && !adding() && !byHand() && !savingView()" type="button" class="qb-quiet" :aria-pressed="hidingDeleted() ? 'true' : 'false'" title="Filter out soft-deleted rows (deleted_at IS NULL)" @click="toggleSoftDeleted()" :text="hidingDeleted() ? 'Active Only' : 'Hide Deleted'"></button>
     <form :show="adding()" class="qb-filter-form" @submit.prevent="addFilter()" @keydown.escape="adding.set(false)">
       <select aria-label="Column" x-model="column"><option :for="known in columns()" :key="known.name" :value="known.name" :selected="known.name === column()">{{ known.name }}</option></select>
       <select aria-label="Comparison" x-model="operator"><option :for="entry in OPERATORS" :key="entry[0]" :value="entry[0]" :selected="entry[0] === operator()">{{ entry[1] }}</option></select>
@@ -953,7 +990,7 @@ function applyByHand() {
     <button :if="isWritable()" type="button" class="qb-quiet" title="Stage a new row" @click="startInsert()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Row</button>
     <button :if="isWritable()" type="button" class="qb-quiet" title="Import CSV or JSON rows" @click="openImport()">Import…</button>
     <button type="button" class="qb-quiet" title="Open this view as a SQL query" @click="openAsQuery()"><span class="i-hugeicons-source-code" aria-hidden="true"></span>Open SQL</button>
-    <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span>Columns</button>
+    <button type="button" class="qb-quiet" aria-haspopup="menu" @click="columnMenu($event.currentTarget)"><span class="i-hugeicons-layout-3-column" aria-hidden="true"></span><span :text="hiddenColumnCount() ? 'Columns (' + (columns().length - hiddenColumnCount()) + '/' + columns().length + ')' : 'Columns'"></span></button>
   </div>
   <form :if="inserting()" class="qb-insert-bar" @submit.prevent="stageNewRow()" @keydown.escape="inserting.set(false)">
     <div class="qb-insert-fields">
@@ -993,6 +1030,8 @@ function applyByHand() {
       <option :for="choice in editingCell().choices" :key="choice" :value="choice" :selected="choice === editDraft()">{{ choice }}</option>
     </select>
     <input :if="!editingCell().choices" ref="inline-cell-input" type="text" class="qb-cell-editor-input" :aria-label="'Edit ' + editingCell().column.name" x-model="editDraft" autocomplete="off" spellcheck="false">
+    <button :if="editingCell().column.kind === 'date'" type="button" class="qb-button" title="Insert current UTC timestamp" @click="editDraft.set(new Date().toISOString().replace('T', ' ').slice(0, 19))">Now</button>
+    <button :if="editingCell().column.name === 'uuid' || editingCell().column.name.endsWith('_uuid')" type="button" class="qb-button" title="Generate a random UUID v4" @click="editDraft.set(crypto.randomUUID())">UUID</button>
     <button type="submit" class="qb-button" data-kind="main">Stage</button>
     <button type="button" class="qb-button" @click="commitInlineEdit(true)">NULL</button>
     <button type="button" class="qb-button" @click="cancelInlineEdit()">Cancel</button>
