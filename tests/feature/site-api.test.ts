@@ -1,8 +1,11 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { useRefreshDatabase } from '@stacksjs/testing/database'
 import { describe, expect, test } from 'bun:test'
 import EngineRequestAction from '../../app/Actions/Site/EngineRequestAction'
 import PlansAction from '../../app/Actions/Site/PlansAction'
 import EngineRequest from '../../app/Models/Site/EngineRequest'
+import { DOWNLOAD_ARTIFACTS, DOWNLOAD_CHECKSUMS_URL, DOWNLOAD_VERSION } from '../../resources/data/changelog'
 
 useRefreshDatabase({ auth: false })
 
@@ -61,5 +64,34 @@ describe('Site public API actions', () => {
 
     const rows = EngineRequest.where('email', 'dev@example.com').where('engine', 'clickhouse').get()
     expect(rows.length).toBe(1)
+  })
+
+  test('marketing site views have zero em-dashes and valid versioned download artifact links', () => {
+    expect(DOWNLOAD_ARTIFACTS.length).toBeGreaterThanOrEqual(3)
+    expect(DOWNLOAD_CHECKSUMS_URL).toContain(`/v${DOWNLOAD_VERSION}/checksums.txt`)
+    for (const item of DOWNLOAD_ARTIFACTS) {
+      expect(item.filename).toContain(DOWNLOAD_VERSION)
+      expect(item.url).toBe(`https://github.com/stacksjs/querybird/releases/download/v${DOWNLOAD_VERSION}/${item.filename}`)
+    }
+
+    const walk = (dir: string): string[] => {
+      const out: string[] = []
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry)
+        if (statSync(full).isDirectory())
+          out.push(...walk(full))
+        else if (full.endsWith('.stx'))
+          out.push(full)
+      }
+      return out
+    }
+    const viewsDir = join(process.cwd(), 'resources/views')
+    const offenders: string[] = []
+    for (const file of walk(viewsDir)) {
+      const content = readFileSync(file, 'utf8')
+      if (content.includes('\u2014') || /\s\u2013\s/.test(content))
+        offenders.push(file)
+    }
+    expect(offenders).toEqual([])
   })
 })
