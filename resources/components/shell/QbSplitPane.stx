@@ -13,45 +13,72 @@ const tab = derived(() => workspaceStore.splitTab())
 const otherTabs = derived(() => workspaceStore.tabs().filter(t => t.id !== workspaceStore.active()))
 
 let loadToken = 0
+let loadAbort = null
 
 effect(() => {
   const current = tab()
   const connId = workspaceStore.connection()?.uuid
   const token = ++loadToken
   peek(() => {
+    loadAbort?.abort()
+    loadAbort = null
     columns.set([])
     rows.set([])
     problem.set('')
+    loading.set(false)
     if (!current || !connId)
       return
     if (current.kind === 'table' && current.target)
-      void loadTablePreview(connId, current.target, token)
+      void loadTablePreview(connId, current, token)
   })
+  return () => {
+    loadAbort?.abort()
+    loadAbort = null
+  }
 })
 
-async function loadTablePreview(connId, target, token) {
+async function loadTablePreview(connId, currentTab, token) {
+  const target = currentTab.target
+  if (!target)
+    return
+  loadAbort?.abort()
+  const controller = new AbortController()
+  loadAbort = controller
   loading.set(true)
+  problem.set('')
+  const nextCols = []
+  const nextRows = []
+  const savedLook = workspaceStore.looks[currentTab.id] ?? {}
   try {
     const schema = target.schema && target.schema !== workspaceStore.catalog()?.schema ? target.schema : null
-    const res = await agent.post(`/connections/${connId}/rows`, {
+    await agent.stream(`/connections/${connId}/rows`, {
       table: { schema, name: target.name },
-      filters: [],
-      sorts: [],
-      where: '',
+      filters: savedLook.filters ?? [],
+      sorts: savedLook.sorts ?? [],
+      where: savedLook.where ?? '',
       key: workspaceStore.tableOf(target)?.primaryKey ?? [],
       limit: 100,
       offset: 0,
-    })
-    if (token !== loadToken)
+    }, (line) => {
+      if (token !== loadToken || controller.signal.aborted)
+        return
+      if (line.t === 'columns')
+        nextCols.push(...line.columns)
+      else if (line.t === 'rows')
+        nextRows.push(...line.rows)
+      else if (line.t === 'error')
+        problem.set(line.message)
+    }, controller.signal)
+    if (token !== loadToken || controller.signal.aborted)
       return
-    columns.set(res.columns ?? [])
-    rows.set(res.rows ?? [])
+    columns.set(nextCols)
+    rows.set(nextRows)
   }
   catch (error) {
-    if (token === loadToken)
+    if (token === loadToken && !controller.signal.aborted)
       problem.set(error.message)
   }
-  if (token === loadToken)
+  if (token === loadToken && !controller.signal.aborted)
     loading.set(false)
 }
 
@@ -70,7 +97,7 @@ function reloadPreview() {
   const current = tab()
   const connId = workspaceStore.connection()?.uuid
   if (current?.kind === 'table' && current.target && connId)
-    void loadTablePreview(connId, current.target, ++loadToken)
+    void loadTablePreview(connId, current, ++loadToken)
 }
 
 function copyQueryDraft() {
@@ -78,10 +105,15 @@ function copyQueryDraft() {
   if (text)
     void copyText(text)
 }
+
+function previewCell(cell) {
+  const text = cellText(cell)
+  return text === null ? 'NULL' : text.slice(0, 120)
+}
 </script>
 
 <section class="qb-table" aria-label="Split view">
-  <div class="qb-filters" style="border-bottom: 1px solid var(--qb-border)">
+  <div class="qb-filters qb-split-head">
     <select aria-label="Choose tab for split view" @change="workspaceStore.setSplit($event.target.value)">
       <option :for="candidate in otherTabs()" :key="candidate.id" :value="candidate.id" :selected="candidate.id === tab()?.id">{{ candidate.title }}</option>
     </select>
@@ -102,7 +134,7 @@ function copyQueryDraft() {
       </thead>
       <tbody>
         <tr :for="(row, rIdx) in rows()" :key="rIdx">
-          <td :for="(cell, cIdx) in row" :key="cIdx"><code :text="cell === null ? 'NULL' : cellText(cell).slice(0, 120)"></code></td>
+          <td :for="(cell, cIdx) in row" :key="cIdx"><code :text="previewCell(cell)"></code></td>
         </tr>
       </tbody>
     </table>

@@ -63,6 +63,7 @@ const hasSoftDelete = derived(() => columns().some(c => c.name === 'deleted_at')
 const hidingDeleted = derived(() => query().filters.some(f => f.column === 'deleted_at' && f.operator === 'is null'))
 const hiddenColumnCount = state(0)
 const tablePresets = derived(() => workspaceStore.presetsOf(workspaceStore.activeTab()?.target))
+const activePresetUuid = state('')
 const savingView = state(false)
 const viewName = state('')
 const viewNameField = useRef('save-view-name')
@@ -132,6 +133,7 @@ function show(tab, phase, catalog) {
   if (shown !== tab.id) {
     leave()
     shown = tab.id
+    activePresetUuid.set('')
     shellStore.inspected.set(null)
     Object.assign(shellStore.actions, {
       'filter': () => startFilter(),
@@ -767,14 +769,37 @@ async function submitSaveView() {
   savingView.set(false)
   try {
     const colState = (grid()?.getColumnState() ?? []).map(({ key, ...facts }) => ({ key: columns()[Number(key)]?.name ?? key, ...facts }))
-    await workspaceStore.savePreset({ schema: session.table.schema, name: session.table.name }, name, {
+    const saved = await workspaceStore.savePreset({ schema: session.table.schema, name: session.table.name }, name, {
+      filters: session.query.filters,
+      sorts: session.query.sorts,
+      where: session.query.where,
+      columns: colState,
+    })
+    if (saved?.uuid)
+      activePresetUuid.set(saved.uuid)
+    haptic('success')
+    shellStore.say(`Saved view "${name}".`)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
+async function updateActivePreset(preset) {
+  const session = sessions.get(shown)
+  if (!session || !preset)
+    return
+  try {
+    const colState = (grid()?.getColumnState() ?? []).map(({ key, ...facts }) => ({ key: columns()[Number(key)]?.name ?? key, ...facts }))
+    await workspaceStore.savePreset({ schema: session.table.schema, name: session.table.name }, preset.name, {
+      uuid: preset.uuid,
       filters: session.query.filters,
       sorts: session.query.sorts,
       where: session.query.where,
       columns: colState,
     })
     haptic('success')
-    shellStore.say(`Saved view "${name}".`)
+    shellStore.say(`Updated view "${preset.name}".`)
   }
   catch (error) {
     shellStore.say(error.message)
@@ -785,11 +810,15 @@ function applyPreset(preset) {
   const session = sessions.get(shown)
   if (!session)
     return
+  activePresetUuid.set(preset.uuid)
+  const colPlace = new Map(session.columns.map((col, idx) => [col.name, String(idx)]))
   if (preset.columns?.length) {
-    const colPlace = new Map(session.columns.map((col, idx) => [col.name, String(idx)]))
-    const mapped = preset.columns.filter(({ key }) => colPlace.has(key)).map(col => ({ ...col, key: colPlace.get(col.key) }))
-    if (mapped.length)
-      grid()?.setColumnState(mapped)
+    const byKey = new Map(preset.columns.filter(({ key }) => colPlace.has(key)).map(col => [colPlace.get(col.key), { ...col, key: colPlace.get(col.key) }]))
+    const full = session.columns.map((_, idx) => byKey.get(String(idx)) ?? { key: String(idx), hidden: false, pinned: false })
+    grid()?.setColumnState(full)
+  }
+  else {
+    grid()?.setColumnState(session.columns.map((_, idx) => ({ key: String(idx), hidden: false, pinned: false })))
   }
   ask({ filters: preset.filters ?? [], sorts: preset.sorts ?? [], where: preset.where ?? '' })
   shellStore.say(`Applied view "${preset.name}".`)
@@ -797,13 +826,15 @@ function applyPreset(preset) {
 
 function viewsMenu(at) {
   const list = tablePresets()
+  const activePreset = list.find(p => p.uuid === activePresetUuid())
   shellStore.menu(at, [
     ...(list.length
       ? [
-          ...list.map(preset => ({ label: preset.name, run: () => applyPreset(preset) })),
+          ...list.map(preset => ({ label: preset.name, checked: preset.uuid === activePresetUuid(), run: () => applyPreset(preset) })),
           { separator: true },
         ]
       : []),
+    ...(activePreset ? [{ label: `Update "${activePreset.name}"`, run: () => void updateActivePreset(activePreset) }] : []),
     { label: 'Save Current View…', run: () => startSaveView() },
     ...(list.length
       ? [
@@ -812,7 +843,11 @@ function viewsMenu(at) {
             children: list.map(preset => ({
               label: preset.name,
               danger: true,
-              run: () => void workspaceStore.deletePreset(preset.uuid).then(() => shellStore.say(`Deleted view "${preset.name}".`)).catch(error => shellStore.say(error.message)),
+              run: () => void workspaceStore.deletePreset(preset.uuid).then(() => {
+                if (activePresetUuid() === preset.uuid)
+                  activePresetUuid.set('')
+                shellStore.say(`Deleted view "${preset.name}".`)
+              }).catch(error => shellStore.say(error.message)),
             })),
           },
         ]

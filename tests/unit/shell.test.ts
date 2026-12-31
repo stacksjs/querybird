@@ -1,5 +1,10 @@
 import type { ConnectionInfo } from '../../resources/stores/connections'
+import { MemorySettingsStore, Settings } from '@stacksjs/settings'
 import { beforeEach, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { closePreferencesStore, initPreferencesStore, readPreferences, savePreferences } from '../../app/QueryBird/preferences'
 import { packFilters, unpackFilters } from '../../app/QueryBird/workspaces'
 import { agent, onAgentStatus } from '../../resources/functions/agent-client'
 import { shellCommands } from '../../resources/functions/commands'
@@ -182,6 +187,10 @@ describe('saved table views', () => {
       )
       expect(saved?.uuid).toBe('v-1')
       expect(workspaceStore.presetsOf({ schema: 'main', name: 'orders' }).map(p => p.name)).toEqual(['Unpaid'])
+      // Default-schema lookup also resolves presets when a tab target leaves schema blank
+      workspaceStore.catalog.set({ dialect: 'sqlite', schema: 'main', schemas: ['main'], routines: [], tables: [{ schema: 'main', name: 'orders', kind: 'table', rows: 0, bytes: null, comment: null, rowid: null, primaryKey: ['id'], columns: [], indexes: [], foreignKeys: [] }] } as never)
+      expect(workspaceStore.tableOf({ schema: '', name: 'orders' })?.name).toBe('orders')
+      expect(workspaceStore.presetsOf({ schema: '', name: 'orders' }).map(p => p.name)).toEqual(['Unpaid'])
       expect(workspaceStore.presetsOf({ schema: 'main', name: 'users' })).toEqual([])
 
       await workspaceStore.deletePreset('v-1')
@@ -190,7 +199,30 @@ describe('saved table views', () => {
     }
     finally {
       agent.put = realPut
+      workspaceStore.catalog.set(null)
       workspaceStore.presets.set([])
+    }
+  })
+
+  test('persists desktop preferences to SQLite across agent restarts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qb-prefs-'))
+    const dbFile = join(dir, 'querybird.sqlite')
+    try {
+      initPreferencesStore(dbFile)
+      await savePreferences({ appearance: 'dark', inspectorWidth: 420, rowHeight: 34 })
+      closePreferencesStore()
+
+      // Re-open on a fresh store instance (simulating full app restart)
+      initPreferencesStore(dbFile)
+      const loaded = await readPreferences()
+      expect(loaded.appearance).toBe('dark')
+      expect(loaded.inspectorWidth).toBe(420)
+      expect(loaded.rowHeight).toBe(34)
+    }
+    finally {
+      closePreferencesStore()
+      Settings.useStore(new MemorySettingsStore())
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })

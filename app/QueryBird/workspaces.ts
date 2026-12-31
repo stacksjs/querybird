@@ -116,7 +116,7 @@ export function tableViews(connection: ConnectionRow): SavedView[] {
 }
 
 export function saveTableView(connection: ConnectionRow, view: SavedView): SavedView {
-  const isDefault = view.isDefault !== false && (!view.name || view.name === 'Default')
+  const isDefault = view.isDefault === true || (view.isDefault !== false && (!view.name || view.name === 'Default'))
   const name = isDefault ? 'Default' : String(view.name ?? '').trim().slice(0, 120) || 'Saved view'
   const columns = {
     name,
@@ -127,7 +127,8 @@ export function saveTableView(connection: ConnectionRow, view: SavedView): Saved
   }
   // A schema can be unnamed, and SQL never finds NULL by comparing.
   const rows = TableView.where('connection_id', connection.id).where('table_name', view.table).get()
-  const existing = rows.find(row => (row.schema_name ?? null) === (view.schema ?? null) && (isDefault ? Boolean(row.is_default) : (!row.is_default && row.name === name)))
+  const existing = (view.uuid ? rows.find(row => row.uuid === view.uuid && !row.is_default) : undefined)
+    ?? rows.find(row => (row.schema_name ?? null) === (view.schema ?? null) && (isDefault ? Boolean(row.is_default) : (!row.is_default && row.name === name)))
   if (existing) {
     TableView.where('id', existing.id).update(columns as never)
     return {

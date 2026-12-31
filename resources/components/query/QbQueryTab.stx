@@ -4,7 +4,7 @@ import { sqlLiteral } from '../../../app/QueryBird/sql/changes'
 import { complete } from '../../../app/QueryBird/sql/complete'
 import { formatSql } from '../../../app/QueryBird/sql/format'
 import { quoteName } from '../../../app/QueryBird/sql/select'
-import { extractVariables, substituteVariables } from '../../../app/QueryBird/sql/variables'
+import { extractVariables, substituteVariables, variableLabel } from '../../../app/QueryBird/sql/variables'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns } from '../../functions/cell-format'
 import { copyText, haptic, notifyIfAway } from '../../functions/desktop-bridge'
@@ -40,6 +40,7 @@ const planError = state('')
 const pane = state('results')
 const pendingVars = state(null)
 const varValues = state({})
+const varsForm = useRef('vars-form')
 const lastVarValues = new Map()
 const QUERY_LIMITS = [[100, 'Limit 100'], [1000, 'Limit 1,000'], [10000, 'Limit 10,000'], [100000, 'Limit 100,000'], [0, 'No limit']]
 
@@ -248,9 +249,19 @@ function run(sql, base) {
       initial[name] = lastVarValues.get(name) ?? ''
     varValues.set(initial)
     pendingVars.set({ sql, base, names: vars })
+    nextTick(() => {
+      const firstInput = varsForm.current?.querySelector('input')
+      firstInput?.focus()
+      firstInput?.select?.()
+    })
     return
   }
   executeSql(sql, base)
+}
+
+function cancelVariables() {
+  pendingVars.set(null)
+  nextTick(() => editor()?.focus())
 }
 
 function setVarValue(name, value) {
@@ -489,18 +500,18 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
     <button type="button" class="qb-quiet" @click="componentApi('qb-history')?.open()"><span class="i-hugeicons-clock-01" aria-hidden="true"></span>History</button>
     <button type="button" class="qb-quiet" @click="save()"><span class="i-hugeicons-bookmark-02" aria-hidden="true"></span>Save</button>
   </div>
-  <form :if="pendingVars()" class="qb-insert-bar" @submit.prevent="submitVariables()" @keydown.escape="pendingVars.set(null)">
+  <form :if="pendingVars()" ref="vars-form" class="qb-insert-bar" @submit.prevent="submitVariables()" @keydown.escape="cancelVariables()">
     <div class="qb-field-head">
       <strong>Query Parameters</strong>
-      <span class="qb-hint">Type NULL for SQL NULL, numbers unquoted, or text values.</span>
+      <span class="qb-hint">Type NULL for SQL NULL, leave empty for '', numbers unquoted, or text values.</span>
       <span class="flex-1"></span>
       <button type="button" class="qb-quiet" @click="runRawPending()">Run Raw</button>
-      <button type="button" class="qb-button" @click="pendingVars.set(null)">Cancel</button>
+      <button type="button" class="qb-button" @click="cancelVariables()">Cancel</button>
       <button type="submit" class="qb-button" data-kind="main">Run with Values</button>
     </div>
     <div class="qb-insert-fields">
       <label :for="varName in pendingVars().names" :key="varName">
-        <span :text="':' + varName"></span>
+        <span :text="variableLabel(varName)"></span>
         <input type="text" :value="varValues()[varName] ?? ''" placeholder="Value or NULL" autocomplete="off" spellcheck="false" @input="setVarValue(varName, $event.target.value)">
       </label>
     </div>

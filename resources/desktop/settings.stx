@@ -1,11 +1,12 @@
 <script client>
-import { closeWindow, matchWindowAppearance, setWindowTitle, subscribeSync } from '../functions/desktop-bridge'
+import { closeWindow, initialPaneParam, isEditableTarget, matchWindowAppearance, setWindowTitle, subscribeSync } from '../functions/desktop-bridge'
 import { connectionsStore } from '../stores/connections'
 import { preferencesStore } from '../stores/preferences'
 import { shellStore } from '../stores/shell'
 
 const dark = useDark()
 const colorMode = useColorMode()
+const initialPane = initialPaneParam()
 
 effect(() => matchWindowAppearance(dark()))
 effect(() => {
@@ -27,6 +28,10 @@ onMount(() => {
 
 useEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'w') {
+    event.preventDefault()
+    closeWindow()
+  }
+  else if (event.key === 'Escape' && !isEditableTarget(event.target)) {
     event.preventDefault()
     closeWindow()
   }
@@ -52,8 +57,9 @@ useEventListener('keydown', (event) => {
       .qb-settings-page code { font-family: var(--qb-mono); font-size: 12px; }
       .qb-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
       .qb-field-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-      .qb-quiet { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; }
-      .qb-quiet:hover, .qb-quiet[aria-pressed="true"] { background: var(--qb-hover); }
+      .qb-settings-page .qb-quiet { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out; }
+      .qb-settings-page .qb-quiet:hover, .qb-settings-page .qb-quiet[aria-pressed="true"] { background: var(--qb-hover); }
+      .qb-settings-page .qb-quiet:active:not(:disabled) { transform: scale(0.98); }
       .qb-form-part { display: grid; gap: 12px; }
       .qb-form-row { display: flex; gap: 10px; }
       .qb-wide { flex: 1; min-width: 0; }
@@ -61,7 +67,9 @@ useEventListener('keydown', (event) => {
       .qb-setting { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--qb-text); }
       .qb-setting > :is(select, input[type="number"], input[type="text"]) { width: 13rem; }
       .qb-settings-page label:not(.qb-setting):not(.qb-check-inline) { display: grid; gap: 4px; font-size: 12px; color: var(--qb-muted); }
-      .qb-settings-page :is(input, select) { box-sizing: border-box; height: 28px; min-width: 0; padding: 0 9px; border: 1px solid var(--qb-border); border-radius: 7px; background: var(--qb-surface); color: var(--qb-text); font: inherit; user-select: text; }
+      .qb-settings-page :is(input, select) { box-sizing: border-box; height: 28px; min-width: 0; padding: 0 9px; border: 1px solid var(--qb-border); border-radius: 7px; background-color: var(--qb-surface); color: var(--qb-text); font: inherit; user-select: text; transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out; }
+      .qb-settings-page select { -webkit-appearance: none; appearance: none; }
+      .qb-settings-page :is(input, select):hover { border-color: color-mix(in srgb, var(--qb-text) 24%, var(--qb-border)); }
       .qb-settings-page input[type="checkbox"] { height: 16px; width: 16px; accent-color: var(--qb-accent-fill); }
       .qb-review-card { display: grid; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--qb-border); background: var(--qb-surface-muted); }
       .qb-filter-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; }
@@ -75,15 +83,24 @@ useEventListener('keydown', (event) => {
       .qb-problem { color: var(--qb-danger); user-select: text; }
       .qb-good { color: var(--qb-ok); }
       .qb-dialog-buttons { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-      .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--qb-surface-muted); color: var(--qb-text); font-size: 12px; font-weight: 500; }
-      .qb-button[data-kind="main"] { background: var(--qb-accent-fill); color: var(--qb-accent-text); }
-      .qb-button[data-kind="danger"] { background: color-mix(in srgb, var(--qb-danger) 16%, transparent); color: var(--qb-danger); }
+      .qb-settings-page .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--qb-surface-muted); color: var(--qb-text); font-size: 12px; font-weight: 500; transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out; }
+      .qb-settings-page .qb-button:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-text) 12%, var(--qb-surface-muted)); }
+      .qb-settings-page .qb-button:active:not(:disabled) { transform: scale(0.98); }
+      .qb-settings-page .qb-button[data-kind="main"] { background: var(--qb-accent-fill); color: var(--qb-accent-text); }
+      .qb-settings-page .qb-button[data-kind="main"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-accent-fill) 88%, black); }
+      .qb-settings-page .qb-button[data-kind="danger"] { background: color-mix(in srgb, var(--qb-danger) 16%, transparent); color: var(--qb-danger); }
+      .qb-settings-page .qb-button[data-kind="danger"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-danger) 24%, transparent); }
+      .qb-settings-page .qb-button:disabled { opacity: 0.5; }
       .flex-1 { flex: 1; }
+      @media (prefers-reduced-motion: reduce) {
+        .qb-settings-page .qb-quiet, .qb-settings-page .qb-button, .qb-settings-page :is(input, select) { transition: none; }
+        .qb-settings-page .qb-quiet:active, .qb-settings-page .qb-button:active { transform: none; }
+      }
     </style>
   </head>
   <body>
     <main class="qb-settings-page">
-      <QbSettingsBody :active="true" />
+      <QbSettingsBody :active="true" :pane="initialPane" />
       <p :if="shellStore.notice()" class="qb-good" style="margin-top: 12px" role="status" :text="shellStore.notice()"></p>
     </main>
   </body>

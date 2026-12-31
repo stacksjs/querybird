@@ -12,6 +12,9 @@ import { workspaceStore } from '../../stores/workspace'
 const tree = () => componentApi('qb-tree')
 const ready = state(false)
 const confirmingDeleteQuery = state(null)
+const renamingGroup = state(null)
+const renameGroupName = state('')
+const renameGroupInput = useRef('rename-group-input')
 const filterText = state('')
 const filterInput = useRef('sidebar-filter')
 
@@ -113,6 +116,11 @@ function menu({ item, x, y }) {
       return
     shellStore.menu({ x, y }, [
       {
+        label: 'Rename Group…',
+        run: () => startRenameGroup(group),
+      },
+      { separator: true },
+      {
         label: 'Delete Group',
         danger: true,
         run: () => void connectionsStore.removeGroup(group.uuid).then(() => {
@@ -184,6 +192,30 @@ function menu({ item, x, y }) {
   ])
 }
 
+function startRenameGroup(group) {
+  renamingGroup.set(group)
+  renameGroupName.set(group.name)
+  nextTick(() => {
+    renameGroupInput.current?.focus()
+    renameGroupInput.current?.select?.()
+  })
+}
+
+async function submitRenameGroup() {
+  const group = renamingGroup()
+  const nextName = renameGroupName().trim()
+  if (!group || !nextName)
+    return
+  renamingGroup.set(null)
+  try {
+    await connectionsStore.saveGroup({ uuid: group.uuid, name: nextName, color: group.color ?? null })
+    shellStore.say(`Renamed group to "${nextName}".`)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
 async function confirmRemoveQuery() {
   const q = confirmingDeleteQuery()
   if (!q)
@@ -200,6 +232,11 @@ async function confirmRemoveQuery() {
     <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
   </button>
 </div>
+<form :if="renamingGroup()" class="qb-notice" style="margin: 4px 2px; flex-wrap: wrap; gap: 6px" @submit.prevent="submitRenameGroup()" @keydown.escape="renamingGroup.set(null)">
+  <input ref="rename-group-input" class="qb-wide" type="text" aria-label="Rename group" x-model="renameGroupName" autocomplete="off" spellcheck="false">
+  <button type="submit" class="qb-button" data-kind="main" :disabled="!renameGroupName().trim()">Save</button>
+  <button type="button" class="qb-quiet" @click="renamingGroup.set(null)">Cancel</button>
+</form>
 <div :if="confirmingDeleteQuery()" class="qb-notice" data-kind="warning" role="alertdialog" style="margin: 4px 2px">
   <span class="qb-notice-text">Delete <strong :text="confirmingDeleteQuery().title"></strong>?</span>
   <button type="button" class="qb-quiet" @click="confirmingDeleteQuery.set(null)">Keep</button>

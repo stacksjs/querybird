@@ -1,5 +1,7 @@
 import type { WebviewAgentModule } from '@stacksjs/desktop-build'
+import { join } from 'node:path'
 import { enqueueLaunchTarget } from '../QueryBird/deeplink'
+import { closePreferencesStore, initPreferencesStore } from '../QueryBird/preferences'
 import { runtime } from '../QueryBird/runtime'
 import { ensureEncryptionKey } from './Prepare'
 import { startAgentSchedule } from './schedule'
@@ -13,6 +15,7 @@ let stopSchedule: (() => void) | null = null
 export default {
   start({ origin, dataDir, launch }) {
     ensureEncryptionKey(dataDir)
+    initPreferencesStore(join(dataDir, 'querybird.sqlite'))
     enqueueLaunchTarget(launch)
     stopSchedule = startAgentSchedule()
     console.error(`[querybird] agent ready at ${origin}`)
@@ -23,6 +26,7 @@ export default {
   stop() {
     stopSchedule?.()
     stopSchedule = null
+    closePreferencesStore()
     runtime.pool.closeAll()
     runtime.tinker.closeAll()
     runtime.ssh.closeAll()

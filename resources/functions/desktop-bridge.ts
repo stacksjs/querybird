@@ -124,6 +124,17 @@ export function applyDynamicIconCss(css: string): void {
     style.textContent = css
 }
 
+/** Reads `?pane=<section>` when the standalone Settings window is opened to a specific pane. */
+export function initialPaneParam(): string {
+  if (typeof location === 'undefined')
+    return ''
+  try {
+    return new URLSearchParams(location.search).get('pane') ?? ''
+  }
+  catch {
+    return ''
+  }
+}
 /** Opens a new native Craft window (or focuses the existing one for a given connection). */
 export async function openNewWindow(connection?: { uuid: string, name: string }): Promise<boolean> {
   if (typeof location === 'undefined')
@@ -432,10 +443,13 @@ export async function pickBackupPlace(name: string, engine: string): Promise<str
   const ext = engine === 'sqlite' ? 'sqlite' : 'sql'
   const stamp = new Date().toISOString().slice(0, 10)
   const cleanName = name.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-|-$/g, '') || 'database'
+  const filters = engine === 'sqlite'
+    ? [{ name: 'SQLite Backup', extensions: ['sqlite', 'db'] }, { name: 'SQL Dump', extensions: ['sql'] }]
+    : [{ name: 'SQL Dump', extensions: ['sql'] }]
   const { canceled, filePath } = await showSaveDialog({
     title: 'Backup Database',
     defaultPath: `${cleanName}-${stamp}.${ext}`,
-    filters: [{ name: ext === 'sqlite' ? 'SQLite Backup' : 'SQL Dump', extensions: [ext] }],
+    filters,
   })
   if (canceled || !filePath)
     return

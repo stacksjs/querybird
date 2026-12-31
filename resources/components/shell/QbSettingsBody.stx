@@ -5,8 +5,10 @@ import { connectionsStore } from '../../stores/connections'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
 
-const { active = true } = defineProps({ active: { type: Boolean, default: true } })
+const active = useReactiveProp('active', true)
+const paneProp = useReactiveProp('pane', '')
 
+const VALID_SECTIONS = new Set(['general', 'ssh', 'ai', 'mcp', 'license', 'updates'])
 const section = state('general')
 const values = derived(() => preferencesStore.values())
 const looks = [['system', 'Like the system'], ['light', 'Light'], ['dark', 'Dark']]
@@ -63,7 +65,13 @@ async function checkUpdatesNow() {
 const loadedSections = new Set()
 
 effect(() => {
-  const open = active
+  const requested = paneProp()
+  if (requested && VALID_SECTIONS.has(requested))
+    peek(() => section.set(requested))
+})
+
+effect(() => {
+  const open = active()
   const activeSection = section()
   peek(() => {
     if (open) {
@@ -232,6 +240,7 @@ async function deactivateLicense() {
 }
 </script>
 
+<div class="qb-settings-body">
 <div class="qb-field-head" style="margin-bottom: 10px">
   <h2 id="qb-settings-title">Settings</h2>
   <span class="qb-field-actions">
@@ -424,4 +433,5 @@ async function deactivateLicense() {
       <p :if="updateStatus().info.releaseNotes" class="qb-hint" :text="updateStatus().info.releaseNotes"></p>
     </div>
   </div>
+</div>
 </div>

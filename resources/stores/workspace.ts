@@ -77,8 +77,15 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       map.set(model.table.toLowerCase(), model)
     return map
   })
-  const tableOf = (target: TableTarget | undefined): CatalogTable | undefined =>
-    target ? tablesByKey().get(viewKey(target)) : undefined
+  const tableOf = (target: TableTarget | undefined): CatalogTable | undefined => {
+    if (!target)
+      return undefined
+    const direct = tablesByKey().get(viewKey(target))
+    if (direct || target.schema)
+      return direct
+    const defaultSchema = catalog()?.schema ?? ''
+    return defaultSchema ? tablesByKey().get(viewKey({ schema: defaultSchema, name: target.name })) : undefined
+  }
   const modelOf = (tableName: string | undefined): ProjectModelMeta | undefined =>
     tableName ? modelsByTable().get(tableName.toLowerCase()) : undefined
   const activeTab = memo<WorkTab | undefined>(() => {
@@ -523,18 +530,20 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   function presetsOf(target: TableTarget | undefined): SavedTablePreset[] {
     if (!target)
       return []
-    const schema = target.schema || null
-    return presets().filter(p => p.table === target.name && (p.schema ?? null) === schema)
+    const defaultSchema = catalog()?.schema || null
+    const schema = target.schema || defaultSchema
+    return presets().filter(p => p.table === target.name && (p.schema || defaultSchema) === schema)
   }
 
-  async function savePreset(target: TableTarget, name: string, stateValue: { filters: TableQuery['filters'], sorts: TableQuery['sorts'], where: string, columns?: ColumnState[] }): Promise<SavedTablePreset | null> {
+  async function savePreset(target: TableTarget, name: string, stateValue: { uuid?: string, filters: TableQuery['filters'], sorts: TableQuery['sorts'], where: string, columns?: ColumnState[] }): Promise<SavedTablePreset | null> {
     const id = connection()?.uuid
     if (!id || !name.trim())
       return null
     const { view } = await agent.put<{ view: SavedView }>(`/connections/${id}/view`, {
+      ...(stateValue.uuid ? { uuid: stateValue.uuid } : {}),
       name: name.trim(),
       isDefault: false,
-      schema: target.schema || null,
+      schema: target.schema || catalog()?.schema || null,
       table: target.name,
       filters: stateValue.filters,
       sorts: stateValue.sorts,

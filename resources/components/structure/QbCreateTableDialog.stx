@@ -103,10 +103,11 @@ async function applyCreate() {
       ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
     })
     workspaceStore.catalog.set(res.catalog)
+    const createdTable = res.catalog?.tables?.find(t => t.name === proposal.table.name && (!proposal.table.schema || t.schema === proposal.table.schema))
     haptic('success')
     shellStore.dialog.set('')
     shellStore.say(`Created table ${proposal.table.name}.`)
-    workspaceStore.openTable({ schema: proposal.table.schema ?? '', name: proposal.table.name }, true)
+    workspaceStore.openTable({ schema: createdTable?.schema ?? proposal.table.schema ?? '', name: proposal.table.name }, true)
   }
   catch (error) {
     haptic('error')
@@ -128,22 +129,24 @@ async function applyCreate() {
       </label>
     </div>
 
-    <table class="qb-meta-table">
-      <thead>
-        <tr><th>Name</th><th>Type</th><th>Default</th><th>PK</th><th>AI</th><th>Null</th><th></th></tr>
-      </thead>
-      <tbody>
-        <tr :for="col in columns()" :key="col.id">
-          <td><input type="text" :value="col.name" placeholder="column_name" @input="updateColumn(col.id, { name: $event.target.value })" autocomplete="off" spellcheck="false"></td>
-          <td><input type="text" :value="col.type" placeholder="TEXT" @input="updateColumn(col.id, { type: $event.target.value })" autocomplete="off" spellcheck="false"></td>
-          <td><input type="text" :value="col.defaultValue" placeholder="none" @input="updateColumn(col.id, { defaultValue: $event.target.value })" autocomplete="off" spellcheck="false"></td>
-          <td><input type="checkbox" :checked="col.primaryKey" aria-label="Primary key" @change="updateColumn(col.id, { primaryKey: $event.target.checked, ...( $event.target.checked ? { nullable: false } : {} ) })"></td>
-          <td><input type="checkbox" :checked="col.autoIncrement" aria-label="Auto increment" @change="updateColumn(col.id, { autoIncrement: $event.target.checked })"></td>
-          <td><input type="checkbox" :checked="col.nullable" :disabled="col.primaryKey" aria-label="Nullable" @change="updateColumn(col.id, { nullable: $event.target.checked })"></td>
-          <td><button type="button" class="qb-quiet" :disabled="columns().length <= 1" @click="removeColumnRow(col.id)">Remove</button></td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="qb-table-scroll">
+      <table class="qb-meta-table qb-create-cols">
+        <thead>
+          <tr><th>Name</th><th>Type</th><th>Default</th><th>PK</th><th>AI</th><th>Null</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr :for="col in columns()" :key="col.id">
+            <td><input type="text" :value="col.name" placeholder="column_name" @input="updateColumn(col.id, { name: $event.target.value })" autocomplete="off" spellcheck="false"></td>
+            <td><input type="text" :value="col.type" placeholder="TEXT" @input="updateColumn(col.id, { type: $event.target.value })" autocomplete="off" spellcheck="false"></td>
+            <td><input type="text" :value="col.defaultValue" placeholder="none" @input="updateColumn(col.id, { defaultValue: $event.target.value })" autocomplete="off" spellcheck="false"></td>
+            <td><input type="checkbox" :checked="col.primaryKey" aria-label="Primary key" @change="updateColumn(col.id, { primaryKey: $event.target.checked, ...( $event.target.checked ? { nullable: false } : {} ) })"></td>
+            <td><input type="checkbox" :checked="col.autoIncrement" aria-label="Auto increment" @change="updateColumn(col.id, { autoIncrement: $event.target.checked })"></td>
+            <td><input type="checkbox" :checked="col.nullable" :disabled="col.primaryKey" aria-label="Nullable" @change="updateColumn(col.id, { nullable: $event.target.checked })"></td>
+            <td><button type="button" class="qb-quiet" :disabled="columns().length <= 1" @click="removeColumnRow(col.id)">Remove</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <div>
       <button type="button" class="qb-button" @click="addColumnRow()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Add Column</button>

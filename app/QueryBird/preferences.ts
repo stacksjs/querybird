@@ -1,4 +1,27 @@
-import { defineSettings, Settings } from '@stacksjs/settings'
+import { Database } from 'bun:sqlite'
+import { DatabaseSettingsStore, defineSettings, Settings } from '@stacksjs/settings'
+
+let settingsDb: Database | null = null
+
+/** Connects `@stacksjs/settings` to the desktop app's SQLite file so preferences survive restarts. */
+export function initPreferencesStore(databasePath: string): void {
+  closePreferencesStore()
+  const database = new Database(databasePath)
+  database.run('PRAGMA busy_timeout = 5000')
+  settingsDb = database
+  Settings.useStore(new DatabaseSettingsStore({ database }))
+}
+
+/** Releases the preferences SQLite handle cleanly when the desktop agent stops. */
+export function closePreferencesStore(): void {
+  if (!settingsDb)
+    return
+  try {
+    settingsDb.close()
+  }
+  catch { /* ignore */ }
+  settingsDb = null
+}
 
 /** What someone chose in Settings. Kept by the agent, because the page's own storage changes with its port. */
 export const Preferences = defineSettings('querybird', {
