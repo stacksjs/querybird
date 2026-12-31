@@ -3,6 +3,7 @@ import type { Agent, StreamLine } from '../../resources/functions/agent-client'
 import { describe, expect, test } from 'bun:test'
 import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns, sizeOf } from '../../resources/functions/cell-format'
 import { QuerySession, statementAt } from '../../resources/functions/query-session'
+import { summarizeCellRange } from '../../resources/functions/range-stats'
 import { PAGE, TableSession } from '../../resources/functions/table-session'
 
 const table = { schema: 'main', name: 'orders', primaryKey: ['id'], rowid: null, indexes: [], columns: [{ name: 'id', nullable: false }] } as unknown as CatalogTable
@@ -239,4 +240,15 @@ test('formatMarkdownTable aligns numbers right and escapes pipes and nulls', () 
     [['1', 'a | b\nc'], ['2', null]],
   )
   expect(md).toBe('| id | note |\n| ---: | --- |\n| 1 | a \\| b c |\n| 2 | *NULL* |')
+})
+
+test('summarizeCellRange computes count, distinct, sum, avg, min, and max for multi-cell selections', () => {
+  const cols = [
+    { name: 'id', type: 'int', kind: 'number' as const },
+    { name: 'total', type: 'int', kind: 'number' as const },
+  ]
+  const rows = [['1', '100'], ['2', '250'], ['3', null], ['4', '250']]
+  expect(summarizeCellRange(rows, cols, { from: { row: 0, column: 1 }, to: { row: 0, column: 1 }, rows: 1, columns: 1, keys: ['1'] })).toBe('')
+  expect(summarizeCellRange(rows, cols, { from: { row: 0, column: 1 }, to: { row: 3, column: 1 }, rows: 4, columns: 1, keys: ['1'] }))
+    .toBe('4 cells · 3 non-null · 2 distinct · Sum 600 · Avg 200 · Min 100 · Max 250')
 })

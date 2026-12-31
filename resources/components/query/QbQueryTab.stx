@@ -11,6 +11,7 @@ import { copyText, haptic, notifyIfAway } from '../../functions/desktop-bridge'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { QuerySession, statementAt } from '../../functions/query-session'
+import { summarizeCellRange } from '../../functions/range-stats'
 import { connectionsStore } from '../../stores/connections'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
@@ -110,6 +111,7 @@ onMount(() => nextTick(() => ready.set(true)))
 
 function leave() {
   documents.set(shown, editor()?.getDocument())
+  shellStore.rangeStats.set('')
   Object.assign(shellStore.actions, {
     'run': undefined,
     'run-all': undefined,
@@ -426,6 +428,11 @@ function inspect({ row, rowIndex }) {
     shellStore.inspected.set({ title: `Row ${(rowIndex + 1).toLocaleString('en-US')}`, columns: result().columns, row, lane: `tab:${shown}`, links: new Map() })
 }
 
+function onResultRange(range) {
+  const current = result()
+  shellStore.rangeStats.set(current ? summarizeCellRange(current.rows, current.columns, range) : '')
+}
+
 function copyResultRowJson(row) {
   const cols = result()?.columns ?? []
   const obj = {}
@@ -561,7 +568,7 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
         <pre :if="pane() === 'plan' && plan()" class="qb-plan" :text="planText()"></pre>
         <div :if="pane() === 'results' && result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
         <div :show="pane() === 'results' && result()?.columns.length" class="qb-grid">
-          <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.rowHeight()" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @context="cellMenu($event)" />
+          <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.rowHeight()" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @range="onResultRange($event)" @context="cellMenu($event)" />
         </div>
         <div :if="pane() === 'results' && !result() && !asking() && !refused()" class="qb-empty"><p class="qb-muted" :text="running() ? 'Running…' : 'Results appear here.'"></p></div>
         <div :if="pane() === 'results' && result() && !result().problem && !result().columns.length && !running()" class="qb-empty"><strong :text="result().affected === null ? 'Done' : plural(result().affected, 'row') + ' changed'"></strong></div>

@@ -41,6 +41,7 @@ export const shellStore = defineStore('qb-shell', () => {
   /** What the open dialog is about. */
   const subject = state<Record<string, unknown>>({})
   const status = state<StatusFacts>({})
+  const rangeStats = state('')
   const inspected = state<InspectedRow | null>(null)
   const notice = state('')
   const agentOffline = state(false)
@@ -84,7 +85,7 @@ export const shellStore = defineStore('qb-shell', () => {
   }
   const pick = (id: string): void => picks.get(id)?.()
 
-  return { sidebarOpen, sidebarWidth, inspectorOpen, inspectorWidth, assistantOpen, environment, dialog, subject, status, inspected, notice, agentOffline, actions, exportFrom, show, say, act, menu, pick }
+  return { sidebarOpen, sidebarWidth, inspectorOpen, inspectorWidth, assistantOpen, environment, dialog, subject, status, rangeStats, inspected, notice, agentOffline, actions, exportFrom, show, say, act, menu, pick }
 })
 
 // Found by name in a packaged build too, where each component is its own script.

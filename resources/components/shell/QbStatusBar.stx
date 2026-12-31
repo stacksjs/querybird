@@ -33,6 +33,7 @@ function copyServerInfo() {
 
 <footer class="qb-status">
   <span class="qb-status-text" role="status" :text="shellStore.notice() || facts()"></span>
+  <button :if="shellStore.rangeStats()" type="button" class="qb-link" style="margin: 0" title="Selection statistics (click to copy)" @click="void copyText(shellStore.rangeStats()).then(ok => ok && shellStore.say('Copied selection stats.'))" :text="shellStore.rangeStats()"></button>
   <span class="flex-1"></span>
   <button :if="stagedCount() > 0" type="button" class="qb-link" style="margin: 0" title="Review staged changes (Cmd+S)" @click="shellStore.show('review')" :text="plural(stagedCount(), 'staged change')"></button>
   <span :if="workspaceStore.about()?.encrypted === true" title="Connection is encrypted with TLS.">TLS</span>

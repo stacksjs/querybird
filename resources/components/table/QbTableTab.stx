@@ -9,6 +9,7 @@ import { cellMeta, cellText, formatCsvRow, gridColumns } from '../../functions/c
 import { copyText, haptic } from '../../functions/desktop-bridge'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
+import { summarizeCellRange } from '../../functions/range-stats'
 import { TableSession } from '../../functions/table-session'
 import { changesStore } from '../../stores/changes'
 import { preferencesStore } from '../../stores/preferences'
@@ -114,6 +115,7 @@ onMount(() => nextTick(() => ready.set(true)))
 
 function leave() {
   editingCell.set(null)
+  shellStore.rangeStats.set('')
   if (shown) {
     lastRow.set(shown, grid()?.grid()?.getActiveCell()?.row ?? 0)
     Object.assign(shellStore.actions, {
@@ -449,6 +451,68 @@ function rowObjectOf(session, row) {
   return obj
 }
 
+function copyRowsJson(session, rowList) {
+  void copyText(JSON.stringify(rowList.map(r => rowObjectOf(session, r)), null, 2))
+    .then(ok => shellStore.say(ok ? `Copied ${plural(rowList.length, 'row')} as JSON.` : 'Could not copy to the clipboard.'))
+}
+
+function copyRowsCsv(session, rowList) {
+  const header = formatCsvRow(session.columns.map(c => c.name))
+  const lines = rowList.map(r => formatCsvRow(session.columns.map((_, i) => cellText(r[i]))))
+  void copyText([header, ...lines].join('\n'))
+    .then(ok => shellStore.say(ok ? `Copied ${plural(rowList.length, 'row')} as CSV.` : 'Could not copy to the clipboard.'))
+}
+
+function copyRowsInserts(session, rowList) {
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  const table = quoteTable({ schema: session.table.schema || null, name: session.table.name }, dialect)
+  const cols = session.columns.map(c => quoteName(c.name, dialect)).join(', ')
+  const lines = rowList.map(r => `INSERT INTO ${table} (${cols}) VALUES (${session.columns.map((c, i) => sqlLiteral(cellText(r[i]), c.kind, dialect)).join(', ')});`)
+  void copyText(lines.join('\n'))
+    .then(ok => shellStore.say(ok ? `Copied ${plural(rowList.length, 'row')} as SQL INSERTs.` : 'Could not copy to the clipboard.'))
+}
+
+function stageRowsNull(session, rowList, colName) {
+  if (!session.key.length)
+    return
+  const cols = session.columns.map(c => ({ name: c.name, kind: c.kind }))
+  const ref = { schema: session.table.schema || null, name: session.table.name }
+  for (const r of rowList) {
+    const before = {}
+    session.columns.forEach((col, i) => {
+      const val = cellText(r[i])
+      if (val !== MASKED_PLACEHOLDER)
+        before[col.name] = val
+    })
+    changesStore.stageUpdate(ref, session.key, cols, before, colName, null)
+  }
+  haptic('selection')
+  shellStore.say(`Staged ${colName} = NULL for ${plural(rowList.length, 'row')}.`)
+}
+
+function stageRowsDelete(session, rowList) {
+  if (!session.key.length)
+    return
+  const cols = session.columns.map(c => ({ name: c.name, kind: c.kind }))
+  const ref = { schema: session.table.schema || null, name: session.table.name }
+  for (const r of rowList) {
+    const before = {}
+    session.columns.forEach((col, i) => {
+      const val = cellText(r[i])
+      if (val !== MASKED_PLACEHOLDER)
+        before[col.name] = val
+    })
+    changesStore.stageDelete(ref, session.key, cols, before)
+  }
+  haptic('selection')
+  shellStore.say(`Toggled delete for ${plural(rowList.length, 'row')}.`)
+}
+
+function onRange(range) {
+  const session = sessions.get(shown)
+  shellStore.rangeStats.set(session ? summarizeCellRange(session.rows, session.columns, range) : '')
+}
+
 function copyRowJson(session, row) {
   void copyText(JSON.stringify(rowObjectOf(session, row), null, 2))
     .then(ok => shellStore.say(ok ? 'Copied row as JSON.' : 'Could not copy to the clipboard.'))
@@ -683,11 +747,25 @@ function cellMenu({ row, rowIndex, column, x, y }) {
   const editable = Boolean(session && isWritable() && session.key.length)
   const overlay = session ? buildStagedOverlay(session) : null
   const rowHasStaged = Boolean(overlay?.stateOf(row, columnIndex))
+  const selRange = grid()?.getRange()
+  const selectedRows = (session && selRange && selRange.rows > 1)
+    ? session.rows.slice(Math.max(0, Math.min(selRange.from.row, selRange.to.row)), Math.min(session.rows.length, Math.max(selRange.from.row, selRange.to.row) + 1))
+    : []
   shellStore.menu({ x, y }, [
     ...(editable ? [{ label: `Edit ${name}`, shortcut: 'Enter', disabled: text === MASKED_PLACEHOLDER, run: () => startInlineCellEdit(rowIndex, columnIndex) }, { separator: true }] : []),
     { label: 'Copy', shortcut: 'Mod+C', run: () => grid()?.copySelection() },
     { label: 'Copy with Column Names', shortcut: 'Shift+Mod+C', run: () => grid()?.copySelection(true) },
     ...(whole ? [{ label: `Copy WHERE ${name} ${text === null ? 'IS NULL' : '= …'}`, run: () => copyCellWhere(name, kind, text) }] : []),
+    ...(selectedRows.length > 1 ? [
+      { separator: true },
+      { label: `Copy ${selectedRows.length} Selected Rows as JSON`, run: () => copyRowsJson(session, selectedRows) },
+      { label: `Copy ${selectedRows.length} Selected Rows as CSV`, run: () => copyRowsCsv(session, selectedRows) },
+      { label: `Copy ${selectedRows.length} Selected Rows as SQL INSERTs`, run: () => copyRowsInserts(session, selectedRows) },
+      ...(editable ? [
+        { label: `Set ${name} to NULL (${selectedRows.length} rows)`, disabled: text === MASKED_PLACEHOLDER, run: () => stageRowsNull(session, selectedRows, name) },
+        { label: `Stage Delete ${selectedRows.length} Rows`, danger: true, run: () => stageRowsDelete(session, selectedRows) },
+      ] : []),
+    ] : []),
     ...(session ? [
       { label: 'Copy Row as JSON', run: () => copyRowJson(session, row) },
       { label: 'Copy Row as CSV', run: () => copyRowCsv(session, row) },
@@ -1072,7 +1150,7 @@ function applyByHand() {
     <button type="button" class="qb-button" @click="cancelInlineEdit()">Cancel</button>
   </form>
   <div class="qb-grid">
-    <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.rowHeight()" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @activate="activateCell($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
+    <DataGrid id="qb-rows" label="Rows" height="100%" :rowHeight="preferencesStore.rowHeight()" manual reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @activate="activateCell($event)" @range="onRange($event)" @sort="sorted($event)" @end="sessions.get(shown)?.more()" @columns="saveColumns($event)" @follow="follow($event)" @context="cellMenu($event)" />
   </div>
   <div :if="stagedCount() > 0" class="qb-change-bar" role="region" aria-label="Staged changes">
     <strong :text="plural(stagedCount(), 'change') + ' staged'"></strong>
