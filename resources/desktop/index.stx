@@ -495,31 +495,35 @@ function pin(id, pinned) {
       .qb-tag[data-kind="error"] { color: var(--qb-danger); }
       .qb-connections-summary { display: flex; align-items: center; gap: 10px; padding: 0 16px 8px; font-size: 12px; color: var(--qb-muted); }
 
-      .qb-app .qb-button, .qb-dialog .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--qb-surface-muted); color: var(--qb-text); font: inherit; font-size: 12px; font-weight: 500; cursor: default; transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out; }
+      .qb-dialog:not(.qb-dialog-settings) .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 34px; padding: 0 14px; border: 1px solid var(--qb-border); border-radius: 8px; background: var(--qb-surface-muted); color: var(--qb-text); font: inherit; font-size: 13px; font-weight: 500; cursor: default; transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out; }
+      .qb-app .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--qb-surface-muted); color: var(--qb-text); font: inherit; font-size: 12px; font-weight: 500; cursor: default; transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out; }
       .qb-button > span { width: 14px; height: 14px; }
-      .qb-app .qb-button:hover:not(:disabled), .qb-dialog .qb-button:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-text) 12%, var(--qb-surface-muted)); }
-      .qb-app .qb-button:active:not(:disabled), .qb-dialog .qb-button:active:not(:disabled) { transform: scale(0.98); }
-      .qb-app .qb-button[data-kind="main"], .qb-dialog .qb-button[data-kind="main"] { background: var(--qb-accent-fill); color: var(--qb-accent-text); }
-      .qb-app .qb-button[data-kind="main"]:hover:not(:disabled), .qb-dialog .qb-button[data-kind="main"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-accent-fill) 88%, black); }
-      .qb-app .qb-button[data-kind="danger"], .qb-dialog .qb-button[data-kind="danger"] { background: color-mix(in srgb, var(--qb-danger) 16%, transparent); color: var(--qb-danger); }
-      .qb-app .qb-button[data-kind="danger"]:hover:not(:disabled), .qb-dialog .qb-button[data-kind="danger"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-danger) 24%, transparent); }
+      .qb-app .qb-button:hover:not(:disabled), .qb-dialog:not(.qb-dialog-settings) .qb-button:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-text) 12%, var(--qb-surface-muted)); }
+      .qb-app .qb-button:active:not(:disabled), .qb-dialog:not(.qb-dialog-settings) .qb-button:active:not(:disabled) { transform: scale(0.98); }
+      .qb-app .qb-button[data-kind="main"], .qb-dialog:not(.qb-dialog-settings) .qb-button[data-kind="main"] { background: var(--qb-accent-fill); border-color: var(--qb-accent-fill); color: var(--qb-accent-text); }
+      .qb-app .qb-button[data-kind="main"]:hover:not(:disabled), .qb-dialog:not(.qb-dialog-settings) .qb-button[data-kind="main"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-accent-fill) 88%, black); border-color: color-mix(in srgb, var(--qb-accent-fill) 88%, black); }
+      .qb-app .qb-button[data-kind="danger"], .qb-dialog:not(.qb-dialog-settings) .qb-button[data-kind="danger"] { background: color-mix(in srgb, var(--qb-danger) 16%, transparent); border-color: color-mix(in srgb, var(--qb-danger) 30%, transparent); color: var(--qb-danger); }
+      .qb-app .qb-button[data-kind="danger"]:hover:not(:disabled), .qb-dialog:not(.qb-dialog-settings) .qb-button[data-kind="danger"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-danger) 24%, transparent); }
       button:disabled { opacity: .5; }
 
-      .qb-app :is(input, select), .qb-dialog :is(input, select) { box-sizing: border-box; height: 28px; min-width: 0; padding: 0 9px; border: 1px solid var(--qb-border); border-radius: 7px; background-color: var(--qb-surface); color: var(--qb-text); font: inherit; user-select: text; transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out; }
+      .qb-app :is(input, select) { box-sizing: border-box; height: 30px; min-width: 0; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--qb-text) 14%, var(--qb-border)); border-radius: 8px; background-color: light-dark(var(--qb-surface), color-mix(in srgb, var(--qb-text) 5%, var(--qb-surface))); color: var(--qb-text); font: inherit; user-select: text; transition: border-color 150ms ease-in-out, box-shadow 150ms ease-in-out, background-color 150ms ease-in-out; }
+      .qb-dialog:not(.qb-dialog-settings) :is(input:not([type="checkbox"]), select) { box-sizing: border-box; height: 38px; min-width: 0; padding: 0 13px; border: 1px solid color-mix(in srgb, var(--qb-text) 15%, var(--qb-border)); border-radius: 8px; background-color: light-dark(var(--qb-surface), color-mix(in srgb, var(--qb-text) 5%, var(--qb-surface))); color: var(--qb-text); font: inherit; font-size: 13px; box-shadow: inset 0 1px 0 rgb(255 255 255 / .04), 0 1px 2px rgb(0 0 0 / .08); user-select: text; transition: border-color 150ms ease-in-out, box-shadow 150ms ease-in-out, background-color 150ms ease-in-out; }
+      .qb-dialog .qb-create-cols input[type="text"] { height: 32px; padding: 0 10px; }
       .qb-app select, .qb-dialog select { -webkit-appearance: none; appearance: none; }
-      .qb-app :is(input, select):hover, .qb-dialog :is(input, select):hover { border-color: color-mix(in srgb, var(--qb-text) 24%, var(--qb-border)); }
-      .qb-dialog input[type="checkbox"] { height: 16px; width: 16px; accent-color: var(--qb-accent-fill); }
-      ::placeholder { color: var(--qb-muted); opacity: .8; }
-      .qb-dialog { box-sizing: border-box; width: min(34rem, calc(100vw - 48px)); max-height: calc(100vh - 48px); margin: auto; padding: 20px; overflow-y: auto; border: 0; border-radius: 14px; background: var(--qb-canvas); color: var(--qb-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .2)), 0 24px 70px rgb(0 0 0 / .32); }
+      .qb-app :is(input, select):hover, .qb-dialog:not(.qb-dialog-settings) :is(input:not([type="checkbox"]), select):hover { border-color: color-mix(in srgb, var(--qb-text) 28%, var(--qb-border)); }
+      .qb-dialog:not(.qb-dialog-settings) :is(input:not([type="checkbox"]), select):focus { outline: none; border-color: var(--qb-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--qb-accent) 24%, transparent); }
+      .qb-dialog:not(.qb-dialog-settings) input[type="checkbox"] { height: 16px; width: 16px; accent-color: var(--qb-accent-fill); }
+      ::placeholder { color: var(--qb-muted); opacity: .75; }
+      .qb-dialog { box-sizing: border-box; width: min(36rem, calc(100vw - 48px)); max-height: calc(100vh - 48px); margin: auto; padding: 24px; overflow-y: auto; border: 1px solid var(--qb-border); border-radius: 14px; background: var(--qb-canvas); color: var(--qb-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .16)), 0 24px 70px rgb(0 0 0 / .36); }
       .qb-dialog.qb-dialog-wide { width: min(48rem, calc(100vw - 48px)); }
-      .qb-dialog.qb-dialog-settings { position: relative; width: min(57rem, calc(100vw - 48px)); height: min(42rem, calc(100vh - 48px)); max-height: calc(100vh - 48px); padding: 0; overflow: hidden; }
+      .qb-dialog.qb-dialog-settings { position: relative; width: min(58rem, calc(100vw - 48px)); height: min(44rem, calc(100vh - 48px)); max-height: calc(100vh - 48px); padding: 0; overflow: hidden; }
       .qb-dialog[data-size="small"] { width: min(24rem, calc(100vw - 48px)); }
-      .qb-dialog::backdrop { background: rgb(0 0 0 / .28); }
+      .qb-dialog::backdrop { background: rgb(0 0 0 / .36); backdrop-filter: blur(2px); }
       .qb-dialog :focus-visible { outline: 2px solid var(--qb-accent); outline-offset: 1px; }
-      .qb-dialog h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
-      .qb-dialog form, .qb-form-part { display: grid; gap: 12px; min-width: 0; }
-      .qb-dialog label { display: grid; gap: 4px; font-size: 12px; color: var(--qb-muted); }
-      .qb-dialog label > * { font-size: 13px; }
+      .qb-dialog:not(.qb-dialog-settings) h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+      .qb-dialog:not(.qb-dialog-settings) form, .qb-form-part { display: grid; gap: 15px; min-width: 0; }
+      .qb-dialog:not(.qb-dialog-settings) label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--qb-text); }
+      .qb-dialog:not(.qb-dialog-settings) label > * { font-size: 13px; font-weight: 400; }
       .qb-form-row { display: flex; gap: 10px; }
       .qb-wide { flex: 1; min-width: 0; }
       .qb-narrow { width: 6rem; }

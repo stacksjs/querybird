@@ -28,6 +28,7 @@ function selectSection(next) {
   if (standalone())
     syncPaneParam(next)
 }
+
 const values = derived(() => preferencesStore.values())
 const endpointUrl = mcpEndpointUrl()
 const inNativeApp = hasMenuBar()
@@ -152,7 +153,6 @@ effect(() => {
   peek(() => {
     if (open) {
       void loadSection(activeSection)
-      // Preload light badges for sidebar status pills.
       if (!loadedSections.has('ai'))
         void loadSection('ai')
       if (!loadedSections.has('license'))
@@ -370,384 +370,82 @@ async function deactivateLicense() {
 </script>
 
 <style>
-  .qbs-shell {
-    display: flex;
-    height: 100%;
-    width: 100%;
-    min-height: 0;
-    color: var(--qb-text);
-    background: var(--qb-canvas);
-    overflow: hidden;
-  }
-  .qbs-shell :focus-visible {
-    outline: 2px solid var(--qb-accent);
-    outline-offset: 2px;
-  }
-  :where(.qbs-shell) button {
-    font: inherit;
-    color: inherit;
-    background: none;
-    border: 0;
-    padding: 0;
-    cursor: default;
-  }
-  .qbs-modal-close {
-    position: absolute;
-    top: 14px;
-    right: 16px;
-    z-index: 10;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    color: var(--qb-muted);
-    transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out;
-  }
-  .qbs-modal-close:hover { background: var(--qb-hover); color: var(--qb-text); }
-  .qbs-modal-close:active { transform: scale(0.95); }
-  .qbs-modal-close > span { width: 15px; height: 15px; }
+  /* Minimal stateful/thematic styles; layout, spacing, typography, and forms use ts-css utilities. */
+  .qbs-shell :focus-visible { outline: 2px solid var(--qb-accent); outline-offset: 2px; }
+  .qbs-nav-bg { background: var(--qb-wash); }
+  .qbs-shell[data-standalone="true"] .qbs-nav-bg { padding-top: 2.35rem; }
+  .qbs-shell[data-standalone="true"] .qbs-canvas-inner { padding-top: 2.25rem; }
 
-  /* Left translucent macOS Settings sidebar */
-  .qbs-nav {
-    display: flex;
-    flex-direction: column;
-    flex: none;
-    width: 232px;
-    min-height: 0;
-    box-sizing: border-box;
-    padding: 18px 12px 14px;
-    background: var(--qb-wash);
-    border-right: 1px solid var(--qb-border);
-    overflow-y: auto;
-  }
-  .qbs-shell[data-standalone="true"] .qbs-nav {
-    padding-top: 38px;
-  }
-  .qbs-brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 8px 14px;
-    margin-bottom: 4px;
-  }
-  .qbs-brand-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--qb-accent-fill);
-    color: var(--qb-accent-text);
-    box-shadow: 0 2px 8px color-mix(in srgb, var(--qb-accent-fill) 38%, transparent);
-  }
-  .qbs-brand-icon > span { width: 16px; height: 16px; }
-  .qbs-brand-text { display: grid; line-height: 1.2; min-width: 0; }
-  .qbs-brand-text strong { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; }
-  .qbs-brand-text small { font-size: 11px; color: var(--qb-muted); }
-
-  .qbs-nav-group { display: grid; gap: 2px; margin-bottom: 14px; }
-  .qbs-nav-label {
-    padding: 4px 10px 4px;
-    font-size: 10.5px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--qb-muted);
-  }
-  .qbs-nav-item {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 9px;
-    font-size: 13px;
-    font-weight: 450;
-    color: var(--qb-text);
-    text-align: left;
-    transition: background-color 150ms ease-in-out, box-shadow 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out;
-  }
   .qbs-nav-item:hover { background: var(--qb-hover); }
-  .qbs-nav-item:active { transform: scale(0.985); }
-  .qbs-nav-item[aria-current="page"] {
-    background: var(--qb-glass);
-    box-shadow: var(--qb-glass-shadow);
-    font-weight: 600;
-  }
-  .qbs-nav-item > .qbs-nav-ico {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--qb-text) 6%, transparent);
-    color: var(--qb-muted);
-    transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
-  }
-  .qbs-nav-item[aria-current="page"] > .qbs-nav-ico {
-    background: color-mix(in srgb, var(--qb-accent) 16%, transparent);
-    color: var(--qb-accent);
-  }
-  .qbs-nav-item > .qbs-nav-ico > span { width: 13px; height: 13px; }
-  .qbs-nav-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .qbs-nav-pill {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 19px;
-    padding: 0 7px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--qb-text) 7%, transparent);
-    font-size: 10.5px;
-    font-weight: 550;
-    color: var(--qb-muted);
-  }
-  .qbs-nav-pill[data-tone="ok"] {
-    background: color-mix(in srgb, var(--qb-ok) 15%, transparent);
-    color: var(--qb-ok);
-  }
-  .qbs-nav-pill[data-tone="accent"] {
-    background: color-mix(in srgb, var(--qb-accent) 15%, transparent);
-    color: var(--qb-accent);
-  }
-  .qbs-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 999px;
-    background: var(--qb-muted);
-    flex: none;
-  }
-  .qbs-dot[data-on="true"] {
-    background: var(--qb-ok);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--qb-ok) 22%, transparent);
-  }
-  .qbs-nav-foot {
-    margin-top: auto;
-    padding: 10px 10px 2px;
-    border-top: 1px solid var(--qb-border);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    color: var(--qb-muted);
-  }
-  .qbs-kbd {
-    display: inline-flex;
-    align-items: center;
-    height: 19px;
-    padding: 0 6px;
-    border-radius: 5px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface);
-    font-family: var(--qb-mono);
-    font-size: 10.5px;
-    color: var(--qb-muted);
-  }
+  .qbs-nav-item[aria-current="page"] { background: var(--qb-glass); box-shadow: var(--qb-glass-shadow); font-weight: 600; }
+  .qbs-nav-ico { background: color-mix(in srgb, var(--qb-text) 6%, transparent); color: var(--qb-muted); }
+  .qbs-nav-item[aria-current="page"] .qbs-nav-ico { background: color-mix(in srgb, var(--qb-accent) 16%, transparent); color: var(--qb-accent); }
 
-  /* Right detail canvas */
-  .qbs-main {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    background: var(--qb-canvas);
-  }
-  .qbs-inner {
-    max-width: 690px;
-    margin: 0 auto;
-    padding: 28px 32px 44px;
-    display: grid;
-    gap: 20px;
-  }
-  .qbs-shell[data-standalone="true"] .qbs-inner {
-    padding-top: 34px;
-  }
+  .qbs-pill[data-tone="ok"] { background: color-mix(in srgb, var(--qb-ok) 15%, transparent); border-color: color-mix(in srgb, var(--qb-ok) 32%, transparent); color: var(--qb-ok); }
+  .qbs-pill[data-tone="accent"] { background: color-mix(in srgb, var(--qb-accent) 15%, transparent); border-color: color-mix(in srgb, var(--qb-accent) 32%, transparent); color: var(--qb-accent); }
+  .qbs-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--qb-muted); flex: none; }
+  .qbs-dot[data-on="true"] { background: var(--qb-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--qb-ok) 24%, transparent); }
 
-  /* Pane header */
-  .qbs-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 14px;
-    padding-bottom: 14px;
-    border-bottom: 1px solid var(--qb-border);
-  }
-  .qbs-head-lead { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-  .qbs-head-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--qb-accent) 13%, var(--qb-surface));
-    border: 1px solid color-mix(in srgb, var(--qb-accent) 24%, var(--qb-border));
-    color: var(--qb-accent);
-  }
-  .qbs-head-icon > span { width: 19px; height: 19px; }
-  .qbs-head h2 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 650;
-    letter-spacing: -0.015em;
-    line-height: 1.25;
-  }
-  .qbs-head p {
-    margin: 3px 0 0;
-    font-size: 12.5px;
-    color: var(--qb-muted);
-    line-height: 1.4;
-  }
+  .qbs-icon-badge { background: color-mix(in srgb, var(--qb-accent) 13%, var(--qb-surface)); border-color: color-mix(in srgb, var(--qb-accent) 26%, var(--qb-border)); color: var(--qb-accent); }
+  .qbs-icon-badge[data-tone="ok"] { background: color-mix(in srgb, var(--qb-ok) 15%, var(--qb-surface)); border-color: color-mix(in srgb, var(--qb-ok) 34%, var(--qb-border)); color: var(--qb-ok); }
+  .qbs-brand-shadow { box-shadow: 0 3px 10px color-mix(in srgb, var(--qb-accent-fill) 36%, transparent); }
 
-  /* Grouped sections and macOS inset cards */
-  .qbs-section { display: grid; gap: 8px; }
-  .qbs-section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 0 2px;
+  /* Tailwind Plus-grade elevated form inputs (never hollow wireframes) */
+  .qbs-field-input {
+    background-color: light-dark(var(--qb-surface), color-mix(in srgb, var(--qb-text) 5%, var(--qb-surface)));
+    border-color: color-mix(in srgb, var(--qb-text) 15%, var(--qb-border));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .04), 0 1px 2px rgb(0 0 0 / .08);
   }
-  .qbs-section-title {
-    margin: 0;
-    font-size: 11px;
-    font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.055em;
-    color: var(--qb-muted);
-  }
-  .qbs-card {
-    border-radius: 12px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface);
-    overflow: hidden;
-  }
-  .qbs-card-pad {
-    padding: 16px;
-    display: grid;
-    gap: 14px;
-  }
-  .qbs-card-highlight {
-    border-color: color-mix(in srgb, var(--qb-accent) 35%, var(--qb-border));
-    background: color-mix(in srgb, var(--qb-accent) 5%, var(--qb-surface));
-  }
-  .qbs-card-ok {
-    border-color: color-mix(in srgb, var(--qb-ok) 38%, var(--qb-border));
-    background: color-mix(in srgb, var(--qb-ok) 6%, var(--qb-surface));
-  }
-
-  /* Inset preference rows */
-  .qbs-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 13px 16px;
-  }
-  .qbs-row + .qbs-row {
-    border-top: 1px solid var(--qb-border);
-  }
-  .qbs-row-stack {
-    display: grid;
-    gap: 10px;
-    padding: 14px 16px;
-  }
-  .qbs-row-stack + .qbs-row,
-  .qbs-row + .qbs-row-stack,
-  .qbs-row-stack + .qbs-row-stack {
-    border-top: 1px solid var(--qb-border);
-  }
-  .qbs-row-meta { display: grid; gap: 2px; min-width: 0; }
-  .qbs-row-meta strong { font-size: 13px; font-weight: 550; color: var(--qb-text); }
-  .qbs-row-meta small { font-size: 12px; color: var(--qb-muted); line-height: 1.35; }
-  .qbs-row-control { display: flex; align-items: center; gap: 8px; flex: none; }
-
-  /* Visual theme cards (General) */
-  .qbs-theme-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    padding: 14px 16px;
-  }
-  .qbs-choice-card {
-    position: relative;
-    display: grid;
-    gap: 9px;
-    padding: 10px;
-    border-radius: 10px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface-muted);
-    text-align: left;
-    transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out, box-shadow 150ms ease-in-out, transform 150ms ease-in-out;
-  }
-  .qbs-choice-card:hover {
-    border-color: color-mix(in srgb, var(--qb-accent) 42%, var(--qb-border));
-    background: color-mix(in srgb, var(--qb-accent) 4%, var(--qb-surface-muted));
-  }
-  .qbs-choice-card:active { transform: scale(0.985); }
-  .qbs-choice-card[aria-pressed="true"] {
+  .qbs-field-input:hover { border-color: color-mix(in srgb, var(--qb-text) 28%, var(--qb-border)); }
+  .qbs-field-input:focus {
+    outline: none;
     border-color: var(--qb-accent);
-    background: color-mix(in srgb, var(--qb-accent) 8%, var(--qb-surface));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--qb-accent) 24%, transparent);
+  }
+
+  /* Interactive cards, chips, and segmented controls */
+  .qbs-card-interactive:hover { border-color: color-mix(in srgb, var(--qb-accent) 44%, var(--qb-border)); background: color-mix(in srgb, var(--qb-accent) 4%, var(--qb-surface)); }
+  .qbs-card-interactive[aria-pressed="true"],
+  .qbs-plan-card[data-active="true"] {
+    border-color: var(--qb-accent);
+    background: color-mix(in srgb, var(--qb-accent) 7%, var(--qb-surface));
     box-shadow: 0 0 0 1px var(--qb-accent);
   }
-  .qbs-choice-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .qbs-choice-foot strong { font-size: 12.5px; font-weight: 600; display: block; }
-  .qbs-choice-foot small { font-size: 11px; color: var(--qb-muted); display: block; }
-  .qbs-check-ring {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 999px;
-    border: 1.5px solid var(--qb-border);
-    color: transparent;
-    transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out, color 150ms ease-in-out;
-  }
-  .qbs-check-ring > span { width: 11px; height: 11px; }
-  [aria-pressed="true"] .qbs-check-ring {
-    border-color: var(--qb-accent-fill);
-    background: var(--qb-accent-fill);
-    color: var(--qb-accent-text);
-  }
+  .qbs-card-interactive[aria-pressed="true"] .qbs-provider-ico { background: color-mix(in srgb, var(--qb-accent) 18%, transparent); color: var(--qb-accent); }
+  .qbs-check-ring { border: 1.5px solid var(--qb-border); color: transparent; }
+  [aria-pressed="true"] .qbs-check-ring { border-color: var(--qb-accent-fill); background: var(--qb-accent-fill); color: var(--qb-accent-text); }
 
-  /* Miniature macOS window thumbnails (strictly rgb/var, zero hex) */
-  .qbs-mini-win {
-    height: 62px;
-    border-radius: 7px;
-    overflow: hidden;
-    border: 1px solid rgb(128 128 140 / .24);
-    display: flex;
-  }
-  .qbs-mini-side {
-    width: 30%;
-    padding: 7px 6px;
-    display: grid;
-    align-content: start;
-    gap: 4px;
-  }
+  .qbs-seg-btn:hover:not([aria-pressed="true"]) { color: var(--qb-text); }
+  .qbs-seg-btn[aria-pressed="true"] { background: var(--qb-surface); color: var(--qb-text); box-shadow: 0 1px 3px rgb(0 0 0 / .16); }
+
+  .qbs-chip-btn:hover { color: var(--qb-text); border-color: color-mix(in srgb, var(--qb-text) 28%, var(--qb-border)); }
+  .qbs-chip-btn[aria-pressed="true"] { border-color: var(--qb-accent); background: color-mix(in srgb, var(--qb-accent) 15%, transparent); color: var(--qb-accent); font-weight: 550; }
+
+  .qbs-btn-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-text) 9%, var(--qb-surface-muted)); border-color: color-mix(in srgb, var(--qb-text) 24%, var(--qb-border)); }
+  .qbs-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-accent-fill) 88%, black); }
+  .qbs-btn-danger { background: color-mix(in srgb, var(--qb-danger) 14%, transparent); border-color: color-mix(in srgb, var(--qb-danger) 32%, transparent); color: var(--qb-danger); }
+  .qbs-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-danger) 24%, transparent); }
+  .qbs-btn-ghost:hover:not(:disabled) { background: var(--qb-hover); color: var(--qb-text); }
+
+  .qbs-callout-ok { background: color-mix(in srgb, var(--qb-ok) 12%, transparent); border-color: color-mix(in srgb, var(--qb-ok) 32%, transparent); color: var(--qb-ok); }
+  .qbs-callout-danger { background: color-mix(in srgb, var(--qb-danger) 12%, transparent); border-color: color-mix(in srgb, var(--qb-danger) 32%, transparent); color: var(--qb-danger); }
+  .qbs-card-ok { border-color: color-mix(in srgb, var(--qb-ok) 38%, var(--qb-border)); background: color-mix(in srgb, var(--qb-ok) 5%, var(--qb-surface)); }
+
+  /* macOS pill switch */
+  .qbs-switch { background: color-mix(in srgb, var(--qb-text) 18%, var(--qb-surface-muted)); border: 1px solid var(--qb-border); }
+  .qbs-switch[aria-checked="true"] { background: var(--qb-accent-fill); border-color: var(--qb-accent-fill); }
+  .qbs-switch-thumb { transform: translateX(0); box-shadow: 0 1px 3px rgb(0 0 0 / .28); }
+  .qbs-switch[aria-checked="true"] .qbs-switch-thumb { transform: translateX(18px); }
+
+  /* Miniature macOS window & grid density thumbnails (strictly rgb/var, zero hex) */
+  .qbs-mini-win { height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid rgb(128 128 140 / .24); display: flex; }
+  .qbs-mini-side { width: 30%; padding: 7px 6px; display: grid; align-content: start; gap: 4px; }
   .qbs-mini-dots { display: flex; gap: 3px; margin-bottom: 3px; }
-  .qbs-mini-dots > i { width: 5px; height: 5px; border-radius: 999px; background: rgb(140 148 164 / .45); display: block; }
-  .qbs-mini-bar { height: 4px; border-radius: 999px; background: rgb(140 148 164 / .28); }
+  .qbs-mini-dots > i { width: 5px; height: 5px; border-radius: 9999px; background: rgb(140 148 164 / .45); display: block; }
+  .qbs-mini-bar { height: 4px; border-radius: 9999px; background: rgb(140 148 164 / .28); }
   .qbs-mini-bar-accent { width: 72%; background: var(--qb-accent-fill); }
-  .qbs-mini-body {
-    flex: 1;
-    padding: 8px 8px;
-    display: grid;
-    align-content: start;
-    gap: 5px;
-  }
-  .qbs-mini-line { height: 5px; border-radius: 999px; background: rgb(140 148 164 / .24); }
+  .qbs-mini-body { flex: 1; padding: 8px; display: grid; align-content: start; gap: 5px; }
+  .qbs-mini-line { height: 5px; border-radius: 9999px; background: rgb(140 148 164 / .24); }
   .qbs-mini-line-short { width: 56%; }
   .qbs-mini-win[data-mode="light"] .qbs-mini-side { background: rgb(239 241 246); border-right: 1px solid rgb(222 226 234); }
   .qbs-mini-win[data-mode="light"] .qbs-mini-body { background: rgb(253 253 254); }
@@ -756,635 +454,112 @@ async function deactivateLicense() {
   .qbs-mini-win[data-mode="system"] .qbs-mini-side { background: rgb(239 241 246); border-right: 1px solid rgb(48 55 67 / .35); }
   .qbs-mini-win[data-mode="system"] .qbs-mini-body { background: linear-gradient(115deg, rgb(253 253 254) 0 49%, rgb(17 21 27) 51% 100%); }
 
-  /* Density miniature rows */
-  .qbs-density-preview {
-    height: 46px;
-    padding: 6px 8px;
-    border-radius: 7px;
-    background: var(--qb-canvas);
-    border: 1px solid var(--qb-border);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
   .qbs-density-preview[data-px="24"] { gap: 3px; }
   .qbs-density-preview[data-px="28"] { gap: 6px; }
   .qbs-density-preview[data-px="34"] { gap: 9px; }
-  .qbs-density-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .qbs-density-row > span {
-    height: 4px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--qb-text) 18%, transparent);
-  }
-  .qbs-density-row > span:first-child { width: 22%; background: color-mix(in srgb, var(--qb-accent) 55%, transparent); }
-  .qbs-density-row > span:nth-child(2) { flex: 1; }
-  .qbs-density-row > span:last-child { width: 24%; }
-
-  /* Live SQL editor preview */
-  .qbs-sql-sample {
-    margin: 0;
-    padding: 11px 13px;
-    border-radius: 8px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-canvas);
-    font-family: var(--qb-mono);
-    line-height: 1.55;
-    color: var(--qb-text);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    user-select: text;
-    cursor: text;
-  }
-  .qbs-sql-kw { color: var(--qb-accent); font-weight: 550; }
-  .qbs-sql-str { color: var(--qb-ok); }
-  .qbs-sql-num { color: var(--qb-warn); }
-
-  /* Stepper & range slider */
-  .qbs-stepper {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 999px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface-muted);
-  }
-  .qbs-stepper-btn {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--qb-text);
-    transition: background-color 150ms ease-in-out, transform 150ms ease-in-out;
-  }
-  .qbs-stepper-btn:hover:not(:disabled) { background: var(--qb-hover); }
-  .qbs-stepper-btn:active:not(:disabled) { transform: scale(0.92); }
-  .qbs-stepper-val {
-    min-width: 44px;
-    text-align: center;
-    font-family: var(--qb-mono);
-    font-size: 12px;
-    font-weight: 550;
-  }
-  .qbs-range {
-    width: 110px;
-    accent-color: var(--qb-accent-fill);
-    cursor: pointer;
-  }
-
-  /* Native macOS pill toggle switch */
-  .qbs-switch {
-    position: relative;
-    box-sizing: border-box;
-    flex: none;
-    width: 40px;
-    height: 23px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--qb-text) 18%, var(--qb-surface-muted));
-    border: 1px solid var(--qb-border);
-    transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out;
-  }
-  .qbs-switch[aria-checked="true"] {
-    background: var(--qb-accent-fill);
-    border-color: var(--qb-accent-fill);
-  }
-  .qbs-switch-thumb {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 17px;
-    height: 17px;
-    border-radius: 999px;
-    background: var(--qb-accent-text);
-    box-shadow: 0 1px 3px rgb(0 0 0 / .28);
-    transition: transform 150ms ease-in-out;
-  }
-  .qbs-switch[aria-checked="true"] .qbs-switch-thumb {
-    transform: translateX(17px);
-  }
-
-  /* Segmented pill switcher */
-  .qbs-seg {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 9px;
-    background: var(--qb-surface-muted);
-    border: 1px solid var(--qb-border);
-  }
-  .qbs-seg > button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 26px;
-    padding: 0 11px;
-    border-radius: 7px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--qb-muted);
-    transition: background-color 150ms ease-in-out, color 150ms ease-in-out, box-shadow 150ms ease-in-out;
-  }
-  .qbs-seg > button:hover:not([aria-pressed="true"]) { color: var(--qb-text); }
-  .qbs-seg > button[aria-pressed="true"] {
-    background: var(--qb-surface);
-    color: var(--qb-text);
-    box-shadow: 0 1px 3px rgb(0 0 0 / .14);
-  }
-
-  /* AI 2x2 Provider cards */
-  .qbs-provider-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .qbs-provider-card {
-    display: grid;
-    align-content: start;
-    gap: 8px;
-    padding: 13px 14px;
-    border-radius: 12px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface);
-    text-align: left;
-    transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out, box-shadow 150ms ease-in-out, transform 150ms ease-in-out;
-  }
-  .qbs-provider-card:hover {
-    border-color: color-mix(in srgb, var(--qb-accent) 44%, var(--qb-border));
-    background: color-mix(in srgb, var(--qb-accent) 3%, var(--qb-surface));
-  }
-  .qbs-provider-card:active { transform: scale(0.99); }
-  .qbs-provider-card[aria-pressed="true"] {
-    border-color: var(--qb-accent);
-    background: color-mix(in srgb, var(--qb-accent) 7%, var(--qb-surface));
-    box-shadow: 0 0 0 1px var(--qb-accent);
-  }
-  .qbs-provider-top { display: flex; align-items: center; gap: 9px; }
-  .qbs-provider-ico {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--qb-surface-muted);
-    color: var(--qb-muted);
-    transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
-  }
-  .qbs-provider-card[aria-pressed="true"] .qbs-provider-ico {
-    background: color-mix(in srgb, var(--qb-accent) 18%, transparent);
-    color: var(--qb-accent);
-  }
-  .qbs-provider-ico > span { width: 16px; height: 16px; }
-  .qbs-provider-name { flex: 1; font-size: 13px; font-weight: 600; color: var(--qb-text); }
-  .qbs-provider-desc { margin: 0; font-size: 12px; color: var(--qb-muted); line-height: 1.4; }
-  .qbs-provider-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; }
-
-  /* Status badges and chips */
-  .qbs-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 9px;
-    border-radius: 999px;
-    background: var(--qb-surface-muted);
-    border: 1px solid var(--qb-border);
-    font-size: 11px;
-    font-weight: 550;
-    color: var(--qb-muted);
-    white-space: nowrap;
-  }
-  .qbs-badge[data-tone="ok"] {
-    background: color-mix(in srgb, var(--qb-ok) 14%, transparent);
-    border-color: color-mix(in srgb, var(--qb-ok) 32%, transparent);
-    color: var(--qb-ok);
-  }
-  .qbs-badge[data-tone="accent"] {
-    background: color-mix(in srgb, var(--qb-accent) 14%, transparent);
-    border-color: color-mix(in srgb, var(--qb-accent) 32%, transparent);
-    color: var(--qb-accent);
-  }
-  .qbs-badge[data-tone="warn"] {
-    background: color-mix(in srgb, var(--qb-warn) 14%, transparent);
-    border-color: color-mix(in srgb, var(--qb-warn) 32%, transparent);
-    color: var(--qb-warn);
-  }
-  .qbs-badge > span[aria-hidden]:not(.qbs-dot) { width: 12px; height: 12px; flex: none; }
-  .qbs-scope-box {
-    max-height: 112px;
-    overflow-y: auto;
-    padding: 8px;
-    border-radius: 8px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-canvas);
-  }
-
-  .qbs-chip-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .qbs-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 25px;
-    padding: 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface-muted);
-    font-size: 11.5px;
-    color: var(--qb-muted);
-    transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out;
-  }
-  .qbs-chip:hover { color: var(--qb-text); border-color: color-mix(in srgb, var(--qb-text) 26%, var(--qb-border)); }
-  .qbs-chip:active { transform: scale(0.97); }
-  .qbs-chip[aria-pressed="true"] {
-    border-color: var(--qb-accent);
-    background: color-mix(in srgb, var(--qb-accent) 14%, transparent);
-    color: var(--qb-accent);
-    font-weight: 550;
-  }
-  .qbs-chip > span[aria-hidden] { width: 12px; height: 12px; }
-  .qbs-chip-mono { font-family: var(--qb-mono); font-size: 11px; }
-
-  /* Form inputs & fields */
-  .qbs-field { display: grid; gap: 5px; min-width: 0; }
-  .qbs-field > span { font-size: 11.5px; font-weight: 550; color: var(--qb-muted); }
-  .qbs-input-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-  .qbs-input {
-    box-sizing: border-box;
-    width: 100%;
-    height: 32px;
-    min-width: 0;
-    padding: 0 11px;
-    border: 1px solid var(--qb-border);
-    border-radius: 8px;
-    background-color: var(--qb-canvas);
-    color: var(--qb-text);
-    font: inherit;
-    font-size: 12.5px;
-    user-select: text;
-    transition: border-color 150ms ease-in-out, box-shadow 150ms ease-in-out;
-  }
-  .qbs-input:hover { border-color: color-mix(in srgb, var(--qb-text) 24%, var(--qb-border)); }
-  .qbs-input:focus { outline: none; border-color: var(--qb-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--qb-accent) 22%, transparent); }
-  .qbs-input-mono { font-family: var(--qb-mono); font-size: 12px; }
-  .qbs-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .qbs-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-  .qbs-grid-host { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 88px; gap: 10px; }
-
-  /* Buttons */
-  .qbs-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    flex: none;
-    height: 30px;
-    padding: 0 13px;
-    border-radius: 8px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface-muted);
-    color: var(--qb-text);
-    font-size: 12px;
-    font-weight: 550;
-    white-space: nowrap;
-    transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out;
-  }
-  .qbs-btn > span[aria-hidden] { width: 14px; height: 14px; flex: none; }
-  .qbs-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--qb-text) 10%, var(--qb-surface-muted));
-    border-color: color-mix(in srgb, var(--qb-text) 22%, var(--qb-border));
-  }
-  .qbs-btn:active:not(:disabled) { transform: scale(0.98); }
-  .qbs-btn[data-kind="primary"] {
-    background: var(--qb-accent-fill);
-    border-color: var(--qb-accent-fill);
-    color: var(--qb-accent-text);
-  }
-  .qbs-btn[data-kind="primary"]:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--qb-accent-fill) 88%, black);
-    border-color: color-mix(in srgb, var(--qb-accent-fill) 88%, black);
-  }
-  .qbs-btn[data-kind="danger"] {
-    background: color-mix(in srgb, var(--qb-danger) 15%, transparent);
-    border-color: color-mix(in srgb, var(--qb-danger) 32%, transparent);
-    color: var(--qb-danger);
-  }
-  .qbs-btn[data-kind="danger"]:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--qb-danger) 24%, transparent);
-  }
-  .qbs-btn[data-kind="ghost"] {
-    background: transparent;
-    border-color: transparent;
-    color: var(--qb-muted);
-    height: 28px;
-    padding: 0 9px;
-  }
-  .qbs-btn[data-kind="ghost"]:hover:not(:disabled) {
-    background: var(--qb-hover);
-    color: var(--qb-text);
-  }
-  .qbs-btn-icon {
-    width: 32px;
-    height: 32px;
-    padding: 0;
-  }
-  .qbs-btn:disabled { opacity: 0.48; }
-
-  /* Footer bar inside cards */
-  .qbs-actions {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding-top: 2px;
-  }
-  .qbs-actions-right { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
-  .qbs-note { margin: 0; font-size: 11.5px; color: var(--qb-muted); display: inline-flex; align-items: center; gap: 6px; }
-  .qbs-note > span[aria-hidden] { width: 13px; height: 13px; flex: none; }
-
-  /* Callouts & feedback */
-  .qbs-alert {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 12px;
-    border-radius: 9px;
-    font-size: 12px;
-    line-height: 1.4;
-  }
-  .qbs-alert > span:first-child { width: 15px; height: 15px; flex: none; }
-  .qbs-alert[data-tone="ok"] {
-    background: color-mix(in srgb, var(--qb-ok) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--qb-ok) 28%, transparent);
-    color: var(--qb-ok);
-  }
-  .qbs-alert[data-tone="danger"] {
-    background: color-mix(in srgb, var(--qb-danger) 13%, transparent);
-    border: 1px solid color-mix(in srgb, var(--qb-danger) 28%, transparent);
-    color: var(--qb-danger);
-    user-select: text;
-  }
-
-  /* Guarantee / info mini cards */
-  .qbs-pillars {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .qbs-pillar {
-    display: grid;
-    align-content: start;
-    gap: 4px;
-    padding: 12px;
-    border-radius: 10px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface-muted);
-  }
-  .qbs-pillar-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--qb-text); }
-  .qbs-pillar-head > span { width: 14px; height: 14px; color: var(--qb-accent); flex: none; }
-  .qbs-pillar p { margin: 0; font-size: 11.5px; color: var(--qb-muted); line-height: 1.38; }
-
-  /* Entity list rows (SSH profiles, MCP tokens) */
-  .qbs-list-row {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 11px 14px;
-  }
-  .qbs-list-row + .qbs-list-row { border-top: 1px solid var(--qb-border); }
-  .qbs-list-ico {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--qb-surface-muted);
-    color: var(--qb-muted);
-  }
-  .qbs-list-ico > span { width: 15px; height: 15px; }
-  .qbs-list-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
-  .qbs-list-main strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .qbs-list-main code { font-family: var(--qb-mono); font-size: 11.5px; color: var(--qb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
-  .qbs-empty-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px;
-    color: var(--qb-muted);
-  }
-  .qbs-empty-card > span:first-child { width: 20px; height: 20px; flex: none; opacity: 0.7; }
-  .qbs-empty-card strong { display: block; font-size: 12.5px; color: var(--qb-text); }
-  .qbs-empty-card small { display: block; font-size: 12px; color: var(--qb-muted); }
-
-  /* Code box (MCP endpoint / plaintext token) */
-  .qbs-code-box {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 9px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-canvas);
-  }
-  .qbs-code-box code {
-    font-family: var(--qb-mono);
-    font-size: 12px;
-    color: var(--qb-text);
-    user-select: text;
-    word-break: break-all;
-  }
-
-  /* Plan breakdown cards (License) */
-  .qbs-plan-card {
-    display: grid;
-    align-content: start;
-    gap: 8px;
-    padding: 14px;
-    border-radius: 12px;
-    border: 1px solid var(--qb-border);
-    background: var(--qb-surface);
-  }
-  .qbs-plan-card[data-active="true"] {
-    border-color: var(--qb-accent);
-    background: color-mix(in srgb, var(--qb-accent) 6%, var(--qb-surface));
-    box-shadow: 0 0 0 1px var(--qb-accent);
-  }
-  .qbs-plan-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
-  .qbs-plan-price { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
-  .qbs-plan-price small { font-size: 11px; font-weight: 500; color: var(--qb-muted); }
-  .qbs-plan-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 5px;
-    font-size: 11.5px;
-    color: var(--qb-muted);
-  }
-  .qbs-plan-list li { display: flex; align-items: center; gap: 6px; }
-  .qbs-plan-list li > span { width: 12px; height: 12px; color: var(--qb-ok); flex: none; }
-
-  /* Updates hero card */
-  .qbs-app-hero {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 16px;
-  }
-  .qbs-app-hero + .qbs-row { border-top: 1px solid var(--qb-border); }
-  .qbs-app-mark {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 48px;
-    height: 48px;
-    border-radius: 13px;
-    background: var(--qb-accent-fill);
-    color: var(--qb-accent-text);
-    box-shadow: 0 4px 14px color-mix(in srgb, var(--qb-accent-fill) 36%, transparent);
-  }
-  .qbs-app-mark > span { width: 24px; height: 24px; }
-  .qbs-app-meta { flex: 1; min-width: 0; display: grid; gap: 3px; }
-  .qbs-app-meta strong { font-size: 15px; font-weight: 650; }
-  .qbs-app-meta small { font-size: 12px; color: var(--qb-muted); }
+  .qbs-density-bar { height: 4px; border-radius: 9999px; background: color-mix(in srgb, var(--qb-text) 18%, transparent); }
+  .qbs-density-bar-key { width: 22%; background: color-mix(in srgb, var(--qb-accent) 55%, transparent); }
+  .qbs-range { width: 116px; accent-color: var(--qb-accent-fill); cursor: pointer; }
 
   @media (max-width: 680px) {
     .qbs-shell { flex-direction: column; }
-    .qbs-nav {
-      width: 100%;
-      flex-direction: row;
-      align-items: center;
-      gap: 6px;
-      padding: 10px 12px;
-      border-right: 0;
-      border-bottom: 1px solid var(--qb-border);
-      overflow-x: auto;
-    }
-    .qbs-shell[data-standalone="true"] .qbs-nav { padding-top: 34px; }
-    .qbs-brand, .qbs-nav-label, .qbs-nav-foot { display: none; }
+    .qbs-nav-bg { width: 100%; flex-direction: row; align-items: center; gap: 6px; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--qb-border); overflow-x: auto; }
+    .qbs-shell[data-standalone="true"] .qbs-nav-bg { padding-top: 2.2rem; }
+    .qbs-hide-mobile { display: none; }
     .qbs-nav-group { display: flex; gap: 4px; margin: 0; }
-    .qbs-nav-item { width: auto; flex: none; padding: 0 10px; }
-    .qbs-inner { padding: 20px 16px 32px; }
-    .qbs-theme-grid, .qbs-provider-grid, .qbs-pillars, .qbs-grid-3, .qbs-grid-2, .qbs-grid-host {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .qbs-row { flex-direction: column; align-items: stretch; gap: 10px; }
-    .qbs-row-control { justify-content: flex-start; flex-wrap: wrap; }
+    .qbs-nav-item { width: auto; flex: none; }
   }
-
   @media (prefers-reduced-motion: reduce) {
-    .qbs-modal-close, .qbs-nav-item, .qbs-nav-ico, .qbs-choice-card, .qbs-check-ring,
-    .qbs-stepper-btn, .qbs-switch, .qbs-switch-thumb, .qbs-seg > button,
-    .qbs-provider-card, .qbs-provider-ico, .qbs-chip, .qbs-input, .qbs-btn {
-      transition: none;
-    }
-    .qbs-modal-close:active, .qbs-nav-item:active, .qbs-choice-card:active,
-    .qbs-stepper-btn:active, .qbs-provider-card:active, .qbs-chip:active, .qbs-btn:active {
-      transform: none;
-    }
+    .qbs-shell * { transition: none !important; }
+    .qbs-shell button:active { transform: none !important; }
   }
 </style>
 
-<div class="qbs-shell" :data-standalone="standalone() ? 'true' : 'false'">
-  <aside class="qbs-nav" aria-label="Settings sections">
-    <div class="qbs-brand">
-      <span class="qbs-brand-icon" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
-      <div class="qbs-brand-text">
-        <strong id="qb-settings-title">Settings</strong>
-        <small>QueryBird 0.1.1</small>
+<div class="qbs-shell flex h-full w-full min-h-0 overflow-hidden bg-[var(--qb-canvas)] text-[var(--qb-text)]" :data-standalone="standalone() ? 'true' : 'false'">
+  <!-- Translucent macOS Settings Sidebar -->
+  <aside class="qbs-nav-bg flex flex-col shrink-0 w-60 min-h-0 px-3 py-4 border-r border-[var(--qb-border)] overflow-y-auto" aria-label="Settings sections">
+    <div class="qbs-hide-mobile flex items-center gap-2.5 px-2 pb-4 mb-1">
+      <span class="qbs-brand-shadow inline-flex items-center justify-center shrink-0 w-8 h-8 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)]" aria-hidden="true">
+        <span class="i-hugeicons-database w-4 h-4"></span>
+      </span>
+      <div class="min-w-0 leading-tight">
+        <strong id="qb-settings-title" class="block text-[13.5px] font-semibold tracking-tight">Settings</strong>
+        <small class="block text-[11px] text-[var(--qb-muted)]">QueryBird 0.1.1</small>
       </div>
     </div>
 
-    <div class="qbs-nav-group">
-      <span class="qbs-nav-label">Workspace</span>
-      <button type="button" class="qbs-nav-item" :aria-current="section() === 'general' ? 'page' : 'false'" @click="selectSection('general')">
-        <span class="qbs-nav-ico" aria-hidden="true"><span class="i-hugeicons-settings-02"></span></span>
-        <span class="qbs-nav-title">General</span>
+    <div class="qbs-nav-group grid gap-0.5 mb-3.5">
+      <span class="qbs-hide-mobile px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Workspace</span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'general' ? 'page' : 'false'" @click="selectSection('general')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-settings-02 w-3.5 h-3.5"></span></span>
+        <span class="flex-1 min-w-0 truncate">General</span>
       </button>
-      <button type="button" class="qbs-nav-item" :aria-current="section() === 'ai' ? 'page' : 'false'" @click="selectSection('ai')">
-        <span class="qbs-nav-ico" aria-hidden="true"><span class="i-hugeicons-ai-chat-02"></span></span>
-        <span class="qbs-nav-title">AI Assistant</span>
-        <span class="qbs-nav-pill" :data-tone="(configuredKeys().anthropic || configuredKeys().openai || values().aiProvider === 'ollama') ? 'ok' : ''" :text="providerBadgeLabel()"></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'ai' ? 'page' : 'false'" @click="selectSection('ai')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-ai-chat-02 w-3.5 h-3.5"></span></span>
+        <span class="flex-1 min-w-0 truncate">AI Assistant</span>
+        <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-5 px-2 rounded-full border border-transparent bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :data-tone="(configuredKeys().anthropic || configuredKeys().openai || values().aiProvider === 'ollama') ? 'ok' : ''" :text="providerBadgeLabel()"></span>
       </button>
     </div>
 
-    <div class="qbs-nav-group">
-      <span class="qbs-nav-label">Connectivity</span>
-      <button type="button" class="qbs-nav-item" :aria-current="section() === 'ssh' ? 'page' : 'false'" @click="selectSection('ssh')">
-        <span class="qbs-nav-ico" aria-hidden="true"><span class="i-hugeicons-square-lock-02"></span></span>
-        <span class="qbs-nav-title">SSH Tunnels</span>
-        <span :if="connectionsStore.sshProfiles().length" class="qbs-nav-pill" :text="String(connectionsStore.sshProfiles().length)"></span>
+    <div class="qbs-nav-group grid gap-0.5 mb-3.5">
+      <span class="qbs-hide-mobile px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Connectivity</span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'ssh' ? 'page' : 'false'" @click="selectSection('ssh')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-square-lock-02 w-3.5 h-3.5"></span></span>
+        <span class="flex-1 min-w-0 truncate">SSH Tunnels</span>
+        <span :if="connectionsStore.sshProfiles().length" class="qbs-pill inline-flex items-center shrink-0 h-5 px-2 rounded-full bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :text="String(connectionsStore.sshProfiles().length)"></span>
       </button>
-      <button type="button" class="qbs-nav-item" :aria-current="section() === 'mcp' ? 'page' : 'false'" @click="selectSection('mcp')">
-        <span class="qbs-nav-ico" aria-hidden="true"><span class="i-hugeicons-plug-socket"></span></span>
-        <span class="qbs-nav-title">MCP Server</span>
-        <span class="qbs-nav-pill" :data-tone="values().mcpEnabled ? 'ok' : ''">
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'mcp' ? 'page' : 'false'" @click="selectSection('mcp')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-plug-socket w-3.5 h-3.5"></span></span>
+        <span class="flex-1 min-w-0 truncate">MCP Server</span>
+        <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-5 px-2 rounded-full border border-transparent bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :data-tone="values().mcpEnabled ? 'ok' : ''">
           <span class="qbs-dot" :data-on="values().mcpEnabled ? 'true' : 'false'" aria-hidden="true"></span>
           <span :text="values().mcpEnabled ? 'On' : 'Off'"></span>
         </span>
       </button>
     </div>
 
-    <div class="qbs-nav-group">
-      <span class="qbs-nav-label">Application</span>
-      <button type="button" class="qbs-nav-item" :aria-current="section() === 'license' ? 'page' : 'false'" @click="selectSection('license')">
-        <span class="qbs-nav-ico" aria-hidden="true"><span class="i-hugeicons-key-01"></span></span>
-        <span class="qbs-nav-title">License</span>
-        <span class="qbs-nav-pill" :data-tone="activePlanSlug() === 'free' ? '' : 'accent'" :text="activePlanSlug() === 'lifetime' ? 'Lifetime' : activePlanSlug() === 'standard' ? 'Pro' : 'Free'"></span>
+    <div class="qbs-nav-group grid gap-0.5 mb-3.5">
+      <span class="qbs-hide-mobile px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Application</span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'license' ? 'page' : 'false'" @click="selectSection('license')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-key-01 w-3.5 h-3.5"></span></span>
+        <span class="flex-1 min-w-0 truncate">License</span>
+        <span class="qbs-pill inline-flex items-center shrink-0 h-5 px-2 rounded-full border border-transparent bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :data-tone="activePlanSlug() === 'free' ? '' : 'accent'" :text="activePlanSlug() === 'lifetime' ? 'Lifetime' : activePlanSlug() === 'standard' ? 'Pro' : 'Free'"></span>
       </button>
-      <button type="button" class="qbs-nav-item" :aria-current="section() === 'updates' ? 'page' : 'false'" @click="selectSection('updates')">
-        <span class="qbs-nav-ico" aria-hidden="true"><span class="i-hugeicons-download-04"></span></span>
-        <span class="qbs-nav-title">Updates</span>
-        <span class="qbs-nav-pill">0.1.1</span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'updates' ? 'page' : 'false'" @click="selectSection('updates')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-download-04 w-3.5 h-3.5"></span></span>
+        <span class="flex-1 min-w-0 truncate">Updates</span>
+        <span class="inline-flex items-center shrink-0 h-5 px-2 rounded-full bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]">0.1.1</span>
       </button>
     </div>
 
-    <div class="qbs-nav-foot">
+    <div class="qbs-hide-mobile mt-auto pt-3 px-2.5 border-t border-[var(--qb-border)] flex items-center justify-between text-[11px] text-[var(--qb-muted)]">
       <span>Close window</span>
-      <kbd class="qbs-kbd">Esc</kbd>
+      <kbd class="inline-flex items-center h-5 px-1.5 rounded-md border border-[var(--qb-border)] bg-[var(--qb-surface)] font-mono text-[10.5px] text-[var(--qb-muted)]">Esc</kbd>
     </div>
   </aside>
 
-  <div class="qbs-main">
-    <div class="qbs-inner">
+  <!-- Right Detail Canvas -->
+  <div class="flex-1 min-w-0 min-h-0 overflow-y-auto bg-[var(--qb-canvas)]">
+    <div class="qbs-canvas-inner max-w-3xl mx-auto px-8 py-7 pb-12 space-y-6">
 
       <!-- GENERAL PANE -->
-      <div :if="section() === 'general'" style="display: grid; gap: 20px">
-        <header class="qbs-head">
-          <div class="qbs-head-lead">
-            <span class="qbs-head-icon" aria-hidden="true"><span class="i-hugeicons-settings-02"></span></span>
-            <div>
-              <h2>General</h2>
-              <p>Tune workspace theme, data grid density, and SQL editor ergonomics.</p>
+      <div :if="section() === 'general'" class="space-y-6">
+        <header class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--qb-border)]">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" aria-hidden="true"><span class="i-hugeicons-settings-02 w-5 h-5"></span></span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-semibold tracking-tight leading-snug">General</h2>
+              <p class="mt-0.5 text-[13px] text-[var(--qb-muted)] leading-relaxed">Tune workspace theme, data grid density, and SQL editor ergonomics.</p>
             </div>
           </div>
-          <span class="qbs-badge" data-tone="accent" :text="values().appearance === 'system' ? 'Auto theme' : values().appearance === 'dark' ? 'Dark mode' : 'Light mode'"></span>
+          <span class="qbs-pill inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border text-xs font-medium" data-tone="accent" :text="values().appearance === 'system' ? 'Auto theme' : values().appearance === 'dark' ? 'Dark mode' : 'Light mode'"></span>
         </header>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Appearance</h3>
-          </div>
-          <div class="qbs-card">
-            <div class="qbs-theme-grid" role="group" aria-label="Appearance">
-              <button :for="item in looks" :key="item.id" type="button" class="qbs-choice-card" :aria-pressed="values().appearance === item.id ? 'true' : 'false'" @click="preferencesStore.change({ appearance: item.id })">
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Appearance</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm p-5">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" role="group" aria-label="Appearance">
+              <button :for="item in looks" :key="item.id" type="button" class="qbs-card-interactive grid gap-2.5 p-3 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-pressed="values().appearance === item.id ? 'true' : 'false'" @click="preferencesStore.change({ appearance: item.id })">
                 <div class="qbs-mini-win" :data-mode="item.id" aria-hidden="true">
                   <div class="qbs-mini-side">
                     <div class="qbs-mini-dots"><i></i><i></i><i></i></div>
@@ -1398,83 +573,79 @@ async function deactivateLicense() {
                     <div class="qbs-mini-line"></div>
                   </div>
                 </div>
-                <div class="qbs-choice-foot">
+                <div class="flex items-center justify-between gap-2">
                   <div>
-                    <strong :text="item.label"></strong>
-                    <small :text="item.hint"></small>
+                    <strong class="block text-[13px] font-semibold" :text="item.label"></strong>
+                    <small class="block text-[11.5px] text-[var(--qb-muted)]" :text="item.hint"></small>
                   </div>
-                  <span class="qbs-check-ring" aria-hidden="true"><span class="i-hugeicons-tick-02"></span></span>
+                  <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
                 </div>
               </button>
             </div>
           </div>
         </section>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Table Grid Density</h3>
-          </div>
-          <div class="qbs-card">
-            <div class="qbs-theme-grid" role="group" aria-label="Row height">
-              <button :for="item in heights" :key="item.px" type="button" class="qbs-choice-card" :aria-pressed="values().rowHeight === item.px ? 'true' : 'false'" @click="preferencesStore.change({ rowHeight: item.px })">
-                <div class="qbs-density-preview" :data-px="String(item.px)" aria-hidden="true">
-                  <div class="qbs-density-row"><span></span><span></span><span></span></div>
-                  <div class="qbs-density-row"><span></span><span></span><span></span></div>
-                  <div class="qbs-density-row"><span></span><span></span><span></span></div>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Table Grid Density</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm p-5">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" role="group" aria-label="Row height">
+              <button :for="item in heights" :key="item.px" type="button" class="qbs-card-interactive grid gap-2.5 p-3 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-pressed="values().rowHeight === item.px ? 'true' : 'false'" @click="preferencesStore.change({ rowHeight: item.px })">
+                <div class="qbs-density-preview flex flex-col justify-center h-12 px-2.5 py-2 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)]" :data-px="String(item.px)" aria-hidden="true">
+                  <div class="flex items-center gap-1.5"><span class="qbs-density-bar qbs-density-bar-key"></span><span class="qbs-density-bar flex-1"></span><span class="qbs-density-bar w-6"></span></div>
+                  <div class="flex items-center gap-1.5"><span class="qbs-density-bar qbs-density-bar-key"></span><span class="qbs-density-bar flex-1"></span><span class="qbs-density-bar w-6"></span></div>
+                  <div class="flex items-center gap-1.5"><span class="qbs-density-bar qbs-density-bar-key"></span><span class="qbs-density-bar flex-1"></span><span class="qbs-density-bar w-6"></span></div>
                 </div>
-                <div class="qbs-choice-foot">
+                <div class="flex items-center justify-between gap-2">
                   <div>
-                    <strong :text="item.label + ' (' + item.px + 'px)'"></strong>
-                    <small :text="item.hint"></small>
+                    <strong class="block text-[13px] font-semibold" :text="item.label + ' (' + item.px + 'px)'"></strong>
+                    <small class="block text-[11.5px] text-[var(--qb-muted)]" :text="item.hint"></small>
                   </div>
-                  <span class="qbs-check-ring" aria-hidden="true"><span class="i-hugeicons-tick-02"></span></span>
+                  <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
                 </div>
               </button>
             </div>
           </div>
         </section>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">SQL Editor &amp; Results</h3>
-          </div>
-          <div class="qbs-card">
-            <div class="qbs-row-stack">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
-                <div class="qbs-row-meta">
-                  <strong>Editor text size</strong>
-                  <small>Applies to SQL tabs, DDL previews, and query results.</small>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">SQL Editor &amp; Results</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm divide-y divide-[var(--qb-border)] overflow-hidden">
+            <div class="p-5 space-y-3.5">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <strong class="block text-[13.5px] font-medium">Editor text size</strong>
+                  <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Applies to SQL tabs, DDL previews, and query results.</small>
                 </div>
-                <div class="qbs-row-control">
+                <div class="flex items-center gap-3 shrink-0">
                   <input class="qbs-range" type="range" min="10" max="24" aria-label="Editor text size" :value="values().editorSize" @input="preferencesStore.change({ editorSize: Number($event.target.value) })">
-                  <div class="qbs-stepper">
-                    <button type="button" class="qbs-stepper-btn" aria-label="Decrease editor text size" :disabled="values().editorSize <= 10" @click="adjustEditorSize(-1)">-</button>
-                    <span class="qbs-stepper-val" :text="values().editorSize + 'px'"></span>
-                    <button type="button" class="qbs-stepper-btn" aria-label="Increase editor text size" :disabled="values().editorSize >= 24" @click="adjustEditorSize(1)">+</button>
+                  <div class="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]">
+                    <button type="button" class="qbs-btn-ghost inline-flex items-center justify-center w-7 h-7 rounded-md text-sm font-semibold transition-all duration-150 ease-in-out active:scale-[0.95] disabled:opacity-50" aria-label="Decrease editor text size" :disabled="values().editorSize <= 10" @click="adjustEditorSize(-1)">-</button>
+                    <span class="min-w-11 text-center font-mono text-xs font-medium" :text="values().editorSize + 'px'"></span>
+                    <button type="button" class="qbs-btn-ghost inline-flex items-center justify-center w-7 h-7 rounded-md text-sm font-semibold transition-all duration-150 ease-in-out active:scale-[0.95] disabled:opacity-50" aria-label="Increase editor text size" :disabled="values().editorSize >= 24" @click="adjustEditorSize(1)">+</button>
                   </div>
                 </div>
               </div>
-              <pre class="qbs-sql-sample" :style="'font-size:' + values().editorSize + 'px'"><span class="qbs-sql-kw">SELECT</span> id, status, total_cents
-<span class="qbs-sql-kw">FROM</span> orders <span class="qbs-sql-kw">WHERE</span> status = <span class="qbs-sql-str">'paid'</span> <span class="qbs-sql-kw">LIMIT</span> <span class="qbs-sql-num">50</span>;</pre>
+              <pre class="m-0 px-4 py-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)] font-mono leading-relaxed whitespace-pre-wrap select-text" :style="'font-size:' + values().editorSize + 'px'"><span class="font-medium text-[var(--qb-accent)]">SELECT</span> id, status, total_cents
+<span class="font-medium text-[var(--qb-accent)]">FROM</span> orders <span class="font-medium text-[var(--qb-accent)]">WHERE</span> status = <span class="text-[var(--qb-ok)]">'paid'</span> <span class="font-medium text-[var(--qb-accent)]">LIMIT</span> <span style="color: var(--qb-warn)">50</span>;</pre>
             </div>
 
-            <div class="qbs-row">
-              <div class="qbs-row-meta">
-                <strong>Suggest names while typing</strong>
-                <small>Offer table, column, and SQL keyword completions inside query tabs.</small>
+            <div class="flex items-center justify-between gap-4 p-5">
+              <div class="min-w-0">
+                <strong class="block text-[13.5px] font-medium">Suggest names while typing</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Offer table, column, and SQL keyword completions inside query tabs.</small>
               </div>
-              <button type="button" role="switch" class="qbs-switch" aria-label="Suggest names while typing" :aria-checked="values().completion ? 'true' : 'false'" @click="preferencesStore.change({ completion: !values().completion })">
-                <span class="qbs-switch-thumb" aria-hidden="true"></span>
+              <button type="button" role="switch" class="qbs-switch relative shrink-0 w-11 h-6 rounded-full transition-all duration-150 ease-in-out" aria-label="Suggest names while typing" :aria-checked="values().completion ? 'true' : 'false'" @click="preferencesStore.change({ completion: !values().completion })">
+                <span class="qbs-switch-thumb absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-[var(--qb-accent-text)] transition-all duration-150 ease-in-out" style="width: 18px; height: 18px" aria-hidden="true"></span>
               </button>
             </div>
 
-            <div class="qbs-row-stack">
-              <div class="qbs-row-meta">
-                <strong>Rows a query shows at most</strong>
-                <small>Protects memory when running open-ended SELECT queries without a LIMIT clause.</small>
+            <div class="p-5 space-y-3">
+              <div class="min-w-0">
+                <strong class="block text-[13.5px] font-medium">Rows a query shows at most</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Protects memory when running open-ended SELECT queries without a LIMIT clause.</small>
               </div>
-              <div class="qbs-seg" role="group" aria-label="Rows a query shows at most">
-                <button :for="lim in limits" :key="lim.value" type="button" :aria-pressed="values().queryLimit === lim.value ? 'true' : 'false'" @click="preferencesStore.change({ queryLimit: lim.value })" :text="lim.label"></button>
+              <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Rows a query shows at most">
+                <button :for="lim in limits" :key="lim.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="values().queryLimit === lim.value ? 'true' : 'false'" @click="preferencesStore.change({ queryLimit: lim.value })" :text="lim.label"></button>
               </div>
             </div>
           </div>
@@ -1482,39 +653,44 @@ async function deactivateLicense() {
       </div>
 
       <!-- AI ASSISTANT PANE -->
-      <div :if="section() === 'ai'" style="display: grid; gap: 20px">
-        <header class="qbs-head">
-          <div class="qbs-head-lead">
-            <span class="qbs-head-icon" aria-hidden="true"><span class="i-hugeicons-ai-chat-02"></span></span>
-            <div>
-              <h2>AI Assistant</h2>
-              <p>Bring your own API key or run locally with Ollama. Keys stay in your OS keychain.</p>
+      <div :if="section() === 'ai'" class="space-y-6">
+        <header class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--qb-border)]">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" aria-hidden="true"><span class="i-hugeicons-ai-chat-02 w-5 h-5"></span></span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-semibold tracking-tight leading-snug">AI Assistant</h2>
+              <p class="mt-0.5 text-[13px] text-[var(--qb-muted)] leading-relaxed">Bring your own API key or run locally with Ollama. Keys stay in your OS keychain.</p>
             </div>
           </div>
-          <span class="qbs-badge" data-tone="ok"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Keychain protected</span>
+          <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full border text-xs font-medium" data-tone="ok">
+            <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5" aria-hidden="true"></span>
+            <span>Keychain protected</span>
+          </span>
         </header>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Default Provider</h3>
-            <span class="qbs-note">Choose which engine powers the Assistant drawer</span>
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2 px-0.5">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Default Provider</h3>
+            <span class="text-xs text-[var(--qb-muted)]">Choose which engine powers the Assistant drawer</span>
           </div>
-          <div class="qbs-provider-grid" role="group" aria-label="Default AI provider">
-            <button :for="prov in aiProviders" :key="prov.id" type="button" class="qbs-provider-card" :aria-pressed="values().aiProvider === prov.id ? 'true' : 'false'" @click="selectAiProvider(prov.id)">
-              <div class="qbs-provider-top">
-                <span class="qbs-provider-ico" aria-hidden="true"><span :class="prov.icon"></span></span>
-                <span class="qbs-provider-name" :text="prov.name"></span>
-                <span class="qbs-check-ring" aria-hidden="true"><span class="i-hugeicons-tick-02"></span></span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label="Default AI provider">
+            <button :for="prov in aiProviders" :key="prov.id" type="button" class="qbs-card-interactive flex flex-col gap-3 p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm text-left transition-all duration-150 ease-in-out active:scale-[0.99]" :aria-pressed="values().aiProvider === prov.id ? 'true' : 'false'" @click="selectAiProvider(prov.id)">
+              <div class="flex items-center gap-3 w-full">
+                <span class="qbs-provider-ico inline-flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-[var(--qb-surface-muted)] text-[var(--qb-muted)] transition-all duration-150 ease-in-out" aria-hidden="true">
+                  <span :class="prov.icon + ' w-4.5 h-4.5'" style="width: 18px; height: 18px"></span>
+                </span>
+                <span class="flex-1 text-[13.5px] font-semibold text-[var(--qb-text)]" :text="prov.name"></span>
+                <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
               </div>
-              <p class="qbs-provider-desc" :text="prov.desc"></p>
-              <div class="qbs-provider-foot">
-                <span :if="prov.id === 'local'" class="qbs-badge" data-tone="ok">Offline ready</span>
-                <span :if="prov.id === 'ollama'" class="qbs-badge" data-tone="accent">Loopback only</span>
-                <span :if="prov.id === 'anthropic'" class="qbs-badge" :data-tone="configuredKeys().anthropic ? 'ok' : ''">
+              <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed" :text="prov.desc"></p>
+              <div class="mt-auto pt-0.5 flex items-center">
+                <span :if="prov.id === 'local'" class="qbs-pill inline-flex items-center h-6 px-2.5 rounded-full border text-[11px] font-medium" data-tone="ok">Offline ready</span>
+                <span :if="prov.id === 'ollama'" class="qbs-pill inline-flex items-center h-6 px-2.5 rounded-full border text-[11px] font-medium" data-tone="accent">Loopback only</span>
+                <span :if="prov.id === 'anthropic'" class="qbs-pill inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :data-tone="configuredKeys().anthropic ? 'ok' : ''">
                   <span class="qbs-dot" :data-on="configuredKeys().anthropic ? 'true' : 'false'" aria-hidden="true"></span>
                   <span :text="configuredKeys().anthropic ? 'Key stored' : 'Needs key'"></span>
                 </span>
-                <span :if="prov.id === 'openai'" class="qbs-badge" :data-tone="configuredKeys().openai ? 'ok' : ''">
+                <span :if="prov.id === 'openai'" class="qbs-pill inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :data-tone="configuredKeys().openai ? 'ok' : ''">
                   <span class="qbs-dot" :data-on="configuredKeys().openai ? 'true' : 'false'" aria-hidden="true"></span>
                   <span :text="configuredKeys().openai ? 'Key stored' : 'Needs key'"></span>
                 </span>
@@ -1523,90 +699,95 @@ async function deactivateLicense() {
           </div>
         </section>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Model &amp; Local Endpoint</h3>
-          </div>
-          <div class="qbs-card">
-            <div class="qbs-row-stack">
-              <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap">
-                <div class="qbs-row-meta" style="flex: 1; min-width: 14rem">
-                  <strong>Default model override</strong>
-                  <small>Leave empty to use the recommended model for your active provider.</small>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Model &amp; Local Endpoint</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm divide-y divide-[var(--qb-border)] overflow-hidden">
+            <div class="p-6 space-y-3.5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div class="min-w-0">
+                  <label for="qbs-ai-model" class="block text-[13.5px] font-medium text-[var(--qb-text)]">Default model override</label>
+                  <p class="mt-1 text-xs text-[var(--qb-muted)] leading-relaxed">Leave blank to use the recommended model for your selected provider.</p>
                 </div>
-                <div style="width: min(16rem, 100%); flex: none">
-                  <input class="qbs-input qbs-input-mono" type="text" aria-label="Default model" :value="values().aiModel" :placeholder="activeModelPlaceholder()" @change="preferencesStore.change({ aiModel: $event.target.value })">
+                <div class="min-w-0">
+                  <input id="qbs-ai-model" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" :value="values().aiModel" :placeholder="activeModelPlaceholder()" @change="preferencesStore.change({ aiModel: $event.target.value })">
                 </div>
               </div>
-              <div :if="activeModelSuggestions().length" class="qbs-chip-row">
-                <button type="button" class="qbs-chip" :aria-pressed="!values().aiModel ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: '' })">Auto default</button>
-                <button :for="preset in activeModelSuggestions()" :key="preset" type="button" class="qbs-chip qbs-chip-mono" :aria-pressed="values().aiModel === preset ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: preset })" :text="preset"></button>
+              <div :if="activeModelSuggestions().length" class="flex flex-wrap items-center gap-2 pt-0.5">
+                <span class="text-[11.5px] text-[var(--qb-muted)]">Quick pick:</span>
+                <button type="button" class="qbs-chip-btn inline-flex items-center h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-pressed="!values().aiModel ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: '' })">Auto default</button>
+                <button :for="preset in activeModelSuggestions()" :key="preset" type="button" class="qbs-chip-btn inline-flex items-center h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] font-mono text-[11.5px] text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-pressed="values().aiModel === preset ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: preset })" :text="preset"></button>
               </div>
             </div>
 
-            <div class="qbs-row">
-              <div class="qbs-row-meta">
-                <strong>Local Ollama URL</strong>
-                <small>Strictly limited to localhost / 127.0.0.1 to prevent accidental remote leakage.</small>
+            <div class="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+              <div class="min-w-0">
+                <label for="qbs-ollama-url" class="block text-[13.5px] font-medium text-[var(--qb-text)]">Local Ollama URL</label>
+                <p class="mt-1 text-xs text-[var(--qb-muted)] leading-relaxed">Strictly limited to localhost / 127.0.0.1 to prevent accidental remote leakage.</p>
               </div>
-              <div class="qbs-row-control" style="width: min(16rem, 100%)">
-                <input class="qbs-input qbs-input-mono" type="text" aria-label="Local Ollama URL" :value="values().ollamaUrl" placeholder="http://127.0.0.1:11434" @change="preferencesStore.change({ ollamaUrl: $event.target.value })">
+              <div class="min-w-0">
+                <input id="qbs-ollama-url" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" :value="values().ollamaUrl" placeholder="http://127.0.0.1:11434" @change="preferencesStore.change({ ollamaUrl: $event.target.value })">
               </div>
             </div>
           </div>
         </section>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">OS Keychain API Keys</h3>
-            <div style="display: inline-flex; gap: 6px">
-              <span class="qbs-badge" :data-tone="configuredKeys().anthropic ? 'ok' : ''">
+        <section class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">OS Keychain API Keys</h3>
+            <div class="inline-flex items-center gap-2">
+              <span class="qbs-pill inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :data-tone="configuredKeys().anthropic ? 'ok' : ''">
                 <span class="qbs-dot" :data-on="configuredKeys().anthropic ? 'true' : 'false'" aria-hidden="true"></span>
                 <span :text="'Anthropic: ' + (configuredKeys().anthropic ? 'Configured' : 'Not set')"></span>
               </span>
-              <span class="qbs-badge" :data-tone="configuredKeys().openai ? 'ok' : ''">
+              <span class="qbs-pill inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :data-tone="configuredKeys().openai ? 'ok' : ''">
                 <span class="qbs-dot" :data-on="configuredKeys().openai ? 'true' : 'false'" aria-hidden="true"></span>
                 <span :text="'OpenAI: ' + (configuredKeys().openai ? 'Configured' : 'Not set')"></span>
               </span>
             </div>
           </div>
-          <form class="qbs-card qbs-card-pad" @submit.prevent="saveAiKey()">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap">
-              <div class="qbs-row-meta">
-                <strong>Provider keychain slot</strong>
-                <small>Select which provider credential to store or remove.</small>
+          <form class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm overflow-hidden" @submit.prevent="saveAiKey()">
+            <div class="p-6 space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div class="min-w-0">
+                  <strong class="block text-[13.5px] font-medium text-[var(--qb-text)]">Provider keychain slot</strong>
+                  <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Choose which provider secret to store or rotate in macOS Keychain.</small>
+                </div>
+                <div class="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Keychain provider">
+                  <button type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="aiProvider() === 'anthropic' ? 'true' : 'false'" @click="aiProvider.set('anthropic')">Anthropic</button>
+                  <button type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="aiProvider() === 'openai' ? 'true' : 'false'" @click="aiProvider.set('openai')">OpenAI</button>
+                </div>
               </div>
-              <div class="qbs-seg" role="group" aria-label="Keychain provider">
-                <button type="button" :aria-pressed="aiProvider() === 'anthropic' ? 'true' : 'false'" @click="aiProvider.set('anthropic')">Anthropic</button>
-                <button type="button" :aria-pressed="aiProvider() === 'openai' ? 'true' : 'false'" @click="aiProvider.set('openai')">OpenAI</button>
+
+              <div class="space-y-2">
+                <label for="qbs-ai-key" class="block text-[13px] font-medium text-[var(--qb-text)]" :text="(aiProvider() === 'anthropic' ? 'Anthropic' : 'OpenAI') + ' API key'"></label>
+                <div class="flex items-center gap-2">
+                  <input id="qbs-ai-key" class="qbs-field-input flex-1 min-w-0 h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" :type="showAiKey() ? 'text' : 'password'" x-model="aiKey" autocomplete="new-password" :placeholder="aiProvider() === 'anthropic' ? 'sk-ant-api03-...' : 'sk-proj-...'">
+                  <button type="button" class="qbs-btn-secondary inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-label="showAiKey() ? 'Hide API key' : 'Show API key'" :title="showAiKey() ? 'Hide' : 'Show'" @click="showAiKey.set(!showAiKey())">
+                    <span :class="(showAiKey() ? 'i-hugeicons-view-off' : 'i-hugeicons-view') + ' w-4 h-4'" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <p class="m-0 text-xs text-[var(--qb-muted)]">Paste a new key to save or replace it. Existing keys are never echoed back from the keychain.</p>
+              </div>
+
+              <div :if="aiStatus() && !aiStatusError()" class="qbs-callout-ok flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium" role="status">
+                <span class="i-hugeicons-checkmark-circle-02 w-4 h-4 shrink-0" aria-hidden="true"></span>
+                <span :text="aiStatus()"></span>
+              </div>
+              <div :if="aiStatus() && aiStatusError()" class="qbs-callout-danger flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium select-text" role="alert">
+                <span class="i-hugeicons-alert-circle w-4 h-4 shrink-0" aria-hidden="true"></span>
+                <span :text="aiStatus()"></span>
               </div>
             </div>
 
-            <label class="qbs-field">
-              <span :text="(aiProvider() === 'anthropic' ? 'Anthropic' : 'OpenAI') + ' API key'"></span>
-              <div class="qbs-input-wrap">
-                <input class="qbs-input qbs-input-mono" :type="showAiKey() ? 'text' : 'password'" x-model="aiKey" autocomplete="new-password" :placeholder="aiProvider() === 'anthropic' ? 'sk-ant-api03-...' : 'sk-proj-...'">
-                <button type="button" class="qbs-btn qbs-btn-icon" :aria-label="showAiKey() ? 'Hide API key' : 'Show API key'" :title="showAiKey() ? 'Hide' : 'Show'" @click="showAiKey.set(!showAiKey())">
-                  <span :class="showAiKey() ? 'i-hugeicons-view-off' : 'i-hugeicons-view'" aria-hidden="true"></span>
-                </button>
-              </div>
-            </label>
-
-            <div :if="aiStatus() && !aiStatusError()" class="qbs-alert" data-tone="ok" role="status">
-              <span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
-              <span :text="aiStatus()"></span>
-            </div>
-            <div :if="aiStatus() && aiStatusError()" class="qbs-alert" data-tone="danger" role="alert">
-              <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
-              <span :text="aiStatus()"></span>
-            </div>
-
-            <div class="qbs-actions">
-              <span class="qbs-note"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Encrypted by your OS keychain. Never written to SQLite.</span>
-              <div class="qbs-actions-right">
-                <button :if="(aiProvider() === 'anthropic' && configuredKeys().anthropic) || (aiProvider() === 'openai' && configuredKeys().openai)" type="button" class="qbs-btn" data-kind="danger" :disabled="savingKey()" @click="clearSelectedAiKey()">Remove Key</button>
-                <button type="submit" class="qbs-btn" data-kind="primary" :disabled="savingKey() || !aiKey().trim()">
-                  <span class="i-hugeicons-key-01" aria-hidden="true"></span>
+            <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
+              <span class="inline-flex items-center gap-2 text-xs text-[var(--qb-muted)]">
+                <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
+                <span>Encrypted by your OS keychain. Never written to SQLite.</span>
+              </span>
+              <div class="inline-flex items-center gap-2.5 ml-auto">
+                <button :if="(aiProvider() === 'anthropic' && configuredKeys().anthropic) || (aiProvider() === 'openai' && configuredKeys().openai)" type="button" class="qbs-btn-danger inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border text-[13px] font-medium transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="savingKey()" @click="clearSelectedAiKey()">Remove Key</button>
+                <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="savingKey() || !aiKey().trim()">
+                  <span class="i-hugeicons-key-01 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                   <span :text="savingKey() ? 'Saving…' : 'Save to Keychain'"></span>
                 </button>
               </div>
@@ -1614,159 +795,177 @@ async function deactivateLicense() {
           </form>
         </section>
 
-        <section class="qbs-pillars" aria-label="AI safety guarantees">
-          <div class="qbs-pillar">
-            <div class="qbs-pillar-head"><span class="i-hugeicons-database-02" aria-hidden="true"></span>Schema Only Default</div>
-            <p>Table structure and Stacks model relations are shared; row values stay local unless opted in per connection.</p>
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-3" aria-label="AI safety guarantees">
+          <div class="p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] space-y-1.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--qb-text)]"><span class="i-hugeicons-database-02 w-4 h-4 text-[var(--qb-accent)] shrink-0" aria-hidden="true"></span>Schema Only Default</div>
+            <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed">Table structure and Stacks model relations are shared; row values stay local unless opted in per connection.</p>
           </div>
-          <div class="qbs-pillar">
-            <div class="qbs-pillar-head"><span class="i-hugeicons-view-off" aria-hidden="true"></span>Masked Secrets Safe</div>
-            <p>Passwords, API tokens, and hidden model attributes are stripped before any prompt leaves the machine.</p>
+          <div class="p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] space-y-1.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--qb-text)]"><span class="i-hugeicons-view-off w-4 h-4 text-[var(--qb-accent)] shrink-0" aria-hidden="true"></span>Masked Secrets Safe</div>
+            <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed">Passwords, API tokens, and hidden model attributes are stripped before any prompt leaves the machine.</p>
           </div>
-          <div class="qbs-pillar">
-            <div class="qbs-pillar-head"><span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>Review Before Write</div>
-            <p>The assistant can draft UPDATE or DELETE statements, but every write still requires explicit SQL review.</p>
+          <div class="p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] space-y-1.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--qb-text)]"><span class="i-hugeicons-checkmark-circle-02 w-4 h-4 text-[var(--qb-accent)] shrink-0" aria-hidden="true"></span>Review Before Write</div>
+            <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed">The assistant can draft UPDATE or DELETE statements, but every write still requires explicit SQL review.</p>
           </div>
         </section>
       </div>
 
       <!-- SSH TUNNELS PANE -->
-      <div :if="section() === 'ssh'" style="display: grid; gap: 20px">
-        <header class="qbs-head">
-          <div class="qbs-head-lead">
-            <span class="qbs-head-icon" aria-hidden="true"><span class="i-hugeicons-square-lock-02"></span></span>
-            <div>
-              <h2>SSH Tunnels</h2>
-              <p>Reusable bastion profiles for remote databases. Secrets stay in your OS keychain via SSH_ASKPASS.</p>
+      <div :if="section() === 'ssh'" class="space-y-6">
+        <header class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--qb-border)]">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" aria-hidden="true"><span class="i-hugeicons-square-lock-02 w-5 h-5"></span></span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-semibold tracking-tight leading-snug">SSH Tunnels</h2>
+              <p class="mt-0.5 text-[13px] text-[var(--qb-muted)] leading-relaxed">Reusable bastion profiles for remote databases. Secrets stay in your OS keychain via SSH_ASKPASS.</p>
             </div>
           </div>
-          <span class="qbs-badge" :text="connectionsStore.sshProfiles().length + (connectionsStore.sshProfiles().length === 1 ? ' profile' : ' profiles')"></span>
+          <span class="inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium text-[var(--qb-muted)]" :text="connectionsStore.sshProfiles().length + (connectionsStore.sshProfiles().length === 1 ? ' profile' : ' profiles')"></span>
         </header>
 
-        <div :if="sshProblem()" class="qbs-alert" data-tone="danger" role="alert">
-          <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+        <div :if="sshProblem()" class="qbs-callout-danger flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium select-text" role="alert">
+          <span class="i-hugeicons-alert-circle w-4 h-4 shrink-0" aria-hidden="true"></span>
           <span :text="sshProblem()"></span>
         </div>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Saved Profiles</h3>
-          </div>
-          <div class="qbs-card">
-            <div :if="!connectionsStore.sshProfiles().length" class="qbs-empty-card">
-              <span class="i-hugeicons-server-stack-02" aria-hidden="true"></span>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Saved Profiles</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm divide-y divide-[var(--qb-border)] overflow-hidden">
+            <div :if="!connectionsStore.sshProfiles().length" class="flex items-center gap-3.5 p-5 text-[var(--qb-muted)]">
+              <span class="inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-lg bg-[var(--qb-surface-muted)]" aria-hidden="true"><span class="i-hugeicons-server-stack-02 w-5 h-5"></span></span>
               <div>
-                <strong>No SSH tunnels configured yet</strong>
-                <small>Create a bastion profile below, then attach it to any PostgreSQL, MySQL, or Redis connection.</small>
+                <strong class="block text-[13px] font-medium text-[var(--qb-text)]">No SSH tunnels configured yet</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Create a bastion profile below, then attach it to any PostgreSQL, MySQL, or Redis connection.</small>
               </div>
             </div>
-            <div :for="prof in connectionsStore.sshProfiles()" :key="prof.uuid" class="qbs-list-row">
-              <span class="qbs-list-ico" aria-hidden="true"><span class="i-hugeicons-server-stack-02"></span></span>
-              <div class="qbs-list-main">
-                <strong :text="prof.name"></strong>
-                <code :text="prof.user + '@' + prof.host + ':' + prof.port + (prof.jump_host ? ' via ' + prof.jump_host : '')"></code>
+            <div :for="prof in connectionsStore.sshProfiles()" :key="prof.uuid" class="flex items-center gap-3.5 px-5 py-3.5">
+              <span class="inline-flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-[var(--qb-surface-muted)] text-[var(--qb-muted)]" aria-hidden="true"><span class="i-hugeicons-server-stack-02 w-4 h-4"></span></span>
+              <div class="flex-1 min-w-0">
+                <strong class="block text-[13.5px] font-semibold truncate" :text="prof.name"></strong>
+                <code class="block mt-0.5 font-mono text-xs text-[var(--qb-muted)] truncate select-text" :text="prof.user + '@' + prof.host + ':' + prof.port + (prof.jump_host ? ' via ' + prof.jump_host : '')"></code>
               </div>
-              <span class="qbs-badge" :text="prof.auth === 'agent' ? 'SSH Agent' : prof.auth === 'key' ? 'Identity Key' : 'Password'"></span>
-              <button :if="confirmDeleteSsh() !== prof.uuid" type="button" class="qbs-btn" data-kind="ghost" @click="confirmDeleteSsh.set(prof.uuid)">Delete</button>
-              <div :if="confirmDeleteSsh() === prof.uuid" style="display: inline-flex; gap: 6px">
-                <button type="button" class="qbs-btn" data-kind="danger" @click="deleteSshProfile(prof.uuid)">Confirm</button>
-                <button type="button" class="qbs-btn" data-kind="ghost" @click="confirmDeleteSsh.set('')">Cancel</button>
+              <span class="inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :text="prof.auth === 'agent' ? 'SSH Agent' : prof.auth === 'key' ? 'Identity Key' : 'Password'"></span>
+              <button :if="confirmDeleteSsh() !== prof.uuid" type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmDeleteSsh.set(prof.uuid)">Delete</button>
+              <div :if="confirmDeleteSsh() === prof.uuid" class="inline-flex items-center gap-1.5">
+                <button type="button" class="qbs-btn-danger inline-flex items-center h-8 px-3 rounded-lg border text-xs font-medium transition-all duration-150 ease-in-out" @click="deleteSshProfile(prof.uuid)">Confirm</button>
+                <button type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmDeleteSsh.set('')">Cancel</button>
               </div>
             </div>
           </div>
         </section>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Add SSH Profile</h3>
-          </div>
-          <form class="qbs-card qbs-card-pad" @submit.prevent="saveSshProfile()">
-            <div class="qbs-grid-host">
-              <label class="qbs-field"><span>Profile label</span><input class="qbs-input" type="text" x-model="sshName" placeholder="Production bastion"></label>
-              <label class="qbs-field"><span>Bastion host</span><input class="qbs-input qbs-input-mono" type="text" x-model="sshHost" placeholder="bastion.example.com"></label>
-              <label class="qbs-field"><span>Port</span><input class="qbs-input qbs-input-mono" type="text" inputmode="numeric" x-model="sshPort" placeholder="22"></label>
-            </div>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Add SSH Profile</h3>
+          <form class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm overflow-hidden" @submit.prevent="saveSshProfile()">
+            <div class="p-6 space-y-5">
+              <div class="grid grid-cols-1 sm:grid-cols-6 gap-4">
+                <label class="sm:col-span-2 grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Profile label</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshName" placeholder="Production bastion">
+                </label>
+                <label class="sm:col-span-3 grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Bastion host</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshHost" placeholder="bastion.example.com">
+                </label>
+                <label class="sm:col-span-1 grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Port</span>
+                  <input class="qbs-field-input w-full h-10 px-3 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" inputmode="numeric" x-model="sshPort" placeholder="22">
+                </label>
+              </div>
 
-            <div class="qbs-grid-2">
-              <label class="qbs-field"><span>SSH user</span><input class="qbs-input qbs-input-mono" type="text" x-model="sshUser" placeholder="deploy"></label>
-              <div class="qbs-field">
-                <span>Authentication method</span>
-                <div class="qbs-seg" role="group" aria-label="SSH authentication">
-                  <button type="button" :aria-pressed="sshAuth() === 'agent' ? 'true' : 'false'" @click="sshAuth.set('agent')">SSH Agent</button>
-                  <button type="button" :aria-pressed="sshAuth() === 'key' ? 'true' : 'false'" @click="sshAuth.set('key')">Identity Key</button>
-                  <button type="button" :aria-pressed="sshAuth() === 'password' ? 'true' : 'false'" @click="sshAuth.set('password')">Password</button>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <label class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">SSH user</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshUser" placeholder="deploy">
+                </label>
+                <div class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Authentication method</span>
+                  <div class="inline-flex items-center gap-1 h-10 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="SSH authentication">
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-all duration-150 ease-in-out" :aria-pressed="sshAuth() === 'agent' ? 'true' : 'false'" @click="sshAuth.set('agent')">SSH Agent</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-all duration-150 ease-in-out" :aria-pressed="sshAuth() === 'key' ? 'true' : 'false'" @click="sshAuth.set('key')">Identity Key</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-all duration-150 ease-in-out" :aria-pressed="sshAuth() === 'password' ? 'true' : 'false'" @click="sshAuth.set('password')">Password</button>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="qbs-grid-3">
-              <label class="qbs-field"><span>Identity file (optional)</span><input class="qbs-input qbs-input-mono" type="text" x-model="sshIdentity" placeholder="~/.ssh/id_ed25519"></label>
-              <label class="qbs-field"><span>Jump host (optional)</span><input class="qbs-input qbs-input-mono" type="text" x-model="sshJump" placeholder="jump.internal"></label>
-              <label class="qbs-field"><span>Host key SHA256 (optional)</span><input class="qbs-input qbs-input-mono" type="text" x-model="sshFingerprint" placeholder="SHA256:..."></label>
-            </div>
-
-            <label class="qbs-field">
-              <span>Password or key passphrase (optional, saved in OS keychain)</span>
-              <input class="qbs-input" type="password" x-model="sshSecret" autocomplete="new-password" placeholder="Leave blank when using SSH Agent">
-            </label>
-
-            <div class="qbs-actions">
-              <span class="qbs-note"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Strict host key verification supported via fingerprint.</span>
-              <div class="qbs-actions-right">
-                <button type="submit" class="qbs-btn" data-kind="primary" :disabled="!sshHost().trim() || !sshUser().trim()">
-                  <span class="i-hugeicons-add-01" aria-hidden="true"></span>
-                  <span>Save SSH Profile</span>
-                </button>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Identity file</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshIdentity" placeholder="~/.ssh/id_ed25519">
+                </label>
+                <label class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Jump host</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshJump" placeholder="jump.internal">
+                </label>
+                <label class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Host key SHA256</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshFingerprint" placeholder="SHA256:...">
+                </label>
               </div>
+
+              <label class="grid gap-2 min-w-0">
+                <span class="text-[13px] font-medium text-[var(--qb-text)]">Password or key passphrase <span class="font-normal text-[var(--qb-muted)]">(optional)</span></span>
+                <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="password" x-model="sshSecret" autocomplete="new-password" placeholder="Leave blank when using SSH Agent">
+              </label>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
+              <span class="inline-flex items-center gap-2 text-xs text-[var(--qb-muted)]">
+                <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
+                <span>Secrets are stored in your OS keychain and passed via SSH_ASKPASS.</span>
+              </span>
+              <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="!sshHost().trim() || !sshUser().trim()">
+                <span class="i-hugeicons-add-01 w-4 h-4 shrink-0" aria-hidden="true"></span>
+                <span>Save SSH Profile</span>
+              </button>
             </div>
           </form>
         </section>
       </div>
 
       <!-- MCP SERVER PANE -->
-      <div :if="section() === 'mcp'" style="display: grid; gap: 20px">
-        <header class="qbs-head">
-          <div class="qbs-head-lead">
-            <span class="qbs-head-icon" aria-hidden="true"><span class="i-hugeicons-plug-socket"></span></span>
-            <div>
-              <h2>MCP Server</h2>
-              <p>Connect Claude Code, Cursor, or local coding agents directly to MCP-enabled databases.</p>
+      <div :if="section() === 'mcp'" class="space-y-6">
+        <header class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--qb-border)]">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" aria-hidden="true"><span class="i-hugeicons-plug-socket w-5 h-5"></span></span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-semibold tracking-tight leading-snug">MCP Server</h2>
+              <p class="mt-0.5 text-[13px] text-[var(--qb-muted)] leading-relaxed">Connect Claude Code, Cursor, or local coding agents directly to MCP-enabled databases.</p>
             </div>
           </div>
-          <span class="qbs-badge" :data-tone="values().mcpEnabled ? 'ok' : ''">
+          <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium text-[var(--qb-muted)]" :data-tone="values().mcpEnabled ? 'ok' : ''">
             <span class="qbs-dot" :data-on="values().mcpEnabled ? 'true' : 'false'" aria-hidden="true"></span>
             <span :text="values().mcpEnabled ? 'Server active' : 'Server disabled'"></span>
           </span>
         </header>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Local Endpoint</h3>
-          </div>
-          <div class="qbs-card">
-            <div class="qbs-row">
-              <div class="qbs-row-meta">
-                <strong>Enable local MCP server</strong>
-                <small>Listens strictly on loopback. Each database must also opt in via Connection Settings.</small>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Local Endpoint</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm divide-y divide-[var(--qb-border)] overflow-hidden">
+            <div class="flex items-center justify-between gap-4 p-5">
+              <div class="min-w-0">
+                <strong class="block text-[13.5px] font-medium">Enable local MCP server</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Listens strictly on loopback. Each database must also opt in via Connection Settings.</small>
               </div>
-              <button type="button" role="switch" class="qbs-switch" aria-label="Enable local MCP server" :aria-checked="values().mcpEnabled ? 'true' : 'false'" @click="preferencesStore.change({ mcpEnabled: !values().mcpEnabled })">
-                <span class="qbs-switch-thumb" aria-hidden="true"></span>
+              <button type="button" role="switch" class="qbs-switch relative shrink-0 w-11 h-6 rounded-full transition-all duration-150 ease-in-out" aria-label="Enable local MCP server" :aria-checked="values().mcpEnabled ? 'true' : 'false'" @click="preferencesStore.change({ mcpEnabled: !values().mcpEnabled })">
+                <span class="qbs-switch-thumb absolute top-0.5 left-0.5 rounded-full bg-[var(--qb-accent-text)] transition-all duration-150 ease-in-out" style="width: 18px; height: 18px" aria-hidden="true"></span>
               </button>
             </div>
-            <div class="qbs-row-stack">
-              <div class="qbs-row-meta">
-                <strong>Endpoint URL &amp; client config</strong>
-                <small>Paste the JSON block into Claude Code, Cursor, or any MCP-compatible client.</small>
+            <div class="p-5 space-y-3">
+              <div class="min-w-0">
+                <strong class="block text-[13.5px] font-medium">Endpoint URL &amp; client config</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Paste the JSON block into Claude Code, Cursor, or any MCP-compatible client.</small>
               </div>
-              <div class="qbs-code-box">
-                <code :text="endpointUrl"></code>
-                <div style="display: inline-flex; gap: 6px; flex: none">
-                  <button type="button" class="qbs-btn" @click="copyMcpEndpoint()">
-                    <span class="i-hugeicons-copy-01" aria-hidden="true"></span>
+              <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)]">
+                <code class="font-mono text-xs text-[var(--qb-text)] select-text break-all" :text="endpointUrl"></code>
+                <div class="inline-flex items-center gap-2 shrink-0">
+                  <button type="button" class="qbs-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-all duration-150 ease-in-out active:scale-[0.98]" @click="copyMcpEndpoint()">
+                    <span class="i-hugeicons-copy-01 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                     <span>Copy URL</span>
                   </button>
-                  <button type="button" class="qbs-btn" @click="copyMcpConfig()">
-                    <span class="i-hugeicons-terminal" aria-hidden="true"></span>
+                  <button type="button" class="qbs-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-all duration-150 ease-in-out active:scale-[0.98]" @click="copyMcpConfig()">
+                    <span class="i-hugeicons-terminal w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                     <span>Copy JSON</span>
                   </button>
                 </div>
@@ -1775,99 +974,98 @@ async function deactivateLicense() {
           </div>
         </section>
 
-        <div :if="mcpProblem()" class="qbs-alert" data-tone="danger" role="alert">
-          <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+        <div :if="mcpProblem()" class="qbs-callout-danger flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium select-text" role="alert">
+          <span class="i-hugeicons-alert-circle w-4 h-4 shrink-0" aria-hidden="true"></span>
           <span :text="mcpProblem()"></span>
         </div>
 
-        <div :if="newPlaintext()" class="qbs-card qbs-card-ok qbs-card-pad">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap">
-            <div class="qbs-row-meta">
-              <strong>Copy this token now</strong>
-              <small>Only its SHA-256 hash is stored, so this plaintext secret will not be shown again.</small>
+        <div :if="newPlaintext()" class="qbs-card-ok rounded-xl border p-5 space-y-3.5 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <strong class="block text-[13.5px] font-semibold">Copy this token now</strong>
+              <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Only its SHA-256 hash is stored, so this plaintext secret will not be shown again.</small>
             </div>
-            <div style="display: inline-flex; gap: 6px">
-              <button type="button" class="qbs-btn" data-kind="primary" @click="copyNewToken()">
-                <span class="i-hugeicons-copy-01" aria-hidden="true"></span>
+            <div class="inline-flex items-center gap-2">
+              <button type="button" class="qbs-btn-primary inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-xs font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98]" @click="copyNewToken()">
+                <span class="i-hugeicons-copy-01 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                 <span>Copy Token</span>
               </button>
-              <button type="button" class="qbs-btn" @click="newPlaintext.set('')">Dismiss</button>
+              <button type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-all duration-150 ease-in-out" @click="newPlaintext.set('')">Dismiss</button>
             </div>
           </div>
-          <div class="qbs-code-box">
-            <code :text="newPlaintext()"></code>
+          <div class="px-4 py-2.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)]">
+            <code class="font-mono text-xs text-[var(--qb-text)] select-text break-all" :text="newPlaintext()"></code>
           </div>
         </div>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Create Access Token</h3>
-          </div>
-          <form class="qbs-card qbs-card-pad" @submit.prevent="createMcpToken()">
-            <div class="qbs-grid-2">
-              <label class="qbs-field">
-                <span>Token label</span>
-                <input class="qbs-input" type="text" x-model="mcpName" placeholder="e.g. Claude Code (MacBook)">
-              </label>
-              <div class="qbs-field">
-                <span>Permission level</span>
-                <div class="qbs-seg" role="group" aria-label="MCP token permission">
-                  <button type="button" :aria-pressed="mcpPerm() === 'read' ? 'true' : 'false'" @click="mcpPerm.set('read')">Read only</button>
-                  <button type="button" :aria-pressed="mcpPerm() === 'write' ? 'true' : 'false'" @click="mcpPerm.set('write')">Read &amp; Write</button>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Create Access Token</h3>
+          <form class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm overflow-hidden" @submit.prevent="createMcpToken()">
+            <div class="p-6 space-y-5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <label class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Token label</span>
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="mcpName" placeholder="e.g. Claude Code (MacBook)">
+                </label>
+                <div class="grid gap-2 min-w-0">
+                  <span class="text-[13px] font-medium text-[var(--qb-text)]">Permission level</span>
+                  <div class="inline-flex items-center gap-1 h-10 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="MCP token permission">
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-3 rounded-md text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="mcpPerm() === 'read' ? 'true' : 'false'" @click="mcpPerm.set('read')">Read only</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-3 rounded-md text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="mcpPerm() === 'write' ? 'true' : 'false'" @click="mcpPerm.set('write')">Read &amp; Write</button>
+                  </div>
+                </div>
+              </div>
+
+              <div :if="connectionsStore.list().length" class="space-y-2">
+                <span class="block text-[13px] font-medium text-[var(--qb-text)]">Scope to connections <span class="font-normal text-xs text-[var(--qb-muted)]">(leave unselected for all MCP-enabled)</span></span>
+                <div class="p-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)] overflow-y-auto" style="max-height: 120px">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button :for="conn in connectionsStore.list()" :key="conn.uuid" type="button" class="qbs-chip-btn inline-flex items-center gap-1.5 h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-pressed="mcpScopedIds().includes(conn.uuid) ? 'true' : 'false'" @click="toggleScopeConnection(conn.uuid)">
+                      <span :class="(mcpScopedIds().includes(conn.uuid) ? 'i-hugeicons-tick-02' : 'i-hugeicons-database') + ' w-3 h-3 shrink-0'" aria-hidden="true"></span>
+                      <span :text="conn.name"></span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div :if="connectionsStore.list().length" class="qbs-field">
-              <span>Scope to connections (leave unselected for all MCP-enabled connections)</span>
-              <div class="qbs-scope-box">
-                <div class="qbs-chip-row">
-                  <button :for="conn in connectionsStore.list()" :key="conn.uuid" type="button" class="qbs-chip" :aria-pressed="mcpScopedIds().includes(conn.uuid) ? 'true' : 'false'" @click="toggleScopeConnection(conn.uuid)">
-                    <span :class="mcpScopedIds().includes(conn.uuid) ? 'i-hugeicons-tick-02' : 'i-hugeicons-database'" aria-hidden="true"></span>
-                    <span :text="conn.name"></span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="qbs-actions">
-              <span class="qbs-note"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Tokens are SHA-256 hashed and revocable at any time.</span>
-              <div class="qbs-actions-right">
-                <button type="submit" class="qbs-btn" data-kind="primary" :disabled="!mcpName().trim()">
-                  <span class="i-hugeicons-add-01" aria-hidden="true"></span>
-                  <span>Create Token</span>
-                </button>
-              </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
+              <span class="inline-flex items-center gap-2 text-xs text-[var(--qb-muted)]">
+                <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
+                <span>Tokens are SHA-256 hashed and revocable at any time.</span>
+              </span>
+              <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="!mcpName().trim()">
+                <span class="i-hugeicons-add-01 w-4 h-4 shrink-0" aria-hidden="true"></span>
+                <span>Create Token</span>
+              </button>
             </div>
           </form>
         </section>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">Issued Tokens</h3>
-          </div>
-          <div class="qbs-card">
-            <div :if="!mcpTokens().length" class="qbs-empty-card">
-              <span class="i-hugeicons-key-01" aria-hidden="true"></span>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Issued Tokens</h3>
+          <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm divide-y divide-[var(--qb-border)] overflow-hidden">
+            <div :if="!mcpTokens().length" class="flex items-center gap-3.5 p-5 text-[var(--qb-muted)]">
+              <span class="inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-lg bg-[var(--qb-surface-muted)]" aria-hidden="true"><span class="i-hugeicons-key-01 w-5 h-5"></span></span>
               <div>
-                <strong>No MCP tokens issued yet</strong>
-                <small>Create a read-only token above to let your local coding agent inspect schemas and run safe queries.</small>
+                <strong class="block text-[13px] font-medium text-[var(--qb-text)]">No MCP tokens issued yet</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Create a read-only token above to let your local coding agent inspect schemas and run safe queries.</small>
               </div>
             </div>
-            <div :for="tok in mcpTokens()" :key="tok.uuid" class="qbs-list-row">
-              <span class="qbs-list-ico" aria-hidden="true"><span class="i-hugeicons-key-01"></span></span>
-              <div class="qbs-list-main">
-                <strong :text="tok.name"></strong>
-                <code :text="tok.permission === 'write' ? 'Read & write access' : 'Read-only access'"></code>
+            <div :for="tok in mcpTokens()" :key="tok.uuid" class="flex items-center gap-3.5 px-5 py-3.5">
+              <span class="inline-flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-[var(--qb-surface-muted)] text-[var(--qb-muted)]" aria-hidden="true"><span class="i-hugeicons-key-01 w-4 h-4"></span></span>
+              <div class="flex-1 min-w-0">
+                <strong class="block text-[13.5px] font-semibold truncate" :text="tok.name"></strong>
+                <code class="block mt-0.5 font-mono text-xs text-[var(--qb-muted)]" :text="tok.permission === 'write' ? 'Read & write access' : 'Read-only access'"></code>
               </div>
-              <span class="qbs-badge" :data-tone="tok.revoked_at ? '' : 'ok'">
+              <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :data-tone="tok.revoked_at ? '' : 'ok'">
                 <span class="qbs-dot" :data-on="!tok.revoked_at ? 'true' : 'false'" aria-hidden="true"></span>
                 <span :text="tok.revoked_at ? 'Revoked' : 'Active'"></span>
               </span>
-              <button :if="!tok.revoked_at && confirmRevokeUuid() !== tok.uuid" type="button" class="qbs-btn" data-kind="ghost" @click="confirmRevokeUuid.set(tok.uuid)">Revoke</button>
-              <div :if="!tok.revoked_at && confirmRevokeUuid() === tok.uuid" style="display: inline-flex; gap: 6px">
-                <button type="button" class="qbs-btn" data-kind="danger" @click="revokeMcpToken(tok.uuid)">Confirm</button>
-                <button type="button" class="qbs-btn" data-kind="ghost" @click="confirmRevokeUuid.set('')">Cancel</button>
+              <button :if="!tok.revoked_at && confirmRevokeUuid() !== tok.uuid" type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmRevokeUuid.set(tok.uuid)">Revoke</button>
+              <div :if="!tok.revoked_at && confirmRevokeUuid() === tok.uuid" class="inline-flex items-center gap-1.5">
+                <button type="button" class="qbs-btn-danger inline-flex items-center h-8 px-3 rounded-lg border text-xs font-medium transition-all duration-150 ease-in-out" @click="revokeMcpToken(tok.uuid)">Confirm</button>
+                <button type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmRevokeUuid.set('')">Cancel</button>
               </div>
             </div>
           </div>
@@ -1875,96 +1073,96 @@ async function deactivateLicense() {
       </div>
 
       <!-- LICENSE PANE -->
-      <div :if="section() === 'license'" style="display: grid; gap: 20px">
-        <header class="qbs-head">
-          <div class="qbs-head-lead">
-            <span class="qbs-head-icon" aria-hidden="true"><span class="i-hugeicons-key-01"></span></span>
-            <div>
-              <h2>License</h2>
-              <p>Local databases are free forever with zero row or tab limits. Upgrade once to own it.</p>
+      <div :if="section() === 'license'" class="space-y-6">
+        <header class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--qb-border)]">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" aria-hidden="true"><span class="i-hugeicons-key-01 w-5 h-5"></span></span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-semibold tracking-tight leading-snug">License</h2>
+              <p class="mt-0.5 text-[13px] text-[var(--qb-muted)] leading-relaxed">Local databases are free forever with zero row or tab limits. Upgrade once to own it.</p>
             </div>
           </div>
-          <span class="qbs-badge" :data-tone="activePlanSlug() === 'free' ? '' : 'ok'" :text="activePlanSlug() === 'lifetime' ? 'Lifetime active' : activePlanSlug() === 'standard' ? 'Pro active' : 'Free tier'"></span>
+          <span class="qbs-pill inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium text-[var(--qb-muted)]" :data-tone="activePlanSlug() === 'free' ? '' : 'ok'" :text="activePlanSlug() === 'lifetime' ? 'Lifetime active' : activePlanSlug() === 'standard' ? 'Pro active' : 'Free tier'"></span>
         </header>
 
-        <div :if="licenseProblem()" class="qbs-alert" data-tone="danger" role="alert">
-          <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+        <div :if="licenseProblem()" class="qbs-callout-danger flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium select-text" role="alert">
+          <span class="i-hugeicons-alert-circle w-4 h-4 shrink-0" aria-hidden="true"></span>
           <span :text="licenseProblem()"></span>
         </div>
 
-        <div :if="license()?.active" class="qbs-card qbs-card-ok qbs-card-pad">
-          <div style="display: flex; align-items: center; gap: 12px">
-            <span class="qbs-head-icon" style="background: color-mix(in srgb, var(--qb-ok) 15%, var(--qb-surface)); border-color: color-mix(in srgb, var(--qb-ok) 32%, var(--qb-border)); color: var(--qb-ok)" aria-hidden="true"><span class="i-hugeicons-checkmark-badge-01"></span></span>
-            <div class="qbs-row-meta" style="flex: 1">
-              <strong :text="'Active: ' + license().plan.toUpperCase() + (license().keyPreview ? ' (' + license().keyPreview + ')' : '')"></strong>
-              <small :text="'Device: ' + license().deviceName + (license().expiresAt ? ' · Updates until ' + license().expiresAt.slice(0, 10) : ' · Lifetime updates')"></small>
+        <div :if="license()?.active" class="qbs-card-ok rounded-xl border shadow-sm overflow-hidden">
+          <div class="flex items-center gap-3.5 p-6">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" data-tone="ok" aria-hidden="true"><span class="i-hugeicons-checkmark-badge-01 w-5 h-5"></span></span>
+            <div class="flex-1 min-w-0">
+              <strong class="block text-sm font-semibold" :text="'Active: ' + license().plan.toUpperCase() + (license().keyPreview ? ' (' + license().keyPreview + ')' : '')"></strong>
+              <small class="block mt-0.5 text-xs text-[var(--qb-muted)]" :text="'Device: ' + license().deviceName + (license().expiresAt ? ' · Updates until ' + license().expiresAt.slice(0, 10) : ' · Lifetime updates')"></small>
             </div>
           </div>
-          <div class="qbs-actions">
-            <span class="qbs-note">Signed offline grace supported when traveling without internet.</span>
-            <div class="qbs-actions-right">
-              <button :if="!confirmDeactivate()" type="button" class="qbs-btn" @click="confirmDeactivate.set(true)">Deactivate Device…</button>
-              <button :if="confirmDeactivate()" type="button" class="qbs-btn" @click="confirmDeactivate.set(false)">Keep Active</button>
-              <button :if="confirmDeactivate()" type="button" class="qbs-btn" data-kind="danger" @click="deactivateLicense()">Confirm Deactivate</button>
+          <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
+            <span class="text-xs text-[var(--qb-muted)]">Signed offline grace supported when traveling without internet.</span>
+            <div class="inline-flex items-center gap-2 ml-auto">
+              <button :if="!confirmDeactivate()" type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium transition-all duration-150 ease-in-out" @click="confirmDeactivate.set(true)">Deactivate Device…</button>
+              <button :if="confirmDeactivate()" type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium transition-all duration-150 ease-in-out" @click="confirmDeactivate.set(false)">Keep Active</button>
+              <button :if="confirmDeactivate()" type="button" class="qbs-btn-danger inline-flex items-center h-9 px-3.5 rounded-lg border text-xs font-medium transition-all duration-150 ease-in-out" @click="deactivateLicense()">Confirm Deactivate</button>
             </div>
           </div>
         </div>
 
-        <form :if="!license()?.active" class="qbs-card qbs-card-pad" @submit.prevent="activateLicense()">
-          <label class="qbs-field">
-            <span>Enter your QueryBird license key</span>
-            <input class="qbs-input qbs-input-mono" type="text" x-model="licenseKey" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
-          </label>
-          <div class="qbs-actions">
-            <span class="qbs-note">Works offline after activation. Stored in this computer's keychain.</span>
-            <div class="qbs-actions-right">
-              <button type="submit" class="qbs-btn" data-kind="primary" :disabled="!licenseKey().trim()">
-                <span class="i-hugeicons-checkmark-badge-01" aria-hidden="true"></span>
-                <span>Activate License</span>
-              </button>
-            </div>
+        <form :if="!license()?.active" class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm overflow-hidden" @submit.prevent="activateLicense()">
+          <div class="p-6 space-y-2">
+            <label for="qbs-license-key" class="block text-[13px] font-medium text-[var(--qb-text)]">License key</label>
+            <input id="qbs-license-key" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="licenseKey" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
+            <p class="m-0 text-xs text-[var(--qb-muted)]">Enter a Pro (`QBPRO-...`) or Lifetime (`QBLIFE-...`) key from your purchase email.</p>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
+            <span class="inline-flex items-center gap-2 text-xs text-[var(--qb-muted)]">
+              <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
+              <span>Works offline after activation. Stored in this computer's keychain.</span>
+            </span>
+            <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="!licenseKey().trim()">
+              <span class="i-hugeicons-checkmark-badge-01 w-4 h-4 shrink-0" aria-hidden="true"></span>
+              <span>Activate License</span>
+            </button>
           </div>
         </form>
 
-        <section class="qbs-section">
-          <div class="qbs-section-head">
-            <h3 class="qbs-section-title">What Each Tier Includes</h3>
-          </div>
-          <div class="qbs-grid-3">
-            <div class="qbs-plan-card" :data-active="activePlanSlug() === 'free' ? 'true' : 'false'">
-              <div class="qbs-plan-head">
-                <strong>Free</strong>
-                <span :if="activePlanSlug() === 'free'" class="qbs-badge" data-tone="accent">Current</span>
+        <section class="space-y-2.5">
+          <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">What Each Tier Includes</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div class="qbs-plan-card flex flex-col gap-3 p-5 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm" :data-active="activePlanSlug() === 'free' ? 'true' : 'false'">
+              <div class="flex items-center justify-between gap-2 min-h-6">
+                <strong class="text-sm font-semibold">Free</strong>
+                <span :if="activePlanSlug() === 'free'" class="qbs-pill inline-flex items-center h-5.5 px-2.5 rounded-full border text-[11px] font-medium" style="height: 22px" data-tone="accent">Current</span>
               </div>
-              <div class="qbs-plan-price">$0 <small>forever</small></div>
-              <ul class="qbs-plan-list">
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>Unlimited local databases</li>
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>Stacks model awareness</li>
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>Safe SQL diff &amp; backups</li>
+              <div class="text-xl font-bold tracking-tight">$0 <small class="text-xs font-medium text-[var(--qb-muted)]">forever</small></div>
+              <ul class="m-0 p-0 list-none space-y-2 text-xs text-[var(--qb-muted)]">
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>Unlimited local databases</li>
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>Stacks model awareness</li>
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>Safe SQL diff &amp; backups</li>
               </ul>
             </div>
-            <div class="qbs-plan-card" :data-active="activePlanSlug() === 'standard' ? 'true' : 'false'">
-              <div class="qbs-plan-head">
-                <strong>Pro</strong>
-                <span :if="activePlanSlug() === 'standard'" class="qbs-badge" data-tone="accent">Current</span>
+            <div class="qbs-plan-card flex flex-col gap-3 p-5 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm" :data-active="activePlanSlug() === 'standard' ? 'true' : 'false'">
+              <div class="flex items-center justify-between gap-2 min-h-6">
+                <strong class="text-sm font-semibold">Pro</strong>
+                <span :if="activePlanSlug() === 'standard'" class="qbs-pill inline-flex items-center px-2.5 rounded-full border text-[11px] font-medium" style="height: 22px" data-tone="accent">Current</span>
               </div>
-              <div class="qbs-plan-price">$39 <small>once</small></div>
-              <ul class="qbs-plan-list">
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>Remote servers &amp; SSH</li>
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>BYOK AI &amp; local MCP</li>
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>1 year of updates</li>
+              <div class="text-xl font-bold tracking-tight">$39 <small class="text-xs font-medium text-[var(--qb-muted)]">once</small></div>
+              <ul class="m-0 p-0 list-none space-y-2 text-xs text-[var(--qb-muted)]">
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>Remote servers &amp; SSH</li>
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>BYOK AI &amp; local MCP</li>
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>1 year of updates</li>
               </ul>
             </div>
-            <div class="qbs-plan-card" :data-active="activePlanSlug() === 'lifetime' ? 'true' : 'false'">
-              <div class="qbs-plan-head">
-                <strong>Lifetime</strong>
-                <span :if="activePlanSlug() === 'lifetime'" class="qbs-badge" data-tone="accent">Current</span>
+            <div class="qbs-plan-card flex flex-col gap-3 p-5 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm" :data-active="activePlanSlug() === 'lifetime' ? 'true' : 'false'">
+              <div class="flex items-center justify-between gap-2 min-h-6">
+                <strong class="text-sm font-semibold">Lifetime</strong>
+                <span :if="activePlanSlug() === 'lifetime'" class="qbs-pill inline-flex items-center px-2.5 rounded-full border text-[11px] font-medium" style="height: 22px" data-tone="accent">Current</span>
               </div>
-              <div class="qbs-plan-price">$149 <small>once</small></div>
-              <ul class="qbs-plan-list">
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>Everything in Pro</li>
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>All future releases</li>
-                <li><span class="i-hugeicons-tick-02" aria-hidden="true"></span>Priority engine requests</li>
+              <div class="text-xl font-bold tracking-tight">$149 <small class="text-xs font-medium text-[var(--qb-muted)]">once</small></div>
+              <ul class="m-0 p-0 list-none space-y-2 text-xs text-[var(--qb-muted)]">
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>Everything in Pro</li>
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>All future releases</li>
+                <li class="flex items-center gap-2"><span class="i-hugeicons-tick-02 w-3.5 h-3.5 text-[var(--qb-ok)] shrink-0" aria-hidden="true"></span>Priority engine requests</li>
               </ul>
             </div>
           </div>
@@ -1972,64 +1170,64 @@ async function deactivateLicense() {
       </div>
 
       <!-- UPDATES PANE -->
-      <div :if="section() === 'updates'" style="display: grid; gap: 20px">
-        <header class="qbs-head">
-          <div class="qbs-head-lead">
-            <span class="qbs-head-icon" aria-hidden="true"><span class="i-hugeicons-download-04"></span></span>
-            <div>
-              <h2>Updates</h2>
-              <p>Check for signed desktop releases and inspect your current build environment.</p>
+      <div :if="section() === 'updates'" class="space-y-6">
+        <header class="flex items-start justify-between gap-4 pb-5 border-b border-[var(--qb-border)]">
+          <div class="flex items-start gap-3.5 min-w-0">
+            <span class="qbs-icon-badge inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-xl border" aria-hidden="true"><span class="i-hugeicons-download-04 w-5 h-5"></span></span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-semibold tracking-tight leading-snug">Updates</h2>
+              <p class="mt-0.5 text-[13px] text-[var(--qb-muted)] leading-relaxed">Check for signed desktop releases and inspect your current build environment.</p>
             </div>
           </div>
-          <span class="qbs-badge" :text="inNativeApp ? 'Packaged build' : 'Browser preview'"></span>
+          <span class="inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium text-[var(--qb-muted)]" :text="inNativeApp ? 'Packaged build' : 'Browser preview'"></span>
         </header>
 
-        <div class="qbs-card">
-          <div class="qbs-app-hero">
-            <span class="qbs-app-mark" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
-            <div class="qbs-app-meta">
-              <strong>QueryBird</strong>
-              <small>Version 0.1.1 · Stacks &amp; Craft Native Runtime</small>
+        <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm divide-y divide-[var(--qb-border)] overflow-hidden">
+          <div class="flex items-center gap-4 p-6">
+            <span class="qbs-brand-shadow inline-flex items-center justify-center shrink-0 w-12 h-12 rounded-xl bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)]" aria-hidden="true"><span class="i-hugeicons-database w-6 h-6"></span></span>
+            <div class="flex-1 min-w-0">
+              <strong class="block text-base font-semibold tracking-tight">QueryBird</strong>
+              <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Version 0.1.1 · Stacks &amp; Craft Native Runtime</small>
             </div>
-            <button :if="inNativeApp" type="button" class="qbs-btn" data-kind="primary" :disabled="checkingUpdates()" @click="checkUpdatesNow()">
-              <span class="i-hugeicons-refresh" aria-hidden="true"></span>
+            <button :if="inNativeApp" type="button" class="qbs-btn-primary inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="checkingUpdates()" @click="checkUpdatesNow()">
+              <span class="i-hugeicons-refresh w-4 h-4 shrink-0" aria-hidden="true"></span>
               <span :text="checkingUpdates() ? 'Checking…' : 'Check for Updates'"></span>
             </button>
           </div>
-          <div class="qbs-row">
-            <div class="qbs-row-meta">
-              <strong>Update delivery</strong>
-              <small :text="inNativeApp ? 'Checks signed releases directly through Craft without telemetry.' : 'Running from source in a browser. Automatic updates run inside packaged QueryBird.app builds.'"></small>
+          <div class="flex items-center justify-between gap-4 p-5">
+            <div class="min-w-0">
+              <strong class="block text-[13.5px] font-medium">Update delivery</strong>
+              <small class="block mt-0.5 text-xs text-[var(--qb-muted)]" :text="inNativeApp ? 'Checks signed releases directly through Craft without telemetry.' : 'Running from source in a browser. Automatic updates run inside packaged QueryBird.app builds.'"></small>
             </div>
-            <span class="qbs-badge" data-tone="ok">Signed channel</span>
+            <span class="qbs-pill inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border text-xs font-medium" data-tone="ok">Signed channel</span>
           </div>
         </div>
 
-        <div :if="updateStatus()?.error" class="qbs-alert" data-tone="danger" role="alert">
-          <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+        <div :if="updateStatus()?.error" class="qbs-callout-danger flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium select-text" role="alert">
+          <span class="i-hugeicons-alert-circle w-4 h-4 shrink-0" aria-hidden="true"></span>
           <span :text="updateStatus().error"></span>
         </div>
-        <div :if="updateStatus()?.supported && !updateStatus()?.error && !updateStatus()?.info" class="qbs-alert" data-tone="ok" role="status">
-          <span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
+        <div :if="updateStatus()?.supported && !updateStatus()?.error && !updateStatus()?.info" class="qbs-callout-ok flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-xs font-medium" role="status">
+          <span class="i-hugeicons-checkmark-circle-02 w-4 h-4 shrink-0" aria-hidden="true"></span>
           <span>You are running the latest version of QueryBird.</span>
         </div>
-        <div :if="updateStatus()?.info" class="qbs-card qbs-card-highlight qbs-card-pad">
-          <strong :text="'Version ' + updateStatus().info.version + ' is available'"></strong>
-          <p :if="updateStatus().info.releaseNotes" class="qbs-note" :text="updateStatus().info.releaseNotes"></p>
+        <div :if="updateStatus()?.info" class="rounded-xl border border-[var(--qb-accent)] bg-[var(--qb-surface)] p-5 space-y-2 shadow-sm">
+          <strong class="block text-sm font-semibold" :text="'Version ' + updateStatus().info.version + ' is available'"></strong>
+          <p :if="updateStatus().info.releaseNotes" class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed" :text="updateStatus().info.releaseNotes"></p>
         </div>
 
-        <section class="qbs-pillars" aria-label="Quick shortcuts">
-          <div class="qbs-pillar">
-            <div class="qbs-pillar-head"><kbd class="qbs-kbd">Cmd + ,</kbd> Settings</div>
-            <p>Jump into preferences from any workspace window immediately.</p>
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-3" aria-label="Quick shortcuts">
+          <div class="p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] space-y-1.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--qb-text)]"><kbd class="inline-flex items-center h-5 px-1.5 rounded-md border border-[var(--qb-border)] bg-[var(--qb-surface)] font-mono text-[10.5px] font-normal text-[var(--qb-muted)]">Cmd + ,</kbd> Settings</div>
+            <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed">Jump into preferences from any workspace window immediately.</p>
           </div>
-          <div class="qbs-pillar">
-            <div class="qbs-pillar-head"><kbd class="qbs-kbd">Cmd + K</kbd> Palette</div>
-            <p>Search tables, saved queries, backups, and commands without touching the mouse.</p>
+          <div class="p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] space-y-1.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--qb-text)]"><kbd class="inline-flex items-center h-5 px-1.5 rounded-md border border-[var(--qb-border)] bg-[var(--qb-surface)] font-mono text-[10.5px] font-normal text-[var(--qb-muted)]">Cmd + K</kbd> Palette</div>
+            <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed">Search tables, saved queries, backups, and commands without touching the mouse.</p>
           </div>
-          <div class="qbs-pillar">
-            <div class="qbs-pillar-head"><kbd class="qbs-kbd">Cmd + D</kbd> Split View</div>
-            <p>Compare two tables, a query draft, or table DDL side by side.</p>
+          <div class="p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] space-y-1.5">
+            <div class="flex items-center gap-2 text-xs font-semibold text-[var(--qb-text)]"><kbd class="inline-flex items-center h-5 px-1.5 rounded-md border border-[var(--qb-border)] bg-[var(--qb-surface)] font-mono text-[10.5px] font-normal text-[var(--qb-muted)]">Cmd + D</kbd> Split View</div>
+            <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed">Compare two tables, a query draft, or table DDL side by side.</p>
           </div>
         </section>
       </div>
