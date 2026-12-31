@@ -81,14 +81,15 @@ export class EnginePool {
   private readonly connections = new Map<string, OpenConnection>()
   private readonly laneReapers = new Map<string, ReturnType<typeof setTimeout>>()
 
-  constructor(private readonly start: StartEngine) {}
+  constructor(private readonly start: StartEngine, private readonly options: { prewarmSpare?: boolean } = {}) {}
 
   async open(id: string, target: ConnectionTarget): Promise<OpenedConnection> {
     this.close(id)
     const { process, about } = await this.launch(target)
     const connection: OpenConnection = { target, about, processes: new Map([[keyOf(target, BROWSE), Promise.resolve(process)]]) }
     this.connections.set(id, connection)
-    this.warmSpare(id, connection)
+    if (this.options.prewarmSpare)
+      this.warmSpare(id, connection)
     return about
   }
 
@@ -236,7 +237,8 @@ export class EnginePool {
     connection.spare = undefined
     const ready = await spare?.catch(() => undefined)
     const chosen = ready && !ready.ended ? ready : (await this.launch(connection.target)).process
-    this.warmSpare(id, connection)
+    if (this.options.prewarmSpare)
+      this.warmSpare(id, connection)
     return chosen
   }
 

@@ -103,6 +103,8 @@ export default new Action({
       }
       finally {
         flush()
+        if (about.dialect === 'sqlite')
+          runtime.pool.releaseEphemeralLane(id, lane, 60_000)
       }
     }, () => void runtime.pool.cancel(id, lane).catch(() => {}))
   },

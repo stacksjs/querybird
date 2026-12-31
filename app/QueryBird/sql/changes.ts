@@ -139,9 +139,13 @@ export function changeSql(op: StagedOperation, dialect: SupportedDialect, cached
 
 /** Builds the full reviewable transaction SQL for a batch of staged operations. */
 export function changeScript(ops: StagedOperation[], dialect: SupportedDialect): ChangePlan {
+  if (!Array.isArray(ops))
+    throw new EngineFailure({ message: 'Staged operations must be an array.', code: 'INVALID_OPERATION' })
   let prevCols: ColumnMeta[] | undefined
   let prevMap: Map<string, CellKind> | undefined
   const statements = ops.map((op) => {
+    if (!op || !op.table?.name || !Array.isArray(op.columns))
+      throw new EngineFailure({ message: 'Each staged operation must include table and columns metadata.', code: 'INVALID_OPERATION' })
     if (op.columns !== prevCols) {
       prevCols = op.columns
       prevMap = kindMap(op.columns)
