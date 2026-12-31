@@ -1,7 +1,9 @@
 <script client>
 import { tableDdlSql } from '../../../app/QueryBird/sql/structure'
 import { agent } from '../../functions/agent-client'
+import { sizeOf } from '../../functions/cell-format'
 import { copyText, haptic } from '../../functions/desktop-bridge'
+import { plural } from '../../functions/places'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -10,12 +12,29 @@ const table = derived(() => {
   return tab?.kind === 'structure' ? workspaceStore.tableOf(tab.target) : undefined
 }, { equals: Object.is })
 const tableModel = derived(() => table() ? workspaceStore.modelOf(table().name) : undefined, { equals: Object.is })
+const dialect = derived(() => workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite', { equals: Object.is })
+const supportsFkAlter = derived(() => dialect() !== 'sqlite' && dialect() !== 'singlestore', { equals: Object.is })
 const tableDdl = derived(() => {
   const current = table()
   if (!current)
     return ''
-  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
-  return tableDdlSql(current, dialect)
+  return tableDdlSql(current, dialect())
+}, { equals: Object.is })
+const tableStats = derived(() => {
+  const current = table()
+  if (!current)
+    return ''
+  const parts = [
+    ...(current.schema ? [current.schema] : []),
+    `${current.columns.length} columns`,
+    `${current.indexes.length} indexes`,
+    `${current.foreignKeys.length} foreign keys`,
+  ]
+  if (typeof current.rows === 'number')
+    parts.push(`~${plural(current.rows, 'row')}`)
+  if (typeof current.bytes === 'number' && current.bytes > 0)
+    parts.push(sizeOf(current.bytes))
+  return parts.join(' · ')
 }, { equals: Object.is })
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly', { equals: Object.is })
 const modelMigration = state(null)
@@ -26,10 +45,18 @@ const colNullable = state(true)
 const colDefault = state('')
 const renamingCol = state('')
 const renameTo = state('')
+const renamingTable = state(false)
+const newTableName = state('')
 
 const idxName = state('')
 const idxColumns = state('')
 const idxUnique = state(false)
+
+const fkName = state('')
+const fkColumn = state('')
+const fkTargetTable = state('')
+const fkTargetColumn = state('id')
+const fkOnDelete = state('NO ACTION')
 
 const pending = state(null)
 const confirmName = state('')
@@ -53,9 +80,19 @@ effect(() => {
         modelMigration.set(null)
         renamingCol.set('')
         renameTo.set('')
+        renamingTable.set(false)
+        newTableName.set('')
         problem.set('')
         confirmName.set('')
       })
+      const queued = shellStore.subject().structureAction
+      if (activeStructureId && (queued === 'truncate' || queued === 'drop')) {
+        shellStore.subject.set({})
+        if (queued === 'truncate')
+          proposeTruncate()
+        else
+          proposeDropTable()
+      }
     }
   })
 })
@@ -190,6 +227,51 @@ function proposeTruncate() {
     void propose({ kind: 'truncate-table', table: { schema: current.schema || null, name: current.name } })
 }
 
+function proposeDropTable() {
+  const current = table()
+  if (current)
+    void propose({ kind: 'drop-table', table: { schema: current.schema || null, name: current.name } })
+}
+
+function startRenameTable() {
+  const current = table()
+  if (!current)
+    return
+  newTableName.set(current.name)
+  renamingTable.set(true)
+}
+
+function submitRenameTable() {
+  const current = table()
+  const next = newTableName().trim()
+  if (!current || !next || next === current.name)
+    return
+  renamingTable.set(false)
+  void propose({ kind: 'rename-table', table: { schema: current.schema || null, name: current.name }, to: next })
+}
+
+function proposeAddFk() {
+  const current = table()
+  if (!current || !fkColumn().trim() || !fkTargetTable().trim() || !fkTargetColumn().trim())
+    return
+  const name = fkName().trim() || `fk_${current.name}_${fkColumn().trim()}`
+  void propose({
+    kind: 'add-foreign-key',
+    table: { schema: current.schema || null, name: current.name },
+    name,
+    column: fkColumn().trim(),
+    targetTable: { schema: current.schema || null, name: fkTargetTable().trim() },
+    targetColumn: fkTargetColumn().trim(),
+    onDelete: fkOnDelete(),
+  })
+}
+
+function dropFk(name) {
+  const current = table()
+  if (current && name)
+    void propose({ kind: 'drop-foreign-key', table: { schema: current.schema || null, name: current.name }, name })
+}
+
 function copyProposedSql(sql) {
   if (!sql)
     return
@@ -209,15 +291,24 @@ function dropIndex(name) {
     <div class="qb-structure-head">
       <div>
         <h2 :text="table().name"></h2>
-        <p class="qb-hint" :text="(table().schema ? table().schema + ' · ' : '') + table().columns.length + ' columns · ' + table().indexes.length + ' indexes · ' + table().foreignKeys.length + ' foreign keys'"></p>
+        <p class="qb-hint" :text="tableStats()"></p>
       </div>
       <span class="flex-1"></span>
       <span class="qb-segmented" role="group" aria-label="Table view">
         <button type="button" aria-pressed="false" title="Switch to Data (Cmd+Shift+D)" @click="workspaceStore.openTable({ schema: table().schema, name: table().name }, true)">Data</button>
         <button type="button" aria-pressed="true">Structure</button>
       </span>
-      <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeTruncate()">Empty Table…</button>
+      <button :if="isWritable()" type="button" class="qb-button" @click="startRenameTable()">Rename…</button>
+      <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeTruncate()">Empty…</button>
+      <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeDropTable()">Drop Table…</button>
     </div>
+
+    <form :if="isWritable() && renamingTable()" class="qb-filter-form" @submit.prevent="submitRenameTable()" @keydown.escape="renamingTable.set(false)">
+      <span class="qb-hint">Rename <code :text="table().name"></code> to</span>
+      <input type="text" x-model="newTableName" aria-label="New table name" autocomplete="off" spellcheck="false">
+      <button type="submit" class="qb-button" data-kind="main">Review Rename…</button>
+      <button type="button" class="qb-button" @click="renamingTable.set(false)">Cancel</button>
+    </form>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
 
@@ -314,17 +405,33 @@ function dropIndex(name) {
     <p :if="!table().foreignKeys.length" class="qb-hint">No foreign keys declared on this table.</p>
     <table :if="table().foreignKeys.length" class="qb-meta-table">
       <thead>
-        <tr><th>Columns</th><th>References</th><th>On Update</th><th>On Delete</th></tr>
+        <tr><th>Name</th><th>Columns</th><th>References</th><th>On Update</th><th>On Delete</th><th :if="isWritable() && supportsFkAlter()"></th></tr>
       </thead>
       <tbody>
         <tr :for="(fk, index) in table().foreignKeys" :key="index">
+          <td><code :text="fk.name || ''"></code></td>
           <td><code :text="fk.columns.join(', ')"></code></td>
           <td><code :text="(fk.schema ? fk.schema + '.' : '') + fk.table + '(' + fk.references.join(', ') + ')'"></code></td>
           <td :text="fk.onUpdate || 'NO ACTION'"></td>
           <td :text="fk.onDelete || 'NO ACTION'"></td>
+          <td :if="isWritable() && supportsFkAlter()"><button :if="fk.name" type="button" class="qb-quiet" @click="dropFk(fk.name)">Drop</button></td>
         </tr>
       </tbody>
     </table>
+
+    <form :if="isWritable() && supportsFkAlter()" class="qb-filter-form" @submit.prevent="proposeAddFk()">
+      <input type="text" placeholder="Constraint name (optional)" aria-label="Foreign key name" x-model="fkName" autocomplete="off" spellcheck="false">
+      <input type="text" placeholder="Column" aria-label="Local column" x-model="fkColumn" autocomplete="off" spellcheck="false">
+      <input type="text" placeholder="Target table" aria-label="Target table" x-model="fkTargetTable" autocomplete="off" spellcheck="false">
+      <input type="text" placeholder="Target col" aria-label="Target column" x-model="fkTargetColumn" style="width: 7rem" autocomplete="off" spellcheck="false">
+      <select aria-label="On delete" x-model="fkOnDelete">
+        <option value="NO ACTION">NO ACTION</option>
+        <option value="CASCADE">CASCADE</option>
+        <option value="SET NULL">SET NULL</option>
+        <option value="RESTRICT">RESTRICT</option>
+      </select>
+      <button type="submit" class="qb-button">Add Foreign Key…</button>
+    </form>
 
     <div class="qb-field-head">
       <h3>Table DDL (SQL)</h3>

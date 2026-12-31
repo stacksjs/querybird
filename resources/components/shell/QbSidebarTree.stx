@@ -1,7 +1,9 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
+import { tableDdlSql } from '../../../app/QueryBird/sql/structure'
 import { agent } from '../../functions/agent-client'
 import { copyText } from '../../functions/desktop-bridge'
+import { exportMenu } from '../../functions/export-result'
 import { connectionGroups, databaseGroups, filterTreeGroups, tableId } from '../../functions/sidebar-groups'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -66,6 +68,8 @@ function open({ item, keep }) {
   const { kind, schema, name } = item.value
   if (kind === 'table')
     workspaceStore.openTable({ schema, name }, keep)
+  else if (kind === 'routine')
+    openRoutine(schema, name)
   else if (kind === 'project')
     workspaceStore.openProjectView(name)
   else if (kind === 'environment')
@@ -74,6 +78,15 @@ function open({ item, keep }) {
     shellStore.environment.set(`group:${name}`)
   else if (!keep)
     openQuery(name)
+}
+
+function openRoutine(schema, name) {
+  const routine = workspaceStore.catalog()?.routines?.find(r => r.name === name && (!schema || r.schema === schema))
+  const header = `-- ${routine?.kind || 'routine'}: ${schema ? `${schema}.` : ''}${name}`
+  const sig = routine?.arguments ? `\n-- Arguments: ${routine.arguments}` : ''
+  const ret = routine?.returns ? `\n-- Returns: ${routine.returns}` : ''
+  const body = routine?.definition ? `\n\n${routine.definition}` : ''
+  workspaceStore.newQuery(`${header}${sig}${ret}${body}`, name)
 }
 
 function openQuery(uuid) {
@@ -123,9 +136,19 @@ function menu({ item, x, y }) {
     ])
     return
   }
+  if (kind === 'routine') {
+    shellStore.menu({ x, y }, [
+      { label: 'Open Definition', run: () => openRoutine(schema, name) },
+      { label: 'Copy Name', run: () => void copyText(name).then(ok => ok && shellStore.say(`Copied "${name}".`)) },
+    ])
+    return
+  }
   const model = workspaceStore.modelOf(name)
   const target = { schema: schema ?? '', name }
+  const tableObj = workspaceStore.tableOf(target)
   const starred = workspaceStore.isFavorite(target)
+  const writable = workspaceStore.connection()?.access_mode !== 'readonly'
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
   shellStore.menu({ x, y }, [
     { label: 'Open', run: () => workspaceStore.openTable(target, true) },
     { label: 'Structure', run: () => workspaceStore.openStructure(target) },
@@ -135,8 +158,15 @@ function menu({ item, x, y }) {
       { label: `Copy as ${model.name}.all()`, run: () => void copyText(`${model.name}.orderByDesc('${model.primaryKey}').limit(50).get()`).then(ok => shellStore.say(ok ? 'Copied model query.' : 'Could not copy to the clipboard.')) },
     ] : []),
     { label: 'Query This Table', run: () => workspaceStore.newQuery(workspaceStore.startingQuery(target)) },
+    { label: 'Export Table…', run: () => exportMenu(name, { page: { table: { schema: schema && schema !== workspaceStore.catalog()?.schema ? schema : null, name }, filters: [], sorts: [], key: tableObj?.primaryKey ?? [] } }) },
     { separator: true },
     { label: 'Copy Name', run: () => void copyText(name).then(ok => ok && shellStore.say(`Copied "${name}".`)) },
+    ...(tableObj ? [{ label: 'Copy DDL', run: () => void copyText(tableDdlSql(tableObj, dialect)).then(ok => ok && shellStore.say(`Copied DDL for "${name}".`)) }] : []),
+    ...(writable ? [
+      { separator: true },
+      { label: 'Empty Table…', danger: true, run: () => { shellStore.subject.set({ structureAction: 'truncate' }); workspaceStore.openStructure(target) } },
+      { label: 'Drop Table…', danger: true, run: () => { shellStore.subject.set({ structureAction: 'drop' }); workspaceStore.openStructure(target) } },
+    ] : []),
   ])
 }
 

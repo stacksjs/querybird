@@ -124,6 +124,8 @@ describe('structure DDL proposals', () => {
       .toBe('ALTER TABLE "orders" ADD CONSTRAINT "fk_orders_user" FOREIGN KEY ("user_id") REFERENCES "users" ("id") ON DELETE CASCADE')
     expect(structureSql({ kind: 'truncate-table', table: ref }, 'sqlite')).toBe('DELETE FROM "orders"')
     expect(structureSql({ kind: 'truncate-table', table: ref }, 'postgres')).toBe('TRUNCATE TABLE "orders"')
+    expect(structureSql({ kind: 'rename-table', table: ref, to: 'sales_orders' }, 'postgres')).toBe('ALTER TABLE "orders" RENAME TO "sales_orders"')
+    expect(structureSql({ kind: 'rename-table', table: { schema: 'shop', name: 'orders' }, to: 'sales_orders' }, 'mysql')).toBe('RENAME TABLE `shop`.`orders` TO `shop`.`sales_orders`')
     expect(structureSql({ kind: 'drop-table', table: ref }, 'mysql')).toBe('DROP TABLE `orders`')
     expect(() => structureSql({ kind: 'add-column', table: ref, name: 'x', type: 'text; DROP TABLE orders' }, 'sqlite'))
       .toThrow('not valid')

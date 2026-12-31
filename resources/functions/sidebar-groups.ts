@@ -4,7 +4,7 @@ import type { ConnectionGroupInfo, ConnectionInfo, SavedQueryInfo } from '../sto
 import { FRAMEWORK_TABLES, TRAIT_TABLES } from '../../app/QueryBird/stacks/model-rules'
 import { ENVIRONMENT_ICONS, ENVIRONMENT_NAMES } from './places'
 
-export interface TreeItem { id: string, label: string, icon: string, count?: number, hint?: string, muted?: boolean, value: { kind: 'table' | 'query' | 'environment' | 'group' | 'project', schema?: string, name: string } }
+export interface TreeItem { id: string, label: string, icon: string, count?: number, hint?: string, muted?: boolean, value: { kind: 'table' | 'query' | 'routine' | 'environment' | 'group' | 'project', schema?: string, name: string } }
 export interface TreeGroup { id: string, label: string, expanded?: boolean, items: TreeItem[] }
 
 const isView = (kind: string): boolean => kind === 'view' || kind === 'materialized-view'
@@ -128,6 +128,22 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
       if (schemaViews?.length)
         groups.push({ id: `Views:${schema}`, label: schema === main ? 'Views' : `${schema} views`, expanded: schema === main, items: schemaViews })
     }
+  }
+
+  const routines = catalog?.routines ?? []
+  if (routines.length) {
+    groups.push({
+      id: 'routines',
+      label: 'Functions & Procedures',
+      expanded: false,
+      items: routines.map(routine => ({
+        id: `routine:${routine.schema}:${routine.name}`,
+        label: routine.name,
+        icon: 'i-hugeicons-function',
+        hint: routine.kind,
+        value: { kind: 'routine', schema: routine.schema, name: routine.name },
+      })),
+    })
   }
 
   if (queries.length) {

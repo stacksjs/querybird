@@ -27,6 +27,7 @@ export type StructureProposal =
   | { kind: 'drop-index', table: TableRef, name: string }
   | { kind: 'add-foreign-key', table: TableRef, name: string, column: string, targetTable: TableRef, targetColumn: string, onDelete?: 'CASCADE' | 'SET NULL' | 'RESTRICT' | 'NO ACTION' }
   | { kind: 'drop-foreign-key', table: TableRef, name: string }
+  | { kind: 'rename-table', table: TableRef, to: string }
   | { kind: 'truncate-table', table: TableRef }
   | { kind: 'drop-table', table: TableRef }
 
@@ -161,6 +162,12 @@ export function structureSql(proposal: StructureProposal, dialect: SupportedDial
       return mysqlLike
         ? `ALTER TABLE ${table} DROP FOREIGN KEY ${name}`
         : `ALTER TABLE ${table} DROP CONSTRAINT ${name}`
+    }
+    case 'rename-table': {
+      const next = quoteName(assertIdentifier(proposal.to, 'New table name'), dialect)
+      if (mysqlLike)
+        return `RENAME TABLE ${table} TO ${proposal.table.schema ? `${quoteName(proposal.table.schema, dialect)}.${next}` : next}`
+      return `ALTER TABLE ${table} RENAME TO ${next}`
     }
     case 'truncate-table':
       return dialect === 'sqlite' ? `DELETE FROM ${table}` : `TRUNCATE TABLE ${table}`
