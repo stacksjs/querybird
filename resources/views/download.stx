@@ -13,7 +13,7 @@ const pageCanonical = 'https://querybird.org/download'
   <PageHeading
     current="Download"
     title="Download QueryBird"
-    summary="Current release: v0.1.1. Native Craft desktop app with a compiled Home agent for macOS, Windows, and Linux."
+    :summary="'Current release: v' + DOWNLOAD_VERSION + '. Native Craft desktop app with a compiled Home agent for macOS, Windows, and Linux.'"
   />
 
   <section class="bento-pane">
@@ -27,7 +27,7 @@ const pageCanonical = 'https://querybird.org/download'
           <span class="engine-status" data-qb-platform-badge>{{ item.state }}</span>
           <p style="margin: 0; font-size: 13px; color: var(--bento-muted)">{{ item.arch }} · {{ item.size }}</p>
           <code style="font: 12px/1.4 var(--bento-mono); color: var(--bento-muted); word-break: break-all">{{ item.filename }}</code>
-          <a href="{{ DOWNLOAD_CHECKSUMS_URL }}" style="font-size: 12px; color: var(--bento-muted)">{{ item.checksum }}</a>
+          <a href="{{ DOWNLOAD_CHECKSUMS_URL }}" class="text-link text-link--muted" style="font-size: 12px">{{ item.checksum }}</a>
           <div style="margin-top: auto; padding-top: 8px">
             <a href="{{ item.url }}" class="qb-cta-btn qb-cta-btn--main" style="height: 2.2rem; font-size: 12.5px">Download for {{ item.platform }}</a>
           </div>
@@ -35,7 +35,7 @@ const pageCanonical = 'https://querybird.org/download'
       @endforeach
     </div>
     <p style="margin: 1rem 0 0; font-size: 13px; color: var(--bento-muted)">
-      Version {{ DOWNLOAD_VERSION }} · <a href="{{ DOWNLOAD_RELEASE_URL }}">Release notes &amp; all assets</a> · Or install via Pantry: <code>pantry install github.com/stacksjs/querybird</code>
+      Version {{ DOWNLOAD_VERSION }} · <a href="{{ DOWNLOAD_RELEASE_URL }}" class="text-link">Release notes &amp; all assets</a> · Or install via Pantry: <code>pantry install github.com/stacksjs/querybird</code>
     </p>
   </section>
 

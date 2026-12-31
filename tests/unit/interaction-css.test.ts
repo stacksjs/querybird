@@ -11,6 +11,8 @@ import { INTERACTION_CSS, INTERACTION_SHORTCUTS } from '../../resources/data/int
  */
 const flat = (css: string) => css.replace(/\s+/g, ' ')
 const home = flat(homeCss)
+const downloadView = flat(readFileSync(new URL('../../resources/views/download.stx', import.meta.url), 'utf8'))
+const pricingView = flat(readFileSync(new URL('../../resources/views/pricing.stx', import.meta.url), 'utf8'))
 const desktopIndex = flat(readFileSync(new URL('../../resources/desktop/index.stx', import.meta.url), 'utf8'))
 const settingsBody = flat(readFileSync(new URL('../../resources/components/shell/QbSettingsBody.stx', import.meta.url), 'utf8'))
 const preflights = ((theme as { preflights?: { getCSS: () => string }[] }).preflights ?? []).map(entry => entry.getCSS())
@@ -74,7 +76,8 @@ describe('the marketing site buttons, links, cards and focus rings', () => {
     expect(home).toContain('.inner-breadcrumb a:hover { color: var(--bento-ink); text-decoration-color: currentColor; }')
     expect(home).toContain('.faq-list summary:hover { color: var(--bento-accent); }')
     expect(home).toContain('.faq-list details:has(> summary:hover)')
-    expect(home).toContain('.text-link:hover { text-decoration-color: currentColor; opacity: 0.88; }')
+    expect(home).toContain('body.site .text-link:hover { text-decoration-color: currentColor; opacity: 0.88; }')
+    expect(home).toContain('body.site .text-link.text-link--muted { color: var(--bento-muted); text-decoration-color: transparent; }')
     expect(home).toContain(':is(a, button, label).tab-pill:hover')
   })
 
@@ -88,6 +91,12 @@ describe('the marketing site buttons, links, cards and focus rings', () => {
     expect(reduce).toContain('animation: none !important;')
     expect(reduce).toContain('.hero-pause-btn { display: none; }')
     expect(reduce).not.toContain('.qb-cta-btn')
+  })
+
+  it('download release links and pricing checkout buttons use styled interactive classes', () => {
+    expect(downloadView).toContain('href="{{ DOWNLOAD_CHECKSUMS_URL }}" class="text-link text-link--muted"')
+    expect(downloadView).toContain('href="{{ DOWNLOAD_RELEASE_URL }}" class="text-link"')
+    expect(pricingView).toContain('class="qb-cta-btn qb-cta-btn--main"')
   })
 })
 

@@ -327,10 +327,11 @@ a.site-brand:hover { opacity: 0.82; }
   background: color-mix(in srgb, currentColor 14%, transparent);
   transition: translate var(--t-interactive, 150ms ease-in-out);
 }
-.text-link {
+body.site .text-link {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  width: fit-content;
   color: var(--bento-accent);
   font-weight: 550;
   text-decoration-line: underline;
@@ -339,15 +340,15 @@ a.site-brand:hover { opacity: 0.82; }
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
   transition: color var(--t-interactive, 150ms ease-in-out), text-decoration-color var(--t-interactive, 150ms ease-in-out), opacity var(--t-interactive, 150ms ease-in-out);
 }
-.text-link:hover {
+body.site .text-link:hover {
   text-decoration-color: currentColor;
   opacity: 0.88;
 }
-.text-link--muted {
+body.site .text-link.text-link--muted {
   color: var(--bento-muted);
   text-decoration-color: transparent;
 }
-.text-link--muted:hover {
+body.site .text-link.text-link--muted:hover {
   color: var(--bento-ink);
   text-decoration-color: currentColor;
   opacity: 1;

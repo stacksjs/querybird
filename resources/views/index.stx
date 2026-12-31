@@ -266,7 +266,10 @@ const snippetHtml = HERO_SNIPPET_HTML
                 <span class="i-hugeicons-arrow-right-01" aria-hidden="true"></span>
               </a>
             @else
-              <a href="/pricing" class="text-link text-link--muted" style="margin-top: auto; padding-top: 8px; font-size: 12px">{{ plan.ctaLabel }}</a>
+              <a href="/pricing" class="text-link" style="margin-top: auto; padding-top: 8px; font-size: 12.5px">
+                <span>{{ plan.ctaLabel }}</span>
+                <span class="i-hugeicons-arrow-right-01" aria-hidden="true"></span>
+              </a>
             @endif
           </article>
         @endforeach
