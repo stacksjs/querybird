@@ -4,6 +4,13 @@ import { homeCss } from '../../data/home-css'
 import { getStructuredDataJson } from '../../data/structuredData'
 import { siteBootScript, siteEarlyThemeScript } from '../../data/theme'
 
+interface InheritedContext {
+  pageTitle?: string
+  pageDescription?: string
+  pageCanonical?: string
+  pageHasFaqs?: boolean
+}
+
 const origin = productionOrigin()
 const title = typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : 'QueryBird - The database app that knows your models'
 const description = typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : 'Browse, query and edit eight databases. Open a Stacks project and its relations, rules and migrations come with it.'

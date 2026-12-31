@@ -9,7 +9,7 @@ const pageTitle = `${feature.name} - QueryBird`
 const pageDescription = feature.summary
 const pageCanonical = `https://querybird.org/features/${feature.slug}`
 const sampleHtml = featureSampleHtml(feature.slug)
-const relatedItems = feature.related.map(r => featureBySlug(r)).filter(Boolean)
+const relatedItems = feature.related.map(r => featureBySlug(r)).filter((item): item is (typeof FEATURES)[number] => Boolean(item))
 </script>
 
 <div class="inner-shell">

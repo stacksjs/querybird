@@ -350,6 +350,7 @@ async function remove() {
     <span :if="healthSummary().fail" class="qb-tag" data-kind="error" :text="healthSummary().fail + ' unreachable'"></span>
     <span class="qb-muted">Safe read-only checks complete</span>
   </div>
+  <div class="qb-connections-body">
   <div :if="!connectionsStore.loaded()" class="qb-empty"><p class="qb-muted">Loading connections…</p></div>
   <div :if="cloudTargets().length" class="qb-projects-section">
     <div class="qb-field-head" style="padding: 0 16px">
@@ -415,4 +416,5 @@ async function remove() {
     <p class="qb-muted">Choose a SQLite file, or add a MySQL or PostgreSQL server.</p>
   </div>
   <div :if="connectionsStore.list().length && !shown().length" class="qb-empty"><strong>No connection matches</strong></div>
+  </div>
 </section>

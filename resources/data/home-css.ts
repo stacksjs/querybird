@@ -121,9 +121,11 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   text-decoration: none;
   font-size: 13.5px;
   font-weight: 500;
+  transition: color 150ms ease-in-out, opacity 150ms ease-in-out;
 }
 .site-nav a:not(.qb-cta-btn):hover,
 .site-nav a:not(.qb-cta-btn)[aria-current="page"] { color: var(--bento-accent); }
+.site-nav a:not(.qb-cta-btn):active { opacity: 0.78; }
 .site-nav a.qb-cta-btn--main {
   color: var(--bento-btn-fg);
 }
@@ -147,7 +149,10 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   font-size: 12.5px;
   font-weight: 550;
   cursor: pointer;
+  transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out, transform 150ms ease-in-out;
 }
+.site-mobile-menu > summary:hover { border-color: var(--bento-accent); }
+.site-mobile-menu > summary:active { transform: scale(0.98); }
 .site-mobile-menu > summary::-webkit-details-marker { display: none; }
 .site-mobile-drawer {
   position: fixed;
@@ -274,11 +279,23 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   border: 1px solid var(--bento-border);
   background: var(--bento-pane-2);
   color: var(--bento-ink);
+  transition: background-color 150ms ease-in-out, color 150ms ease-in-out, border-color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out;
+}
+.qb-cta-btn:hover {
+  border-color: var(--bento-accent);
+  background: color-mix(in srgb, var(--bento-ink) 6%, var(--bento-pane-2));
+}
+.qb-cta-btn:active {
+  transform: scale(0.98);
 }
 .qb-cta-btn--main {
   background: var(--bento-btn-bg);
   color: var(--bento-btn-fg);
   border-color: transparent;
+}
+.qb-cta-btn--main:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bento-btn-bg) 88%, var(--bento-btn-fg));
 }
 .qb-cta-arrow {
   display: inline-grid;
@@ -346,7 +363,10 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   color: #e3e8f1;
   border: 1px solid rgba(255, 255, 255, 0.18);
   cursor: pointer;
+  transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out, transform 150ms ease-in-out;
 }
+.hero-pause-btn:hover { background: rgba(11, 15, 26, 0.78); border-color: rgba(255, 255, 255, 0.34); }
+.hero-pause-btn:active { transform: scale(0.97); }
 .hero-pause-btn::after { content: 'Pause'; }
 .hero-pause-input:checked ~ .hero-desktop-card .hero-pause-btn::after { content: 'Play'; }
 
@@ -474,7 +494,10 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 150ms ease-in-out, color 150ms ease-in-out, border-color 150ms ease-in-out, transform 150ms ease-in-out;
 }
+.tab-pill:hover { border-color: var(--bento-accent); }
+.tab-pill:active { transform: scale(0.98); }
 .explorer-panel { display: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.5rem; align-items: start; }
 #exp-browse:checked ~ .tab-pills label[for="exp-browse"],
 #exp-edit:checked ~ .tab-pills label[for="exp-edit"],
@@ -555,7 +578,10 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   border: 1px solid var(--bento-border);
   background: var(--bento-pane-2);
   cursor: pointer;
+  transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out, transform 150ms ease-in-out;
 }
+.workflow-step-label:hover { border-color: var(--bento-accent); }
+.workflow-step-label:active { transform: scale(0.995); }
 .workflow-step-cmd {
   display: none;
   margin-top: 6px;
@@ -665,8 +691,10 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
 .site-footer-col a {
   color: inherit;
   text-decoration: none;
+  transition: color 150ms ease-in-out, opacity 150ms ease-in-out;
 }
 .site-footer-col a:hover { color: var(--bento-accent); }
+.site-footer-col a:active { opacity: 0.78; }
 .inner-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -702,7 +730,7 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   color: var(--bento-muted);
   margin-bottom: 1rem;
 }
-.inner-breadcrumb a { color: inherit; text-decoration: none; }
+.inner-breadcrumb a { color: inherit; text-decoration: none; transition: color 150ms ease-in-out; }
 .inner-breadcrumb a:hover { color: var(--bento-accent); }
 .inner-title {
   margin: 0 0 0.75rem;
@@ -738,8 +766,10 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   gap: 8px;
   text-decoration: none;
   color: inherit;
+  transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out, transform 150ms ease-in-out;
 }
 .inner-card:hover { border-color: var(--bento-accent); }
+a.inner-card:active { transform: scale(0.99); }
 .inner-table {
   width: 100%;
   border-collapse: collapse;
@@ -788,6 +818,12 @@ body.site :is(a, button, summary, input, select, textarea):focus-visible {
   .term-anim, .model-glow {
     animation: none !important;
     clip-path: none !important;
+  }
+  .site-nav, .site-nav a, .site-mobile-menu > summary, .qb-cta-btn, .hero-pause-btn, .tab-pill, .workflow-step-label, .site-footer-col a, .inner-breadcrumb a, .inner-card {
+    transition: none !important;
+  }
+  .site-mobile-menu > summary:active, .qb-cta-btn:active, .hero-pause-btn:active, .tab-pill:active, .workflow-step-label:active, a.inner-card:active {
+    transform: none !important;
   }
   .hero-pause-btn { display: none; }
 }

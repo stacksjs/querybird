@@ -151,6 +151,8 @@ describe('Phase 6 marketing site contracts (Section 13.5 & 16)', () => {
     expect(og).toContain('<svg')
     expect(existsSync(resolve(root, 'public/images/og-querybird.png'))).toBe(true)
     expect(existsSync(resolve(root, 'resources/brand/app-icon.png'))).toBe(true)
+    expect(existsSync(resolve(root, 'resources/assets/images/app-icon.png'))).toBe(true)
+    expect(readFileSync(resolve(root, 'resources/assets/images/app-icon.png')).equals(readFileSync(resolve(root, 'resources/brand/app-icon.png')))).toBe(true)
     expect(existsSync(resolve(root, 'public/apple-touch-icon.png'))).toBe(true)
     expect(existsSync(resolve(root, 'public/favicon.ico'))).toBe(true)
 

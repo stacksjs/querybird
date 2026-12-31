@@ -32,6 +32,9 @@ const canonicalUrl = siteUrl ? `${siteUrl}${headPath}` : ''
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ headTitle }}</title>
 <meta name="description" content="{{ headDescription }}">
+<link rel="icon" type="image/svg+xml" href="/images/logo-querybird.svg">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 @if(canonicalUrl)
   <link rel="canonical" href="{{ canonicalUrl }}">
 @endif
