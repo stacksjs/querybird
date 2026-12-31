@@ -379,7 +379,7 @@ async function deactivateLicense() {
 
 <style>
   /* Minimal stateful/thematic styles; layout, spacing, typography, and forms use ts-css utilities. */
-  .qbs-shell :focus-visible { outline: 2px solid var(--qb-accent); outline-offset: 2px; }
+  .qbs-shell :focus-visible { outline: 2px solid var(--focus-ring, var(--qb-accent)); outline-offset: 2px; }
   .qbs-nav-bg { background: var(--qb-wash); }
   .qbs-shell[data-standalone="true"] .qbs-nav-bg { padding-top: 2.35rem; }
   .qbs-shell[data-standalone="true"] .qbs-canvas-inner { padding-top: 2.25rem; }
@@ -403,10 +403,11 @@ async function deactivateLicense() {
     background-color: light-dark(var(--qb-surface), color-mix(in srgb, var(--qb-text) 5%, var(--qb-surface)));
     border-color: color-mix(in srgb, var(--qb-text) 15%, var(--qb-border));
     box-shadow: inset 0 1px 0 rgb(255 255 255 / .04), 0 1px 2px rgb(0 0 0 / .08);
+    transition: border-color var(--t-interactive, 150ms ease-in-out), box-shadow var(--t-interactive, 150ms ease-in-out), background-color var(--t-interactive, 150ms ease-in-out);
   }
   .qbs-field-input:hover { border-color: color-mix(in srgb, var(--qb-text) 28%, var(--qb-border)); }
+  .qbs-field-input:focus:not(:focus-visible) { outline: none; }
   .qbs-field-input:focus {
-    outline: none;
     border-color: var(--qb-accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--qb-accent) 24%, transparent);
   }
@@ -442,8 +443,8 @@ async function deactivateLicense() {
   /* macOS pill switch */
   .qbs-switch { background: color-mix(in srgb, var(--qb-text) 18%, var(--qb-surface-muted)); border: 1px solid var(--qb-border); }
   .qbs-switch[aria-checked="true"] { background: var(--qb-accent-fill); border-color: var(--qb-accent-fill); }
-  .qbs-switch-thumb { transform: translateX(0); box-shadow: 0 1px 3px rgb(0 0 0 / .28); }
-  .qbs-switch[aria-checked="true"] .qbs-switch-thumb { transform: translateX(18px); }
+  .qbs-switch-thumb { translate: 0 0; box-shadow: 0 1px 3px rgb(0 0 0 / .28); }
+  .qbs-switch[aria-checked="true"] .qbs-switch-thumb { translate: 18px 0; }
 
   /* Miniature macOS window & grid density thumbnails (strictly rgb/var, zero hex) */
   .qbs-mini-win { height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid rgb(128 128 140 / .24); display: flex; }
@@ -477,9 +478,18 @@ async function deactivateLicense() {
     .qbs-nav-group { display: flex; gap: 4px; margin: 0; }
     .qbs-nav-item { width: auto; flex: none; }
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .qbs-switch-thumb { transition: translate var(--t-interactive, 150ms ease-in-out); }
+    .qbs-nav-item:active:not(:disabled),
+    .qbs-card-interactive:active:not(:disabled),
+    .qbs-btn-primary:active:not(:disabled),
+    .qbs-btn-secondary:active:not(:disabled),
+    .qbs-btn-danger:active:not(:disabled) { scale: 0.985; }
+    .qbs-chip-btn:active:not(:disabled),
+    .qbs-btn-ghost:active:not(:disabled) { scale: 0.97; }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .qbs-shell * { transition: none !important; }
-    .qbs-shell button:active { transform: none !important; }
+    .qbs-switch-thumb { transition: none; }
   }
 </style>
 
@@ -498,12 +508,12 @@ async function deactivateLicense() {
 
     <div class="qbs-nav-group grid gap-0.5 mb-3.5">
       <span class="qbs-hide-mobile px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Workspace</span>
-      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'general' ? 'page' : 'false'" @click="selectSection('general')">
-        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-settings-02 w-3.5 h-3.5"></span></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-colors duration-150 ease-in-out" :aria-current="section() === 'general' ? 'page' : 'false'" @click="selectSection('general')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-settings-02 w-3.5 h-3.5"></span></span>
         <span class="flex-1 min-w-0 truncate">General</span>
       </button>
-      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'ai' ? 'page' : 'false'" @click="selectSection('ai')">
-        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-ai-chat-02 w-3.5 h-3.5"></span></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-colors duration-150 ease-in-out" :aria-current="section() === 'ai' ? 'page' : 'false'" @click="selectSection('ai')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-ai-chat-02 w-3.5 h-3.5"></span></span>
         <span class="flex-1 min-w-0 truncate">AI Assistant</span>
         <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-5 px-2 rounded-full border border-transparent bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :data-tone="(configuredKeys().anthropic || configuredKeys().openai || values().aiProvider === 'ollama') ? 'ok' : ''" :text="providerBadgeLabel()"></span>
       </button>
@@ -511,13 +521,13 @@ async function deactivateLicense() {
 
     <div class="qbs-nav-group grid gap-0.5 mb-3.5">
       <span class="qbs-hide-mobile px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Connectivity</span>
-      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'ssh' ? 'page' : 'false'" @click="selectSection('ssh')">
-        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-square-lock-02 w-3.5 h-3.5"></span></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-colors duration-150 ease-in-out" :aria-current="section() === 'ssh' ? 'page' : 'false'" @click="selectSection('ssh')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-square-lock-02 w-3.5 h-3.5"></span></span>
         <span class="flex-1 min-w-0 truncate">SSH Tunnels</span>
         <span :if="connectionsStore.sshProfiles().length" class="qbs-pill inline-flex items-center shrink-0 h-5 px-2 rounded-full bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :text="String(connectionsStore.sshProfiles().length)"></span>
       </button>
-      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'mcp' ? 'page' : 'false'" @click="selectSection('mcp')">
-        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-plug-socket w-3.5 h-3.5"></span></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-colors duration-150 ease-in-out" :aria-current="section() === 'mcp' ? 'page' : 'false'" @click="selectSection('mcp')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-plug-socket w-3.5 h-3.5"></span></span>
         <span class="flex-1 min-w-0 truncate">MCP Server</span>
         <span class="qbs-pill inline-flex items-center gap-1.5 shrink-0 h-5 px-2 rounded-full border border-transparent bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :data-tone="values().mcpEnabled ? 'ok' : ''">
           <span class="qbs-dot" :data-on="values().mcpEnabled ? 'true' : 'false'" aria-hidden="true"></span>
@@ -528,13 +538,13 @@ async function deactivateLicense() {
 
     <div class="qbs-nav-group grid gap-0.5 mb-3.5">
       <span class="qbs-hide-mobile px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Application</span>
-      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'license' ? 'page' : 'false'" @click="selectSection('license')">
-        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-key-01 w-3.5 h-3.5"></span></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-colors duration-150 ease-in-out" :aria-current="section() === 'license' ? 'page' : 'false'" @click="selectSection('license')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-key-01 w-3.5 h-3.5"></span></span>
         <span class="flex-1 min-w-0 truncate">License</span>
         <span class="qbs-pill inline-flex items-center shrink-0 h-5 px-2 rounded-full border border-transparent bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]" :data-tone="activePlanSlug() === 'free' ? '' : 'accent'" :text="activePlanSlug() === 'lifetime' ? 'Lifetime' : activePlanSlug() === 'standard' ? 'Pro' : 'Free'"></span>
       </button>
-      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-current="section() === 'updates' ? 'page' : 'false'" @click="selectSection('updates')">
-        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-download-04 w-3.5 h-3.5"></span></span>
+      <button type="button" class="qbs-nav-item flex items-center gap-2.5 w-full h-9 px-2.5 rounded-lg text-[13px] font-medium text-left transition-colors duration-150 ease-in-out" :aria-current="section() === 'updates' ? 'page' : 'false'" @click="selectSection('updates')">
+        <span class="qbs-nav-ico inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-md transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-download-04 w-3.5 h-3.5"></span></span>
         <span class="flex-1 min-w-0 truncate">Updates</span>
         <span class="inline-flex items-center shrink-0 h-5 px-2 rounded-full bg-[var(--qb-surface-muted)] text-[10.5px] font-medium text-[var(--qb-muted)]">0.1.1</span>
       </button>
@@ -567,7 +577,7 @@ async function deactivateLicense() {
           <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Appearance</h3>
           <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm p-5">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" role="group" aria-label="Appearance">
-              <button :for="item in looks" :key="item.id" type="button" class="qbs-card-interactive grid gap-2.5 p-3 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-pressed="values().appearance === item.id ? 'true' : 'false'" @click="preferencesStore.change({ appearance: item.id })">
+              <button :for="item in looks" :key="item.id" type="button" class="qbs-card-interactive grid gap-2.5 p-3 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-left transition-colors duration-150 ease-in-out" :aria-pressed="values().appearance === item.id ? 'true' : 'false'" @click="preferencesStore.change({ appearance: item.id })">
                 <div class="qbs-mini-win" :data-mode="item.id" aria-hidden="true">
                   <div class="qbs-mini-side">
                     <div class="qbs-mini-dots"><i></i><i></i><i></i></div>
@@ -586,7 +596,7 @@ async function deactivateLicense() {
                     <strong class="block text-[13px] font-semibold" :text="item.label"></strong>
                     <small class="block text-[11.5px] text-[var(--qb-muted)]" :text="item.hint"></small>
                   </div>
-                  <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
+                  <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
                 </div>
               </button>
             </div>
@@ -597,7 +607,7 @@ async function deactivateLicense() {
           <h3 class="px-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--qb-muted)]">Table Grid Density</h3>
           <div class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm p-5">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3" role="group" aria-label="Row height">
-              <button :for="item in heights" :key="item.px" type="button" class="qbs-card-interactive grid gap-2.5 p-3 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-left transition-all duration-150 ease-in-out active:scale-[0.98]" :aria-pressed="values().rowHeight === item.px ? 'true' : 'false'" @click="preferencesStore.change({ rowHeight: item.px })">
+              <button :for="item in heights" :key="item.px" type="button" class="qbs-card-interactive grid gap-2.5 p-3 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-left transition-colors duration-150 ease-in-out" :aria-pressed="values().rowHeight === item.px ? 'true' : 'false'" @click="preferencesStore.change({ rowHeight: item.px })">
                 <div class="qbs-density-preview flex flex-col justify-center h-12 px-2.5 py-2 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)]" :data-px="String(item.px)" aria-hidden="true">
                   <div class="flex items-center gap-1.5"><span class="qbs-density-bar qbs-density-bar-key"></span><span class="qbs-density-bar flex-1"></span><span class="qbs-density-bar w-6"></span></div>
                   <div class="flex items-center gap-1.5"><span class="qbs-density-bar qbs-density-bar-key"></span><span class="qbs-density-bar flex-1"></span><span class="qbs-density-bar w-6"></span></div>
@@ -608,7 +618,7 @@ async function deactivateLicense() {
                     <strong class="block text-[13px] font-semibold" :text="item.label + ' (' + item.px + 'px)'"></strong>
                     <small class="block text-[11.5px] text-[var(--qb-muted)]" :text="item.hint"></small>
                   </div>
-                  <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
+                  <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
                 </div>
               </button>
             </div>
@@ -627,9 +637,9 @@ async function deactivateLicense() {
                 <div class="flex items-center gap-3 shrink-0">
                   <input class="qbs-range" type="range" min="10" max="24" aria-label="Editor text size" :value="values().editorSize" @input="preferencesStore.change({ editorSize: Number($event.target.value) })">
                   <div class="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]">
-                    <button type="button" class="qbs-btn-ghost inline-flex items-center justify-center w-7 h-7 rounded-md text-sm font-semibold transition-all duration-150 ease-in-out active:scale-[0.95] disabled:opacity-50" aria-label="Decrease editor text size" :disabled="values().editorSize <= 10" @click="adjustEditorSize(-1)">-</button>
+                    <button type="button" class="qbs-btn-ghost inline-flex items-center justify-center w-7 h-7 rounded-md text-sm font-semibold transition-colors duration-150 ease-in-out disabled:opacity-50" aria-label="Decrease editor text size" :disabled="values().editorSize <= 10" @click="adjustEditorSize(-1)">-</button>
                     <span class="min-w-11 text-center font-mono text-xs font-medium" :text="values().editorSize + 'px'"></span>
-                    <button type="button" class="qbs-btn-ghost inline-flex items-center justify-center w-7 h-7 rounded-md text-sm font-semibold transition-all duration-150 ease-in-out active:scale-[0.95] disabled:opacity-50" aria-label="Increase editor text size" :disabled="values().editorSize >= 24" @click="adjustEditorSize(1)">+</button>
+                    <button type="button" class="qbs-btn-ghost inline-flex items-center justify-center w-7 h-7 rounded-md text-sm font-semibold transition-colors duration-150 ease-in-out disabled:opacity-50" aria-label="Increase editor text size" :disabled="values().editorSize >= 24" @click="adjustEditorSize(1)">+</button>
                   </div>
                 </div>
               </div>
@@ -642,8 +652,8 @@ async function deactivateLicense() {
                 <strong class="block text-[13.5px] font-medium">Suggest names while typing</strong>
                 <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Offer table, column, and SQL keyword completions inside query tabs.</small>
               </div>
-              <button type="button" role="switch" class="qbs-switch relative shrink-0 w-11 h-6 rounded-full transition-all duration-150 ease-in-out" aria-label="Suggest names while typing" :aria-checked="values().completion ? 'true' : 'false'" @click="preferencesStore.change({ completion: !values().completion })">
-                <span class="qbs-switch-thumb absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-[var(--qb-accent-text)] transition-all duration-150 ease-in-out" style="width: 18px; height: 18px" aria-hidden="true"></span>
+              <button type="button" role="switch" class="qbs-switch relative shrink-0 w-11 h-6 rounded-full transition-colors duration-150 ease-in-out" aria-label="Suggest names while typing" :aria-checked="values().completion ? 'true' : 'false'" @click="preferencesStore.change({ completion: !values().completion })">
+                <span class="qbs-switch-thumb absolute top-0.5 left-0.5 w-4.5 h-4.5 rounded-full bg-[var(--qb-accent-text)]" style="width: 18px; height: 18px" aria-hidden="true"></span>
               </button>
             </div>
 
@@ -653,7 +663,7 @@ async function deactivateLicense() {
                 <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Protects memory when running open-ended SELECT queries without a LIMIT clause.</small>
               </div>
               <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Rows a query shows at most">
-                <button :for="lim in limits" :key="lim.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="values().queryLimit === lim.value ? 'true' : 'false'" @click="preferencesStore.change({ queryLimit: lim.value })" :text="lim.label"></button>
+                <button :for="lim in limits" :key="lim.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="values().queryLimit === lim.value ? 'true' : 'false'" @click="preferencesStore.change({ queryLimit: lim.value })" :text="lim.label"></button>
               </div>
             </div>
 
@@ -663,7 +673,7 @@ async function deactivateLicense() {
                 <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Automatically return unlocked production connections to read-only after inactivity.</small>
               </div>
               <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Auto-relock production connections">
-                <button :for="opt in relockOptions" :key="opt.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="values().prodRelockMinutes === opt.value ? 'true' : 'false'" @click="preferencesStore.change({ prodRelockMinutes: opt.value })" :text="opt.label"></button>
+                <button :for="opt in relockOptions" :key="opt.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="values().prodRelockMinutes === opt.value ? 'true' : 'false'" @click="preferencesStore.change({ prodRelockMinutes: opt.value })" :text="opt.label"></button>
               </div>
             </div>
           </div>
@@ -692,13 +702,13 @@ async function deactivateLicense() {
             <span class="text-xs text-[var(--qb-muted)]">Choose which engine powers the Assistant drawer</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="group" aria-label="Default AI provider">
-            <button :for="prov in aiProviders" :key="prov.id" type="button" class="qbs-card-interactive flex flex-col gap-3 p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm text-left transition-all duration-150 ease-in-out active:scale-[0.99]" :aria-pressed="values().aiProvider === prov.id ? 'true' : 'false'" @click="selectAiProvider(prov.id)">
+            <button :for="prov in aiProviders" :key="prov.id" type="button" class="qbs-card-interactive flex flex-col gap-3 p-4 rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm text-left transition-colors duration-150 ease-in-out" :aria-pressed="values().aiProvider === prov.id ? 'true' : 'false'" @click="selectAiProvider(prov.id)">
               <div class="flex items-center gap-3 w-full">
-                <span class="qbs-provider-ico inline-flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-[var(--qb-surface-muted)] text-[var(--qb-muted)] transition-all duration-150 ease-in-out" aria-hidden="true">
+                <span class="qbs-provider-ico inline-flex items-center justify-center shrink-0 w-9 h-9 rounded-lg bg-[var(--qb-surface-muted)] text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" aria-hidden="true">
                   <span :class="prov.icon + ' w-4.5 h-4.5'" style="width: 18px; height: 18px"></span>
                 </span>
                 <span class="flex-1 text-[13.5px] font-semibold text-[var(--qb-text)]" :text="prov.name"></span>
-                <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-all duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
+                <span class="qbs-check-ring inline-flex items-center justify-center shrink-0 w-5 h-5 rounded-full transition-colors duration-150 ease-in-out" aria-hidden="true"><span class="i-hugeicons-tick-02 w-3 h-3"></span></span>
               </div>
               <p class="m-0 text-xs text-[var(--qb-muted)] leading-relaxed" :text="prov.desc"></p>
               <div class="mt-auto pt-0.5 flex items-center">
@@ -727,13 +737,13 @@ async function deactivateLicense() {
                   <p class="mt-1 text-xs text-[var(--qb-muted)] leading-relaxed">Leave blank to use the recommended model for your selected provider.</p>
                 </div>
                 <div class="min-w-0">
-                  <input id="qbs-ai-model" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" :value="values().aiModel" :placeholder="activeModelPlaceholder()" @change="preferencesStore.change({ aiModel: $event.target.value })">
+                  <input id="qbs-ai-model" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" :value="values().aiModel" :placeholder="activeModelPlaceholder()" @change="preferencesStore.change({ aiModel: $event.target.value })">
                 </div>
               </div>
               <div :if="activeModelSuggestions().length" class="flex flex-wrap items-center gap-2 pt-0.5">
                 <span class="text-[11.5px] text-[var(--qb-muted)]">Quick pick:</span>
-                <button type="button" class="qbs-chip-btn inline-flex items-center h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-pressed="!values().aiModel ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: '' })">Auto default</button>
-                <button :for="preset in activeModelSuggestions()" :key="preset" type="button" class="qbs-chip-btn inline-flex items-center h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] font-mono text-[11.5px] text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-pressed="values().aiModel === preset ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: preset })" :text="preset"></button>
+                <button type="button" class="qbs-chip-btn inline-flex items-center h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="!values().aiModel ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: '' })">Auto default</button>
+                <button :for="preset in activeModelSuggestions()" :key="preset" type="button" class="qbs-chip-btn inline-flex items-center h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] font-mono text-[11.5px] text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="values().aiModel === preset ? 'true' : 'false'" @click="preferencesStore.change({ aiModel: preset })" :text="preset"></button>
               </div>
             </div>
 
@@ -743,7 +753,7 @@ async function deactivateLicense() {
                 <p class="mt-1 text-xs text-[var(--qb-muted)] leading-relaxed">Strictly limited to localhost / 127.0.0.1 to prevent accidental remote leakage.</p>
               </div>
               <div class="min-w-0">
-                <input id="qbs-ollama-url" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" :value="values().ollamaUrl" placeholder="http://127.0.0.1:11434" @change="preferencesStore.change({ ollamaUrl: $event.target.value })">
+                <input id="qbs-ollama-url" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" :value="values().ollamaUrl" placeholder="http://127.0.0.1:11434" @change="preferencesStore.change({ ollamaUrl: $event.target.value })">
               </div>
             </div>
           </div>
@@ -771,16 +781,16 @@ async function deactivateLicense() {
                   <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Choose which provider secret to store or rotate in macOS Keychain.</small>
                 </div>
                 <div class="inline-flex items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Keychain provider">
-                  <button type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="aiProvider() === 'anthropic' ? 'true' : 'false'" @click="aiProvider.set('anthropic')">Anthropic</button>
-                  <button type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="aiProvider() === 'openai' ? 'true' : 'false'" @click="aiProvider.set('openai')">OpenAI</button>
+                  <button type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="aiProvider() === 'anthropic' ? 'true' : 'false'" @click="aiProvider.set('anthropic')">Anthropic</button>
+                  <button type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="aiProvider() === 'openai' ? 'true' : 'false'" @click="aiProvider.set('openai')">OpenAI</button>
                 </div>
               </div>
 
               <div class="space-y-2">
                 <label for="qbs-ai-key" class="block text-[13px] font-medium text-[var(--qb-text)]" :text="(aiProvider() === 'anthropic' ? 'Anthropic' : 'OpenAI') + ' API key'"></label>
                 <div class="flex items-center gap-2">
-                  <input id="qbs-ai-key" class="qbs-field-input flex-1 min-w-0 h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" :type="showAiKey() ? 'text' : 'password'" x-model="aiKey" autocomplete="new-password" :placeholder="aiProvider() === 'anthropic' ? 'sk-ant-api03-...' : 'sk-proj-...'">
-                  <button type="button" class="qbs-btn-secondary inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-label="showAiKey() ? 'Hide API key' : 'Show API key'" :title="showAiKey() ? 'Hide' : 'Show'" @click="showAiKey.set(!showAiKey())">
+                  <input id="qbs-ai-key" class="qbs-field-input flex-1 min-w-0 h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" :type="showAiKey() ? 'text' : 'password'" x-model="aiKey" autocomplete="new-password" :placeholder="aiProvider() === 'anthropic' ? 'sk-ant-api03-...' : 'sk-proj-...'">
+                  <button type="button" class="qbs-btn-secondary inline-flex items-center justify-center shrink-0 w-10 h-10 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-label="showAiKey() ? 'Hide API key' : 'Show API key'" :title="showAiKey() ? 'Hide' : 'Show'" @click="showAiKey.set(!showAiKey())">
                     <span :class="(showAiKey() ? 'i-hugeicons-view-off' : 'i-hugeicons-view') + ' w-4 h-4'" aria-hidden="true"></span>
                   </button>
                 </div>
@@ -803,8 +813,8 @@ async function deactivateLicense() {
                 <span>Encrypted by your OS keychain. Never written to SQLite.</span>
               </span>
               <div class="inline-flex items-center gap-2.5 ml-auto">
-                <button :if="(aiProvider() === 'anthropic' && configuredKeys().anthropic) || (aiProvider() === 'openai' && configuredKeys().openai)" type="button" class="qbs-btn-danger inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border text-[13px] font-medium transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="savingKey()" @click="clearSelectedAiKey()">Remove Key</button>
-                <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="savingKey() || !aiKey().trim()">
+                <button :if="(aiProvider() === 'anthropic' && configuredKeys().anthropic) || (aiProvider() === 'openai' && configuredKeys().openai)" type="button" class="qbs-btn-danger inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border text-[13px] font-medium transition-colors duration-150 ease-in-out disabled:opacity-50" :disabled="savingKey()" @click="clearSelectedAiKey()">Remove Key</button>
+                <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-colors duration-150 ease-in-out disabled:opacity-50" :disabled="savingKey() || !aiKey().trim()">
                   <span class="i-hugeicons-key-01 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                   <span :text="savingKey() ? 'Saving…' : 'Save to Keychain'"></span>
                 </button>
@@ -864,10 +874,10 @@ async function deactivateLicense() {
                 <code class="block mt-0.5 font-mono text-xs text-[var(--qb-muted)] truncate select-text" :text="prof.user + '@' + prof.host + ':' + prof.port + (prof.jump_host ? ' via ' + prof.jump_host : '')"></code>
               </div>
               <span class="inline-flex items-center shrink-0 h-6 px-2.5 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-[11px] font-medium text-[var(--qb-muted)]" :text="prof.auth === 'agent' ? 'SSH Agent' : prof.auth === 'key' ? 'Identity Key' : 'Password'"></span>
-              <button :if="confirmDeleteSsh() !== prof.uuid" type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmDeleteSsh.set(prof.uuid)">Delete</button>
+              <button :if="confirmDeleteSsh() !== prof.uuid" type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" @click="confirmDeleteSsh.set(prof.uuid)">Delete</button>
               <div :if="confirmDeleteSsh() === prof.uuid" class="inline-flex items-center gap-1.5">
-                <button type="button" class="qbs-btn-danger inline-flex items-center h-8 px-3 rounded-lg border text-xs font-medium transition-all duration-150 ease-in-out" @click="deleteSshProfile(prof.uuid)">Confirm</button>
-                <button type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmDeleteSsh.set('')">Cancel</button>
+                <button type="button" class="qbs-btn-danger inline-flex items-center h-8 px-3 rounded-lg border text-xs font-medium transition-colors duration-150 ease-in-out" @click="deleteSshProfile(prof.uuid)">Confirm</button>
+                <button type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" @click="confirmDeleteSsh.set('')">Cancel</button>
               </div>
             </div>
           </div>
@@ -880,29 +890,29 @@ async function deactivateLicense() {
               <div class="grid grid-cols-1 sm:grid-cols-6 gap-4">
                 <label class="sm:col-span-2 grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Profile label</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshName" placeholder="Production bastion">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="sshName" placeholder="Production bastion">
                 </label>
                 <label class="sm:col-span-3 grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Bastion host</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshHost" placeholder="bastion.example.com">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="sshHost" placeholder="bastion.example.com">
                 </label>
                 <label class="sm:col-span-1 grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Port</span>
-                  <input class="qbs-field-input w-full h-10 px-3 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" inputmode="numeric" x-model="sshPort" placeholder="22">
+                  <input class="qbs-field-input w-full h-10 px-3 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" inputmode="numeric" x-model="sshPort" placeholder="22">
                 </label>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                 <label class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">SSH user</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshUser" placeholder="deploy">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="sshUser" placeholder="deploy">
                 </label>
                 <div class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Authentication method</span>
                   <div class="inline-flex items-center gap-1 h-10 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="SSH authentication">
-                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-all duration-150 ease-in-out" :aria-pressed="sshAuth() === 'agent' ? 'true' : 'false'" @click="sshAuth.set('agent')">SSH Agent</button>
-                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-all duration-150 ease-in-out" :aria-pressed="sshAuth() === 'key' ? 'true' : 'false'" @click="sshAuth.set('key')">Identity Key</button>
-                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-all duration-150 ease-in-out" :aria-pressed="sshAuth() === 'password' ? 'true' : 'false'" @click="sshAuth.set('password')">Password</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-colors duration-150 ease-in-out" :aria-pressed="sshAuth() === 'agent' ? 'true' : 'false'" @click="sshAuth.set('agent')">SSH Agent</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-colors duration-150 ease-in-out" :aria-pressed="sshAuth() === 'key' ? 'true' : 'false'" @click="sshAuth.set('key')">Identity Key</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-2.5 rounded-md text-xs font-medium text-[var(--qb-muted)] whitespace-nowrap transition-colors duration-150 ease-in-out" :aria-pressed="sshAuth() === 'password' ? 'true' : 'false'" @click="sshAuth.set('password')">Password</button>
                   </div>
                 </div>
               </div>
@@ -910,21 +920,21 @@ async function deactivateLicense() {
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <label class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Identity file</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshIdentity" placeholder="~/.ssh/id_ed25519">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="sshIdentity" placeholder="~/.ssh/id_ed25519">
                 </label>
                 <label class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Jump host</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshJump" placeholder="jump.internal">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="sshJump" placeholder="jump.internal">
                 </label>
                 <label class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Host key SHA256</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="sshFingerprint" placeholder="SHA256:...">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="sshFingerprint" placeholder="SHA256:...">
                 </label>
               </div>
 
               <label class="grid gap-2 min-w-0">
                 <span class="text-[13px] font-medium text-[var(--qb-text)]">Password or key passphrase <span class="font-normal text-[var(--qb-muted)]">(optional)</span></span>
-                <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="password" x-model="sshSecret" autocomplete="new-password" placeholder="Leave blank when using SSH Agent">
+                <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text" type="password" x-model="sshSecret" autocomplete="new-password" placeholder="Leave blank when using SSH Agent">
               </label>
             </div>
 
@@ -933,7 +943,7 @@ async function deactivateLicense() {
                 <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                 <span>Secrets are stored in your OS keychain and passed via SSH_ASKPASS.</span>
               </span>
-              <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="!sshHost().trim() || !sshUser().trim()">
+              <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-colors duration-150 ease-in-out disabled:opacity-50" :disabled="!sshHost().trim() || !sshUser().trim()">
                 <span class="i-hugeicons-add-01 w-4 h-4 shrink-0" aria-hidden="true"></span>
                 <span>Save SSH Profile</span>
               </button>
@@ -966,8 +976,8 @@ async function deactivateLicense() {
                 <strong class="block text-[13.5px] font-medium">Enable local MCP server</strong>
                 <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Listens strictly on loopback. Each database must also opt in via Connection Settings.</small>
               </div>
-              <button type="button" role="switch" class="qbs-switch relative shrink-0 w-11 h-6 rounded-full transition-all duration-150 ease-in-out" aria-label="Enable local MCP server" :aria-checked="values().mcpEnabled ? 'true' : 'false'" @click="preferencesStore.change({ mcpEnabled: !values().mcpEnabled })">
-                <span class="qbs-switch-thumb absolute top-0.5 left-0.5 rounded-full bg-[var(--qb-accent-text)] transition-all duration-150 ease-in-out" style="width: 18px; height: 18px" aria-hidden="true"></span>
+              <button type="button" role="switch" class="qbs-switch relative shrink-0 w-11 h-6 rounded-full transition-colors duration-150 ease-in-out" aria-label="Enable local MCP server" :aria-checked="values().mcpEnabled ? 'true' : 'false'" @click="preferencesStore.change({ mcpEnabled: !values().mcpEnabled })">
+                <span class="qbs-switch-thumb absolute top-0.5 left-0.5 rounded-full bg-[var(--qb-accent-text)]" style="width: 18px; height: 18px" aria-hidden="true"></span>
               </button>
             </div>
             <div class="p-5 space-y-3">
@@ -978,11 +988,11 @@ async function deactivateLicense() {
               <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)]">
                 <code class="font-mono text-xs text-[var(--qb-text)] select-text break-all" :text="endpointUrl"></code>
                 <div class="inline-flex items-center gap-2 shrink-0">
-                  <button type="button" class="qbs-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-all duration-150 ease-in-out active:scale-[0.98]" @click="copyMcpEndpoint()">
+                  <button type="button" class="qbs-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-colors duration-150 ease-in-out" @click="copyMcpEndpoint()">
                     <span class="i-hugeicons-copy-01 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                     <span>Copy URL</span>
                   </button>
-                  <button type="button" class="qbs-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-all duration-150 ease-in-out active:scale-[0.98]" @click="copyMcpConfig()">
+                  <button type="button" class="qbs-btn-secondary inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-colors duration-150 ease-in-out" @click="copyMcpConfig()">
                     <span class="i-hugeicons-terminal w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                     <span>Copy JSON</span>
                   </button>
@@ -1004,11 +1014,11 @@ async function deactivateLicense() {
               <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Only its SHA-256 hash is stored, so this plaintext secret will not be shown again.</small>
             </div>
             <div class="inline-flex items-center gap-2">
-              <button type="button" class="qbs-btn-primary inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-xs font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98]" @click="copyNewToken()">
+              <button type="button" class="qbs-btn-primary inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-xs font-medium shadow-sm transition-colors duration-150 ease-in-out" @click="copyNewToken()">
                 <span class="i-hugeicons-copy-01 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                 <span>Copy Token</span>
               </button>
-              <button type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-all duration-150 ease-in-out" @click="newPlaintext.set('')">Dismiss</button>
+              <button type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs font-medium transition-colors duration-150 ease-in-out" @click="newPlaintext.set('')">Dismiss</button>
             </div>
           </div>
           <div class="px-4 py-2.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)]">
@@ -1023,13 +1033,13 @@ async function deactivateLicense() {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                 <label class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Token label</span>
-                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="mcpName" placeholder="e.g. Claude Code (MacBook)">
+                  <input class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="mcpName" placeholder="e.g. Claude Code (MacBook)">
                 </label>
                 <div class="grid gap-2 min-w-0">
                   <span class="text-[13px] font-medium text-[var(--qb-text)]">Permission level</span>
                   <div class="inline-flex items-center gap-1 h-10 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="MCP token permission">
-                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-3 rounded-md text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="mcpPerm() === 'read' ? 'true' : 'false'" @click="mcpPerm.set('read')">Read only</button>
-                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-3 rounded-md text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="mcpPerm() === 'write' ? 'true' : 'false'" @click="mcpPerm.set('write')">Read &amp; Write</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-3 rounded-md text-xs font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="mcpPerm() === 'read' ? 'true' : 'false'" @click="mcpPerm.set('read')">Read only</button>
+                    <button type="button" class="qbs-seg-btn flex-1 h-8 px-3 rounded-md text-xs font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="mcpPerm() === 'write' ? 'true' : 'false'" @click="mcpPerm.set('write')">Read &amp; Write</button>
                   </div>
                 </div>
               </div>
@@ -1038,7 +1048,7 @@ async function deactivateLicense() {
                 <span class="block text-[13px] font-medium text-[var(--qb-text)]">Scope to connections <span class="font-normal text-xs text-[var(--qb-muted)]">(leave unselected for all MCP-enabled)</span></span>
                 <div class="p-3 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-canvas)] overflow-y-auto" style="max-height: 120px">
                   <div class="flex flex-wrap items-center gap-2">
-                    <button :for="conn in connectionsStore.list()" :key="conn.uuid" type="button" class="qbs-chip-btn inline-flex items-center gap-1.5 h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs text-[var(--qb-muted)] transition-all duration-150 ease-in-out active:scale-[0.97]" :aria-pressed="mcpScopedIds().includes(conn.uuid) ? 'true' : 'false'" @click="toggleScopeConnection(conn.uuid)">
+                    <button :for="conn in connectionsStore.list()" :key="conn.uuid" type="button" class="qbs-chip-btn inline-flex items-center gap-1.5 h-7 px-3 rounded-full border border-[var(--qb-border)] bg-[var(--qb-surface-muted)] text-xs text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" :aria-pressed="mcpScopedIds().includes(conn.uuid) ? 'true' : 'false'" @click="toggleScopeConnection(conn.uuid)">
                       <span :class="(mcpScopedIds().includes(conn.uuid) ? 'i-hugeicons-tick-02' : 'i-hugeicons-database') + ' w-3 h-3 shrink-0'" aria-hidden="true"></span>
                       <span :text="conn.name"></span>
                     </button>
@@ -1052,7 +1062,7 @@ async function deactivateLicense() {
                 <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
                 <span>Tokens are SHA-256 hashed and revocable at any time.</span>
               </span>
-              <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="!mcpName().trim()">
+              <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-colors duration-150 ease-in-out disabled:opacity-50" :disabled="!mcpName().trim()">
                 <span class="i-hugeicons-add-01 w-4 h-4 shrink-0" aria-hidden="true"></span>
                 <span>Create Token</span>
               </button>
@@ -1080,10 +1090,10 @@ async function deactivateLicense() {
                 <span class="qbs-dot" :data-on="!tok.revoked_at ? 'true' : 'false'" aria-hidden="true"></span>
                 <span :text="tok.revoked_at ? 'Revoked' : 'Active'"></span>
               </span>
-              <button :if="!tok.revoked_at && confirmRevokeUuid() !== tok.uuid" type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmRevokeUuid.set(tok.uuid)">Revoke</button>
+              <button :if="!tok.revoked_at && confirmRevokeUuid() !== tok.uuid" type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" @click="confirmRevokeUuid.set(tok.uuid)">Revoke</button>
               <div :if="!tok.revoked_at && confirmRevokeUuid() === tok.uuid" class="inline-flex items-center gap-1.5">
-                <button type="button" class="qbs-btn-danger inline-flex items-center h-8 px-3 rounded-lg border text-xs font-medium transition-all duration-150 ease-in-out" @click="revokeMcpToken(tok.uuid)">Confirm</button>
-                <button type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" @click="confirmRevokeUuid.set('')">Cancel</button>
+                <button type="button" class="qbs-btn-danger inline-flex items-center h-8 px-3 rounded-lg border text-xs font-medium transition-colors duration-150 ease-in-out" @click="revokeMcpToken(tok.uuid)">Confirm</button>
+                <button type="button" class="qbs-btn-ghost inline-flex items-center h-8 px-3 rounded-lg text-xs font-medium text-[var(--qb-muted)] transition-colors duration-150 ease-in-out" @click="confirmRevokeUuid.set('')">Cancel</button>
               </div>
             </div>
           </div>
@@ -1119,9 +1129,9 @@ async function deactivateLicense() {
           <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
             <span class="text-xs text-[var(--qb-muted)]">Signed offline grace supported when traveling without internet.</span>
             <div class="inline-flex items-center gap-2 ml-auto">
-              <button :if="!confirmDeactivate()" type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium transition-all duration-150 ease-in-out" @click="confirmDeactivate.set(true)">Deactivate Device…</button>
-              <button :if="confirmDeactivate()" type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium transition-all duration-150 ease-in-out" @click="confirmDeactivate.set(false)">Keep Active</button>
-              <button :if="confirmDeactivate()" type="button" class="qbs-btn-danger inline-flex items-center h-9 px-3.5 rounded-lg border text-xs font-medium transition-all duration-150 ease-in-out" @click="deactivateLicense()">Confirm Deactivate</button>
+              <button :if="!confirmDeactivate()" type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium transition-colors duration-150 ease-in-out" @click="confirmDeactivate.set(true)">Deactivate Device…</button>
+              <button :if="confirmDeactivate()" type="button" class="qbs-btn-secondary inline-flex items-center h-9 px-3.5 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface)] text-xs font-medium transition-colors duration-150 ease-in-out" @click="confirmDeactivate.set(false)">Keep Active</button>
+              <button :if="confirmDeactivate()" type="button" class="qbs-btn-danger inline-flex items-center h-9 px-3.5 rounded-lg border text-xs font-medium transition-colors duration-150 ease-in-out" @click="deactivateLicense()">Confirm Deactivate</button>
             </div>
           </div>
         </div>
@@ -1129,7 +1139,7 @@ async function deactivateLicense() {
         <form :if="!license()?.active" class="rounded-xl border border-[var(--qb-border)] bg-[var(--qb-surface)] shadow-sm overflow-hidden" @submit.prevent="activateLicense()">
           <div class="p-6 space-y-2">
             <label for="qbs-license-key" class="block text-[13px] font-medium text-[var(--qb-text)]">License key</label>
-            <input id="qbs-license-key" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text transition-all duration-150 ease-in-out" type="text" x-model="licenseKey" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
+            <input id="qbs-license-key" class="qbs-field-input w-full h-10 px-3.5 py-2 rounded-lg border font-mono text-[13px] text-[var(--qb-text)] select-text" type="text" x-model="licenseKey" placeholder="QBPRO-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false">
             <p class="m-0 text-xs text-[var(--qb-muted)]">Enter a Pro (`QBPRO-...`) or Lifetime (`QBLIFE-...`) key from your purchase email.</p>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-[var(--qb-surface-muted)] border-t border-[var(--qb-border)]">
@@ -1137,7 +1147,7 @@ async function deactivateLicense() {
               <span class="i-hugeicons-square-lock-02 w-3.5 h-3.5 shrink-0" aria-hidden="true"></span>
               <span>Works offline after activation. Stored in this computer's keychain.</span>
             </span>
-            <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="!licenseKey().trim()">
+            <button type="submit" class="qbs-btn-primary inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-colors duration-150 ease-in-out disabled:opacity-50" :disabled="!licenseKey().trim()">
               <span class="i-hugeicons-checkmark-badge-01 w-4 h-4 shrink-0" aria-hidden="true"></span>
               <span>Activate License</span>
             </button>
@@ -1207,7 +1217,7 @@ async function deactivateLicense() {
               <strong class="block text-base font-semibold tracking-tight">QueryBird</strong>
               <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Version 0.1.1 · Stacks &amp; Craft Native Runtime</small>
             </div>
-            <button :if="inNativeApp" type="button" class="qbs-btn-primary inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-all duration-150 ease-in-out active:scale-[0.98] disabled:opacity-50" :disabled="checkingUpdates()" @click="checkUpdatesNow()">
+            <button :if="inNativeApp" type="button" class="qbs-btn-primary inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[var(--qb-accent-fill)] text-[var(--qb-accent-text)] text-[13px] font-medium shadow-sm transition-colors duration-150 ease-in-out disabled:opacity-50" :disabled="checkingUpdates()" @click="checkUpdatesNow()">
               <span class="i-hugeicons-refresh w-4 h-4 shrink-0" aria-hidden="true"></span>
               <span :text="checkingUpdates() ? 'Checking…' : 'Check for Updates'"></span>
             </button>
