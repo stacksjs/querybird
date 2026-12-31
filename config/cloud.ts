@@ -116,7 +116,11 @@ export const tsCloud: TsCloudConfig = {
       start: 'bun --smol node_modules/@stacksjs/actions/dist/serve/api.js',
       port: apiPort,
       healthCheck: { path: '/api/health' },
-      preStart: ['bun install --frozen-lockfile'],
+      preStart: [
+        'bun install --frozen-lockfile',
+        `mkdir -p ${data}/db-snapshot ${data}/storage/app`,
+        'bun node_modules/@stacksjs/buddy/dist/cli.js migrate --no-generate',
+      ],
       exclude,
       env: {
         ...runtime,
@@ -156,6 +160,18 @@ export const tsCloud: TsCloudConfig = {
   },
 }
 
-const config: CloudConfig = {}
+const config: CloudConfig = {
+  // Keep macOS signing and App Store Connect keys encrypted in .env.production
+  // for release CI and coworkers while stripping them from the live web server.
+  deployOnlyEnv: {
+    keys: [
+      'APPLE_APPLICATION_CERTIFICATE',
+      'APPLE_CERTIFICATE_PASSWORD',
+      'APP_STORE_CONNECT_API_KEY_ID',
+      'APP_STORE_CONNECT_ISSUER_ID',
+      'APP_STORE_CONNECT_PRIVATE_KEY',
+    ],
+  },
+}
 
 export default config
