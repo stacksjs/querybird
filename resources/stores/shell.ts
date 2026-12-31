@@ -24,7 +24,7 @@ export interface InspectedRow {
     readonlyReason?: string
   }
 }
-export type DialogName = 'connection' | 'settings' | 'save-query' | 'review' | 'import' | ''
+export type DialogName = 'connection' | 'settings' | 'save-query' | 'review' | 'import' | 'create-table' | 'shortcuts' | ''
 /** A line of a menu. One without `run` only shows something, or opens its `children`. */
 export type MenuEntry = NativeMenuEntry
 

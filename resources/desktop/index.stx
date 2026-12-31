@@ -535,6 +535,7 @@ function pin(id, pinned) {
     <QbSaveQueryDialog />
     <QbReviewDialog />
     <QbImportDialog />
+    <QbCreateTableDialog />
     <ContextMenu id="qb-menu" label="Menu" @select="shellStore.pick($event.id)"><span></span></ContextMenu>
   </body>
 </html>

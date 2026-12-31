@@ -1,4 +1,5 @@
 <script client>
+import { tableDdlSql } from '../../../app/QueryBird/sql/structure'
 import { agent } from '../../functions/agent-client'
 import { copyText, haptic } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
@@ -9,6 +10,13 @@ const table = derived(() => {
   return tab?.kind === 'structure' ? workspaceStore.tableOf(tab.target) : undefined
 }, { equals: Object.is })
 const tableModel = derived(() => table() ? workspaceStore.modelOf(table().name) : undefined, { equals: Object.is })
+const tableDdl = derived(() => {
+  const current = table()
+  if (!current)
+    return ''
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  return tableDdlSql(current, dialect)
+}, { equals: Object.is })
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly', { equals: Object.is })
 const modelMigration = state(null)
 
@@ -317,5 +325,14 @@ function dropIndex(name) {
         </tr>
       </tbody>
     </table>
+
+    <div class="qb-field-head">
+      <h3>Table DDL (SQL)</h3>
+      <span class="qb-field-actions">
+        <button type="button" class="qb-quiet" @click="copyProposedSql(tableDdl())">Copy DDL</button>
+        <button type="button" class="qb-quiet" @click="workspaceStore.newQuery(tableDdl(), table().name + ' DDL')">Open in Query</button>
+      </span>
+    </div>
+    <pre class="qb-sql-preview" :text="tableDdl()"></pre>
   </div>
 </section>

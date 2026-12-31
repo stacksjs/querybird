@@ -110,6 +110,7 @@ export function shellCommands(): Command[] {
     { id: 'window.new', title: 'New Window', menu: 'File', shortcut: 'cmd+shift+n', run: () => void openNewWindow() },
     { id: 'file.open', title: 'Open Database File…', menu: 'File', shortcut: 'cmd+o', run: () => void openDatabaseFile() },
     { id: 'query.new', title: 'New Query', menu: 'File', shortcut: 'cmd+t', when: connected, run: () => connected() && workspaceStore.newQuery() },
+    { id: 'table.new', title: 'New Table…', menu: 'File', when: () => connected() && workspaceStore.connection()?.access_mode !== 'readonly' && workspaceStore.connection()?.engine !== 'redis' && workspaceStore.connection()?.engine !== 'dynamodb', run: () => shellStore.show('create-table') },
     { id: 'table.import', title: 'Import CSV or JSON…', menu: 'File', when: () => workspaceStore.activeTab()?.kind === 'table' && workspaceStore.connection()?.access_mode !== 'readonly', run: act('import') },
     { id: 'export', title: 'Export…', menu: 'File', shortcut: 'cmd+e', when: inTab, run: act('export') },
     {

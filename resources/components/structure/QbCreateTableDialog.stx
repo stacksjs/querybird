@@ -1,0 +1,172 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { copyText, haptic } from '../../functions/desktop-bridge'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('create-table-dialog')
+const tableName = state('')
+const schemaName = state('')
+const columns = state([])
+const previewSql = state('')
+const requiresConfirm = state(false)
+const confirmName = state('')
+const busy = state(false)
+const problem = state('')
+
+function defaultColumnsFor(dialect) {
+  const pkType = dialect === 'postgres' ? 'BIGINT' : dialect === 'sqlite' ? 'INTEGER' : 'BIGINT UNSIGNED'
+  const tsType = dialect === 'sqlite' ? 'TEXT' : 'TIMESTAMP'
+  return [
+    { id: 1, name: 'id', type: pkType, nullable: false, primaryKey: true, autoIncrement: true, defaultValue: '' },
+    { id: 2, name: 'name', type: dialect === 'sqlite' ? 'TEXT' : 'VARCHAR(255)', nullable: false, primaryKey: false, autoIncrement: false, defaultValue: '' },
+    { id: 3, name: 'created_at', type: tsType, nullable: false, primaryKey: false, autoIncrement: false, defaultValue: 'CURRENT_TIMESTAMP' },
+  ]
+}
+
+let nextColId = 4
+
+effect(() => {
+  const open = shellStore.dialog() === 'create-table'
+  peek(() => {
+    if (!open)
+      return dialog.current?.close()
+    const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+    batch(() => {
+      tableName.set('')
+      schemaName.set(workspaceStore.catalog()?.schema ?? '')
+      columns.set(defaultColumnsFor(dialect))
+      previewSql.set('')
+      requiresConfirm.set(workspaceStore.connection()?.environment === 'production')
+      confirmName.set('')
+      problem.set('')
+    })
+    if (!dialog.current?.open)
+      dialog.current?.showModal()
+  })
+})
+
+function addColumnRow() {
+  const dialect = workspaceStore.catalog()?.dialect ?? 'sqlite'
+  columns.set([...columns(), { id: ++nextColId, name: '', type: dialect === 'sqlite' ? 'TEXT' : 'VARCHAR(255)', nullable: true, primaryKey: false, autoIncrement: false, defaultValue: '' }])
+}
+
+function removeColumnRow(id) {
+  columns.set(columns().filter(col => col.id !== id))
+}
+
+function updateColumn(id, patch) {
+  columns.set(columns().map(col => col.id === id ? { ...col, ...patch } : col))
+  previewSql.set('')
+}
+
+function buildProposal() {
+  return {
+    kind: 'create-table',
+    table: { schema: schemaName().trim() || null, name: tableName().trim() },
+    columns: columns().filter(c => c.name.trim()).map(({ name, type, nullable, primaryKey, autoIncrement, defaultValue }) => ({
+      name: name.trim(),
+      type: type.trim() || 'TEXT',
+      nullable,
+      primaryKey,
+      autoIncrement,
+      defaultValue: defaultValue.trim() || null,
+    })),
+  }
+}
+
+async function preview() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || !tableName().trim())
+    return problem.set('Table name is required.')
+  problem.set('')
+  try {
+    const res = await agent.post(`/connections/${id}/structure/propose`, { proposal: buildProposal() })
+    previewSql.set(res.sql)
+    requiresConfirm.set(Boolean(res.requiresNameConfirm))
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
+async function applyCreate() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || busy() || !tableName().trim())
+    return
+  busy.set(true)
+  problem.set('')
+  try {
+    const proposal = buildProposal()
+    const res = await agent.post(`/connections/${id}/structure/apply`, {
+      proposal,
+      ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
+    })
+    workspaceStore.catalog.set(res.catalog)
+    haptic('success')
+    shellStore.dialog.set('')
+    shellStore.say(`Created table ${proposal.table.name}.`)
+    workspaceStore.openTable({ schema: proposal.table.schema ?? '', name: proposal.table.name }, true)
+  }
+  catch (error) {
+    haptic('error')
+    problem.set(error.message)
+  }
+  busy.set(false)
+}
+</script>
+
+<dialog ref="create-table-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-create-table-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="previewSql() ? applyCreate() : preview()">
+    <h2 id="qb-create-table-title">Create Table</h2>
+    <div class="qb-form-row">
+      <label class="qb-wide">Table name
+        <input type="text" x-model="tableName" placeholder="invoices" autocomplete="off" spellcheck="false" @input="previewSql.set('')">
+      </label>
+      <label class="qb-wide">Schema (optional)
+        <input type="text" x-model="schemaName" placeholder="default" autocomplete="off" spellcheck="false" @input="previewSql.set('')">
+      </label>
+    </div>
+
+    <table class="qb-meta-table">
+      <thead>
+        <tr><th>Name</th><th>Type</th><th>Default</th><th>PK</th><th>AI</th><th>Null</th><th></th></tr>
+      </thead>
+      <tbody>
+        <tr :for="col in columns()" :key="col.id">
+          <td><input type="text" :value="col.name" placeholder="column_name" @input="updateColumn(col.id, { name: $event.target.value })" autocomplete="off" spellcheck="false"></td>
+          <td><input type="text" :value="col.type" placeholder="TEXT" @input="updateColumn(col.id, { type: $event.target.value })" autocomplete="off" spellcheck="false"></td>
+          <td><input type="text" :value="col.defaultValue" placeholder="none" @input="updateColumn(col.id, { defaultValue: $event.target.value })" autocomplete="off" spellcheck="false"></td>
+          <td><input type="checkbox" :checked="col.primaryKey" aria-label="Primary key" @change="updateColumn(col.id, { primaryKey: $event.target.checked, ...( $event.target.checked ? { nullable: false } : {} ) })"></td>
+          <td><input type="checkbox" :checked="col.autoIncrement" aria-label="Auto increment" @change="updateColumn(col.id, { autoIncrement: $event.target.checked })"></td>
+          <td><input type="checkbox" :checked="col.nullable" :disabled="col.primaryKey" aria-label="Nullable" @change="updateColumn(col.id, { nullable: $event.target.checked })"></td>
+          <td><button type="button" class="qb-quiet" :disabled="columns().length <= 1" @click="removeColumnRow(col.id)">Remove</button></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div>
+      <button type="button" class="qb-button" @click="addColumnRow()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Add Column</button>
+    </div>
+
+    <div :if="previewSql()" class="qb-review-card">
+      <div class="qb-field-head">
+        <strong>Review CREATE TABLE SQL</strong>
+        <button type="button" class="qb-quiet" @click="void copyText(previewSql()).then(ok => shellStore.say(ok ? 'Copied SQL.' : 'Could not copy to the clipboard.'))">Copy SQL</button>
+      </div>
+      <pre class="qb-sql-preview" :text="previewSql()"></pre>
+      <label :if="requiresConfirm()">
+        Type <strong :text="workspaceStore.connection()?.name"></strong> to create this table on production
+        <input type="text" x-model="confirmName" autocomplete="off" spellcheck="false" :placeholder="workspaceStore.connection()?.name">
+      </label>
+    </div>
+
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" :disabled="busy()" @click="shellStore.dialog.set('')">Cancel</button>
+      <button :if="!previewSql()" type="submit" class="qb-button" data-kind="main" :disabled="!tableName().trim()">Review SQL…</button>
+      <button :if="previewSql()" type="submit" class="qb-button" data-kind="main" :disabled="busy() || (requiresConfirm() && confirmName().trim() !== workspaceStore.connection()?.name)" :text="busy() ? 'Creating…' : 'Create Table'"></button>
+    </div>
+  </form>
+</dialog>
