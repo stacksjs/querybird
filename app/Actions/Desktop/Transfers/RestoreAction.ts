@@ -41,7 +41,7 @@ export default new Action({
 
       // Close open SQLite worker handles before replacing the database file.
       if (target.engine === 'sqlite')
-        runtime.pool.close(id)
+        await runtime.pool.closeAndWait(id)
 
       const startedAt = new Date().toISOString()
       try {

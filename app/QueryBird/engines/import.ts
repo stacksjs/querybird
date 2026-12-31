@@ -112,6 +112,8 @@ export async function readImportFile(path: string, format: 'csv' | 'json', optio
         throw new EngineFailure({ message: `The JSON file could not be read: ${(error as Error).message}`, code: 'BAD_IMPORT' })
       }
     }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      parsed = [parsed]
     if (!Array.isArray(parsed))
       throw new EngineFailure({ message: 'JSON import expects an array of row objects or NDJSON lines.', code: 'BAD_IMPORT' })
     const colSet = new Set<string>()
@@ -181,6 +183,7 @@ export async function previewImportFile(path: string, format: 'csv' | 'json', op
         return record
       })
       let newlines = 0
+      let lastByte = 0x0A
       const scanBuf = Buffer.allocUnsafe(65_536)
       let pos = 0
       while (pos < fileSize) {
@@ -188,12 +191,14 @@ export async function previewImportFile(path: string, format: 'csv' | 'json', op
         if (chunk.bytesRead <= 0)
           break
         const view = chunk.bytesRead === scanBuf.length ? scanBuf : scanBuf.subarray(0, chunk.bytesRead)
+        lastByte = view[view.length - 1]!
         let idx = -1
         while ((idx = view.indexOf(0x0A, idx + 1)) !== -1)
           newlines++
         pos += chunk.bytesRead
       }
-      return { format, columns: headers, sample, totalRows: Math.max(sample.length, newlines - 1) }
+      const totalLines = fileSize > 0 && lastByte !== 0x0A ? newlines + 1 : newlines
+      return { format, columns: headers, sample, totalRows: Math.max(sample.length, totalLines - 1) }
     }
     finally {
       await handle.close()

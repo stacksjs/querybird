@@ -65,8 +65,17 @@ export function structureSql(proposal: StructureProposal, dialect: SupportedDial
 
   switch (proposal.kind) {
     case 'create-table': {
+      assertIdentifier(proposal.table.name, 'Table name')
       if (!proposal.columns?.length)
         throw new EngineFailure({ message: 'Add at least one column to create a table.', code: 'EMPTY_TABLE' })
+      const seenCols = new Set<string>()
+      for (const col of proposal.columns) {
+        const clean = assertIdentifier(col.name, 'Column name')
+        const key = clean.toLowerCase()
+        if (seenCols.has(key))
+          throw new EngineFailure({ message: `Duplicate column name "${clean}".`, code: 'DUPLICATE_COLUMN' })
+        seenCols.add(key)
+      }
       const pks = proposal.columns.filter(col => col.primaryKey).map(col => assertIdentifier(col.name, 'Column name'))
       const singlePk = pks.length === 1
       const lines = proposal.columns.map((col) => {
@@ -139,6 +148,11 @@ export function structureSql(proposal: StructureProposal, dialect: SupportedDial
       const cols = proposal.columns.map(col => quoteName(assertIdentifier(col, 'Index column'), dialect))
       if (!cols.length)
         throw new EngineFailure({ message: 'Choose at least one column for the index.', code: 'EMPTY_INDEX' })
+      if (dialect === 'sqlite') {
+        // SQLite attaches any schema qualifier to the index name, never to ON table_name.
+        const qualifiedIdx = proposal.table.schema ? `${quoteName(proposal.table.schema, dialect)}.${name}` : name
+        return `CREATE ${proposal.unique ? 'UNIQUE ' : ''}INDEX ${qualifiedIdx} ON ${quoteName(proposal.table.name, dialect)} (${cols.join(', ')})`
+      }
       return `CREATE ${proposal.unique ? 'UNIQUE ' : ''}INDEX ${name} ON ${table} (${cols.join(', ')})`
     }
     case 'drop-index': {
@@ -205,6 +219,13 @@ export function tableDdlSql(table: CatalogTable, dialect: SupportedDialect): str
   })
   if (pks.length > 1)
     defs.push(`  PRIMARY KEY (${pks.map(pk => quoteName(pk, dialect)).join(', ')})`)
+  const pkSig = pks.join('\0')
+  for (const idx of table.indexes ?? []) {
+    if (!idx.name || !idx.columns?.length)
+      continue
+    if (dialect === 'sqlite' && idx.name.startsWith('sqlite_autoindex_') && idx.unique && idx.columns.join('\0') !== pkSig)
+      defs.push(`  UNIQUE (${idx.columns.map(c => quoteName(c, dialect)).join(', ')})`)
+  }
   for (const fk of table.foreignKeys ?? []) {
     const fromCols = fk.columns.map(c => quoteName(c, dialect)).join(', ')
     const targetRef: TableRef = { schema: fk.schema || null, name: fk.table }
@@ -218,10 +239,18 @@ export function tableDdlSql(table: CatalogTable, dialect: SupportedDialect): str
   }
   const statements = [`CREATE TABLE ${full} (\n${defs.join(',\n')}\n);`]
   for (const idx of table.indexes ?? []) {
-    if (!idx.name || !idx.columns?.length)
+    if (!idx.name || !idx.columns?.length || idx.primary)
+      continue
+    if (dialect === 'sqlite' && idx.name.startsWith('sqlite_autoindex_'))
       continue
     const cols = idx.columns.map(c => quoteName(c, dialect)).join(', ')
-    statements.push(`CREATE ${idx.unique ? 'UNIQUE ' : ''}INDEX ${quoteName(idx.name, dialect)} ON ${full} (${cols});`)
+    if (dialect === 'sqlite') {
+      const idxTarget = ref.schema ? `${quoteName(ref.schema, dialect)}.${quoteName(idx.name, dialect)}` : quoteName(idx.name, dialect)
+      statements.push(`CREATE ${idx.unique ? 'UNIQUE ' : ''}INDEX ${idxTarget} ON ${quoteName(ref.name, dialect)} (${cols});`)
+    }
+    else {
+      statements.push(`CREATE ${idx.unique ? 'UNIQUE ' : ''}INDEX ${quoteName(idx.name, dialect)} ON ${full} (${cols});`)
+    }
   }
   return statements.join('\n\n')
 }

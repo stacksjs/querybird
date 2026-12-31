@@ -47,6 +47,27 @@ describe('a table being looked at', () => {
     })
   })
 
+  test('falls back to OFFSET pagination when sorting by a nullable column so NULL rows are never skipped', async () => {
+    const nullableTable = {
+      ...table,
+      columns: [
+        { name: 'id', nullable: false },
+        { name: 'shipped_at', nullable: true },
+      ],
+    } as unknown as CatalogTable
+    const pageWithDate = (count: number, from = 0): StreamLine[] => [
+      { t: 'columns', columns: [{ name: 'id', type: 'int', kind: 'number' }, { name: 'shipped_at', type: 'datetime', kind: 'date' }] },
+      { t: 'rows', rows: Array.from({ length: count }, (_, i) => [String(from + i), '2026-06-01 12:00:00']) },
+      { t: 'done', rows: count, affected: null, ms: 2, more: false },
+    ]
+    const { agent, asked } = fakeAgent([() => pageWithDate(PAGE), () => pageWithDate(5, PAGE)])
+    const session = new TableSession(agent, 'c', nullableTable, { filters: [], sorts: [{ column: 'shipped_at', direction: 'desc' }], where: '' }, quiet)
+    await session.reload()
+    await session.more()
+    expect(asked[2]!.body.cursor).toBeUndefined()
+    expect(asked[2]!.body.offset).toBe(PAGE)
+  })
+
   test('falls back to OFFSET pagination when the table has no key', async () => {
     const keyless = { ...table, primaryKey: [] } as unknown as CatalogTable
     const { agent, asked } = fakeAgent([() => page(PAGE), () => page(5, PAGE)])

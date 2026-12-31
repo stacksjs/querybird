@@ -9,23 +9,44 @@ export interface VariableSpan {
 }
 
 const COLON_VAR = /^:([a-z_][a-z0-9_]*)$/i
+const DOLLAR_VAR = /^\$[1-9]\d*$/
+const QUESTION_NUM_VAR = /^\?[1-9]\d*$/
 const WORD_VAR = /^[a-z_][a-z0-9_]*$/i
 const SAFE_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/
 
-/** Finds `:name` and `{{name}}` placeholders outside SQL strings, comments, quoted names, and `::type` casts. */
+/** Formats a placeholder display label (`:status`, `$1`, `?1`). */
+export function variableLabel(name: string): string {
+  return name.startsWith('$') || name.startsWith('?') ? name : `:${name}`
+}
+
+/** Finds `:name`, `{{name}}`, `$1`, and positional `?` placeholders outside SQL strings, comments, quoted names, and `::type` casts. */
 export function findVariableSpans(sql: string, dialect: SupportedDialect): VariableSpan[] {
   const tokens = tokenize(sql, dialect)
   const spans: VariableSpan[] = []
+  let positionalIndex = 0
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i]!
     if (tok.kind === 'word') {
-      const match = COLON_VAR.exec(tok.text)
-      if (match) {
+      const colonMatch = COLON_VAR.exec(tok.text)
+      if (colonMatch) {
         const prev = tokens[i - 1]
         if (prev?.kind === 'symbol' && prev.text === ':' && prev.to === tok.from)
           continue
-        spans.push({ name: match[1]!, from: tok.from, to: tok.to })
+        spans.push({ name: colonMatch[1]!, from: tok.from, to: tok.to })
+        continue
       }
+      if (DOLLAR_VAR.test(tok.text)) {
+        spans.push({ name: tok.text, from: tok.from, to: tok.to })
+        continue
+      }
+      if (dialect !== 'postgres' && QUESTION_NUM_VAR.test(tok.text)) {
+        spans.push({ name: tok.text, from: tok.from, to: tok.to })
+        continue
+      }
+      continue
+    }
+    if (dialect !== 'postgres' && tok.kind === 'symbol' && tok.text === '?') {
+      spans.push({ name: `?${++positionalIndex}`, from: tok.from, to: tok.to })
       continue
     }
     if (
@@ -75,7 +96,7 @@ export function formatVariableValue(value: string | null | undefined, dialect: S
   return quoteValue(value, dialect)
 }
 
-/** Substitutes `:name` and `{{name}}` placeholders safely using dialect-aware quoting. */
+/** Substitutes named (`:name`, `{{name}}`) and positional (`$1`, `?`) placeholders safely using dialect-aware quoting. */
 export function substituteVariables(sql: string, values: Record<string, string | null | undefined>, dialect: SupportedDialect): string {
   const spans = findVariableSpans(sql, dialect)
   if (!spans.length)

@@ -21,7 +21,7 @@ export default new Action({
         throw new EngineFailure({ message: 'Choose a destination file for the backup.', code: 'INCOMPLETE' })
 
       const target = await targetOf(connection)
-      const format = target.engine === 'sqlite' ? 'sqlite' : 'sql'
+      const format = target.engine === 'sqlite' && !path.toLowerCase().endsWith('.sql') ? 'sqlite' : 'sql'
       const transfer = Transfer.create({
         kind: 'backup',
         format,
@@ -37,13 +37,13 @@ export default new Action({
       try {
         const result = await backupDatabase(target, path)
         Transfer.where('id', transfer.id).update({ status: 'completed', progress: 100 } as never)
-        QueryRun.create({ body: `BACKUP ${format.toUpperCase()} TO ${path}`, status: 'ok', source: 'export', durationMs: Math.round(result.ms), startedAt, connection_id: connection.id } as never)
+        QueryRun.create({ body: `BACKUP ${format.toUpperCase()} TO ${path}`, status: 'ok', source: 'import', durationMs: Math.round(result.ms), startedAt, connection_id: connection.id } as never)
         return { transfer: Transfer.find(transfer.id)!.toJSON(), bytes: result.bytes, ms: result.ms, path }
       }
       catch (error) {
         const detail = detailOf(error)
         Transfer.where('id', transfer.id).update({ status: 'failed', error_message: detail.message.slice(0, 4000) } as never)
-        QueryRun.create({ body: `BACKUP ${format.toUpperCase()}`, status: 'failed', source: 'export', durationMs: 0, errorMessage: detail.message.slice(0, 4000), startedAt, connection_id: connection.id } as never)
+        QueryRun.create({ body: `BACKUP ${format.toUpperCase()}`, status: 'failed', source: 'import', durationMs: 0, errorMessage: detail.message.slice(0, 4000), startedAt, connection_id: connection.id } as never)
         throw error
       }
     })

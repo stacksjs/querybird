@@ -93,7 +93,7 @@ export class TableSession {
     this.events.onState(this)
   }
 
-  /** Builds a keyset cursor from the last loaded row when every ordering column has an exact scalar value. */
+  /** Builds a keyset cursor from the last loaded row when every ordering column is non-nullable and has an exact scalar value. */
   private buildCursor(): KeysetCursor | undefined {
     const key = this.key
     if (!key.length || !this.rows.length || !this.columns.length)
@@ -103,9 +103,15 @@ export class TableSession {
       ...this.query.sorts,
       ...key.filter(col => !this.query.sorts.some(sort => sort.column === col)).map(col => ({ column: col, direction: 'asc' as const })),
     ]
+    const tableCols = new Map(this.table.columns.map(col => [col.name, col]))
     const columns: KeysetColumn[] = []
     const values: string[] = []
     for (const item of order) {
+      // Nullable ordering columns can place NULLs after non-nulls (e.g. SQLite DESC, Postgres ASC);
+      // standard `<` / `>` keyset predicates evaluate NULL comparisons to UNKNOWN and would skip them.
+      const tableCol = tableCols.get(item.column)
+      if (tableCol && tableCol.nullable !== false)
+        return undefined
       const idx = this.columns.findIndex(col => col.name === item.column)
       if (idx < 0)
         return undefined

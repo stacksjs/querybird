@@ -1,7 +1,7 @@
 import type { ColumnMeta, StagedOperation } from '../../app/QueryBird/sql/changes'
 import { Database } from 'bun:sqlite'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backupDatabase, restoreDatabase } from '../../app/QueryBird/engines/backup'
@@ -135,12 +135,17 @@ describe('Section 9 safety guarantees in the engine', () => {
       ['102', 'draft', 'from json'],
     ])
 
-    // NDJSON / JSON Lines support and fast SIMD preview on large (>256 KB) CSV files
+    // NDJSON / JSON Lines support (multi-line AND single-line) and fast SIMD preview on large (>256 KB) CSV files
     const ndjsonPath = join(folder, 'stream.ndjson')
     await Bun.write(ndjsonPath, '{"id":103,"status":"paid","total":50,"note":"line 1"}\n{"id":104,"status":"draft","total":75,"note":"line 2"}\n')
     const ndjsonData = await readImportFile(ndjsonPath, 'json')
     expect(ndjsonData.rows.length).toBe(2)
     expect(ndjsonData.rows[1]!.note).toBe('line 2')
+
+    const singleNdjsonPath = join(folder, 'single.ndjson')
+    await Bun.write(singleNdjsonPath, '{"id":105,"status":"paid","total":10,"note":"solo"}\n')
+    const singleNdjson = await readImportFile(singleNdjsonPath, 'json')
+    expect(singleNdjson.rows).toEqual([{ id: '105', status: 'paid', total: '10', note: 'solo' }])
 
     const largeCsvPath = join(folder, 'large.csv')
     const line = '1,paid,1000,some reasonably long sample note text for padding\n'
@@ -149,9 +154,16 @@ describe('Section 9 safety guarantees in the engine', () => {
     expect(largePreview.columns).toEqual(['id', 'status', 'total', 'note'])
     expect(largePreview.sample.length).toBe(20)
     expect(largePreview.totalRows).toBe(6000)
+
+    // Large CSV without a trailing newline must not undercount by 1
+    const noTrailingNlCsv = join(folder, 'large-no-nl.csv')
+    const bareLine = '1,paid,1000,some reasonably long sample note text for padding'
+    await Bun.write(noTrailingNlCsv, `id,status,total,note\n${Array.from({ length: 5000 }, () => bareLine).join('\n')}`)
+    const noNlPreview = await previewImportFile(noTrailingNlCsv, 'csv')
+    expect(noNlPreview.totalRows).toBe(5000)
   })
 
-  test('backs up a SQLite database via VACUUM INTO and safely restores a validated snapshot', async () => {
+  test('backs up a SQLite database via VACUUM INTO or SQL dump and enforces path safety on restore', async () => {
     const backupPath = join(folder, 'shop-backup.sqlite')
     const res = await backupDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, backupPath)
     expect(res.format).toBe('sqlite')
@@ -163,13 +175,42 @@ describe('Section 9 safety guarantees in the engine', () => {
     verifyDb.close()
     expect(count).toBeGreaterThanOrEqual(2)
 
-    // Refuse restoring onto a read-only connection or from an invalid non-SQLite file.
+    // SQL dump backup (.sql) writes executable multi-statement SQL and restores cleanly into a fresh SQLite file.
+    const sqlDumpPath = join(folder, 'shop-backup.sql')
+    const dumpRes = await backupDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, sqlDumpPath)
+    expect(dumpRes.format).toBe('sql')
+    expect(dumpRes.bytes).toBeGreaterThan(0)
+    const dumpText = await Bun.file(sqlDumpPath).text()
+    expect(dumpText).toContain('BEGIN TRANSACTION;')
+    expect(dumpText).toContain('CREATE TABLE orders')
+
+    const sqlRestoreTarget = join(folder, 'sql-restore.sqlite')
+    new Database(sqlRestoreTarget).close()
+    const sqlRestored = await restoreDatabase({ engine: 'sqlite', file: sqlRestoreTarget, tls: 'off', readonly: false }, sqlDumpPath)
+    expect(sqlRestored.format).toBe('sql')
+    const verifySqlDb = new Database(sqlRestoreTarget, { readonly: true })
+    const restoredCount = (verifySqlDb.query('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n
+    verifySqlDb.close()
+    expect(restoredCount).toBe(count)
+
+    // Path safety: refuse symlink pointing to the active database and refuse directory targets.
+    const linkPath = join(folder, 'active-link.sqlite')
+    symlinkSync(dbPath, linkPath)
+    await expect(backupDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, linkPath)).rejects.toThrow('different file path')
+    const dirTarget = join(folder, 'backup-folder')
+    mkdirSync(dirTarget)
+    await expect(backupDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, dirTarget)).rejects.toThrow('not a folder')
+
+    // Refuse restoring onto a read-only connection, from an invalid non-SQLite file, or from a binary SQLite file misnamed .sql.
     await expect(restoreDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, backupPath)).rejects.toThrow('read-only')
     const fakeBackup = join(folder, 'not-a-db.sqlite')
     await Bun.write(fakeBackup, 'not sqlite bytes at all')
     const targetCopy = join(folder, 'restore-target.sqlite')
     await Bun.write(targetCopy, Bun.file(backupPath))
     await expect(restoreDatabase({ engine: 'sqlite', file: targetCopy, tls: 'off', readonly: false }, fakeBackup)).rejects.toThrow('not a valid SQLite 3')
+    const misnamedSql = join(folder, 'binary-as.sql')
+    await Bun.write(misnamedSql, Bun.file(backupPath))
+    await expect(restoreDatabase({ engine: 'sqlite', file: targetCopy, tls: 'off', readonly: false }, misnamedSql)).rejects.toThrow('binary SQLite database')
 
     // Restore from valid snapshot succeeds cleanly.
     const restored = await restoreDatabase({ engine: 'sqlite', file: targetCopy, tls: 'off', readonly: false }, backupPath)

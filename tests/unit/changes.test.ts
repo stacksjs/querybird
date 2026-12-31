@@ -152,12 +152,32 @@ describe('structure DDL proposals', () => {
       columns: [
         { name: 'id', type: 'integer', nullable: false, default: null, primaryKey: true, generated: false, autoIncrement: true, options: null, comment: null },
         { name: 'customer_id', type: 'integer', nullable: false, default: null, primaryKey: false, generated: false, autoIncrement: false, options: null, comment: null },
+        { name: 'code', type: 'text', nullable: true, default: null, primaryKey: false, generated: false, autoIncrement: false, options: null, comment: null },
       ],
-      indexes: [{ name: 'idx_orders_customer', columns: ['customer_id'], unique: false, partial: false, primary: false }],
+      indexes: [
+        { name: 'PRIMARY', columns: ['id'], unique: true, partial: false, primary: true },
+        { name: 'sqlite_autoindex_orders_1', columns: ['code'], unique: true, partial: false, primary: false },
+        { name: 'idx_orders_customer', columns: ['customer_id'], unique: false, partial: false, primary: false },
+      ],
       foreignKeys: [{ name: 'fk_orders_customer', columns: ['customer_id'], schema: 'public', table: 'customers', references: ['id'], onUpdate: 'NO ACTION', onDelete: 'CASCADE' }],
     }, 'sqlite')
     expect(ddl).toContain('CREATE TABLE "public"."orders"')
+    expect(ddl).toContain('UNIQUE ("code")')
     expect(ddl).toContain('FOREIGN KEY ("customer_id") REFERENCES "public"."customers" ("id") ON DELETE CASCADE')
-    expect(ddl).toContain('CREATE INDEX "idx_orders_customer" ON "public"."orders" ("customer_id");')
+    expect(ddl).toContain('CREATE INDEX "public"."idx_orders_customer" ON "orders" ("customer_id");')
+    expect(ddl).not.toContain('sqlite_autoindex_')
+    expect(ddl).not.toContain('"PRIMARY"')
+
+    // SQLite schema-qualified CREATE INDEX puts the schema on the index name, not ON schema.table
+    expect(structureSql({ kind: 'add-index', table: { schema: 'main', name: 'orders' }, name: 'idx_orders_status', columns: ['status'], unique: false }, 'sqlite'))
+      .toBe('CREATE INDEX "main"."idx_orders_status" ON "orders" ("status")')
+
+    // Reject empty table names and duplicate columns in create-table proposals
+    expect(() => structureSql({ kind: 'create-table', table: { schema: null, name: '  ' }, columns: [{ name: 'id', type: 'INTEGER' }] }, 'sqlite')).toThrow('Table name')
+    expect(() => structureSql({
+      kind: 'create-table',
+      table: { schema: null, name: 'dup_test' },
+      columns: [{ name: 'id', type: 'INTEGER' }, { name: 'ID', type: 'TEXT' }],
+    }, 'sqlite')).toThrow('Duplicate column name')
   })
 })

@@ -167,6 +167,11 @@ export class EnginePool {
   }
 
   close(id: string): void {
+    void this.closeAndWait(id)
+  }
+
+  /** Closes every worker handle for a connection and waits for in-flight launches to stop. */
+  async closeAndWait(id: string): Promise<void> {
     const prefix = `${id}\0`
     for (const [key, timer] of this.laneReapers) {
       if (key.startsWith(prefix)) {
@@ -176,8 +181,10 @@ export class EnginePool {
     }
     const connection = this.connections.get(id)
     this.connections.delete(id)
-    for (const process of [...connection?.processes.values() ?? [], ...connection?.spare ? [connection.spare] : []])
-      void process.then(running => running.end(new EngineFailure({ message: 'This connection was closed.', code: 'CLOSED' })), () => {})
+    const pending = [...connection?.processes.values() ?? [], ...connection?.spare ? [connection.spare] : []]
+    await Promise.allSettled(
+      pending.map(process => process.then(running => running.end(new EngineFailure({ message: 'This connection was closed.', code: 'CLOSED' })), () => {})),
+    )
   }
 
   closeAll(): void {

@@ -2,7 +2,7 @@ import type { Filter } from '../../app/QueryBird/sql/select'
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { countSql, filterSql, pageSql, quoteName, quoteValue } from '../../app/QueryBird/sql/select'
-import { extractVariables, substituteVariables } from '../../app/QueryBird/sql/variables'
+import { extractVariables, substituteVariables, variableLabel } from '../../app/QueryBird/sql/variables'
 
 const filter = (operator: Filter['operator'], value?: string, extra: Partial<Filter> = {}): Filter => ({ column: 'name', kind: 'text', operator, value, ...extra })
 
@@ -113,9 +113,28 @@ describe('parameterized SQL variables', () => {
     expect(extractVariables(sql, 'postgres')).toEqual(['user_id', 'status', 'min_total'])
   })
 
-  test('substitutes numbers, NULL, and safely quoted strings', () => {
-    const sql = `SELECT * FROM orders WHERE id = :id AND status = {{status}} AND note IS :note AND code = :code`
-    expect(substituteVariables(sql, { id: '42', status: `O'Brien`, note: 'NULL', code: '007' }, 'postgres'))
-      .toBe(`SELECT * FROM orders WHERE id = 42 AND status = 'O''Brien' AND note IS NULL AND code = '007'`)
+  test('substitutes numbers, NULL, empty strings, and safely quoted strings', () => {
+    const sql = `SELECT * FROM orders WHERE id = :id AND status = {{status}} AND note IS :note AND code = :code AND tag = :tag`
+    expect(substituteVariables(sql, { id: '42', status: `O'Brien`, note: 'NULL', code: '007', tag: '' }, 'postgres'))
+      .toBe(`SELECT * FROM orders WHERE id = 42 AND status = 'O''Brien' AND note IS NULL AND code = '007' AND tag = ''`)
+    // Injection payload stays quoted as a literal string across dialects
+    expect(substituteVariables('SELECT * FROM users WHERE name = :name', { name: `' OR 1=1 --` }, 'sqlite'))
+      .toBe(`SELECT * FROM users WHERE name = ''' OR 1=1 --'`)
+    expect(substituteVariables('SELECT * FROM users WHERE name = :name', { name: `\\'; DROP TABLE users; --` }, 'mysql'))
+      .toContain('_utf8mb4 X\'')
+  })
+
+  test('supports positional ? and $1/$2 parameters without clashing with Postgres JSONB ?', () => {
+    expect(extractVariables('SELECT * FROM orders WHERE customer_id = ? AND status = ? AND note = \'what?\'', 'sqlite'))
+      .toEqual(['?1', '?2'])
+    expect(substituteVariables('SELECT * FROM orders WHERE customer_id = ? AND status = ?', { '?1': '7', '?2': 'paid' }, 'sqlite'))
+      .toBe(`SELECT * FROM orders WHERE customer_id = 7 AND status = 'paid'`)
+
+    expect(extractVariables('SELECT * FROM orders WHERE customer_id = $1 AND status = $2 AND owner_id = $1 AND data ? \'key\'', 'postgres'))
+      .toEqual(['$1', '$2'])
+    expect(substituteVariables('SELECT * FROM orders WHERE customer_id = $1 AND status = $2 AND owner_id = $1', { '$1': '9007199254740993', '$2': 'NULL' }, 'postgres'))
+      .toBe('SELECT * FROM orders WHERE customer_id = 9007199254740993 AND status = NULL AND owner_id = 9007199254740993')
+
+    expect([variableLabel('status'), variableLabel('$1'), variableLabel('?1')]).toEqual([':status', '$1', '?1'])
   })
 })
