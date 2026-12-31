@@ -3,6 +3,7 @@ import SavedQuery from '../../../Models/Desktop/SavedQuery'
 import { answer } from '../../../QueryBird/answer'
 import { findConnection } from '../../../QueryBird/connections'
 import { EngineFailure } from '../../../QueryBird/engines/errors'
+import { extractVariables } from '../../../QueryBird/sql/variables'
 
 export default new Action({
   name: 'Save a query',
@@ -16,7 +17,16 @@ export default new Action({
       if (!title)
         throw new EngineFailure({ message: 'Give the query a name.', code: 'INCOMPLETE' })
       const favorite = request.get<boolean | undefined>('favorite')
-      const columns = { title, body: String(request.get('body') ?? ''), ...(favorite === undefined ? {} : { favorite: Boolean(favorite) }) }
+      const body = String(request.get('body') ?? '')
+      const connection = request.get('connection') ? findConnection(String(request.get('connection'))) : undefined
+      const dialect = connection?.engine === 'postgres' ? 'postgres' : connection?.engine === 'mysql' || connection?.engine === 'mariadb' ? 'mysql' : 'sqlite'
+      const vars = extractVariables(body, dialect)
+      const columns = {
+        title,
+        body,
+        variables: JSON.stringify(vars),
+        ...(favorite === undefined ? {} : { favorite: Boolean(favorite) }),
+      }
       if (uuid) {
         const query = SavedQuery.where('uuid', uuid).first()
         if (!query)
@@ -24,7 +34,6 @@ export default new Action({
         query.update(columns as never)
         return { query: SavedQuery.find(query.id)!.toJSON() }
       }
-      const connection = request.get('connection') ? findConnection(String(request.get('connection'))) : undefined
       return { query: SavedQuery.create({ ...columns, favorite: Boolean(favorite), ...(connection ? { connection_id: connection.id, engine: connection.engine } : {}) } as never).toJSON() }
     })
   },

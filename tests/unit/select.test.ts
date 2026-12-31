@@ -2,6 +2,7 @@ import type { Filter } from '../../app/QueryBird/sql/select'
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { countSql, filterSql, pageSql, quoteName, quoteValue } from '../../app/QueryBird/sql/select'
+import { extractVariables, substituteVariables } from '../../app/QueryBird/sql/variables'
 
 const filter = (operator: Filter['operator'], value?: string, extra: Partial<Filter> = {}): Filter => ({ column: 'name', kind: 'text', operator, value, ...extra })
 
@@ -48,5 +49,26 @@ describe('the SQL behind a page of a table', () => {
     expect(find(filter('not contains', '1'))).toEqual(['a_b', 'axb', 'it\'s!', null])
     expect(find(filter('in', ' , '))).toEqual([])
     expect(find({ column: 'ok', kind: 'boolean', operator: '=', value: 'true' })).toHaveLength(6)
+  })
+})
+
+describe('parameterized SQL variables', () => {
+  test('extracts :name and {{name}} placeholders while ignoring strings, comments, and ::casts', () => {
+    const sql = `
+      -- ignore :comment_param and {{other}}
+      SELECT id::text, ':not_a_var', "{{also_not}}"
+      FROM orders
+      WHERE user_id = :user_id
+        AND status = {{status}}
+        AND total >= :min_total
+        AND owner_id = :user_id
+    `
+    expect(extractVariables(sql, 'postgres')).toEqual(['user_id', 'status', 'min_total'])
+  })
+
+  test('substitutes numbers, NULL, and safely quoted strings', () => {
+    const sql = `SELECT * FROM orders WHERE id = :id AND status = {{status}} AND note IS :note AND code = :code`
+    expect(substituteVariables(sql, { id: '42', status: `O'Brien`, note: 'NULL', code: '007' }, 'postgres'))
+      .toBe(`SELECT * FROM orders WHERE id = 42 AND status = 'O''Brien' AND note IS NULL AND code = '007'`)
   })
 })
