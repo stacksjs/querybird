@@ -31,7 +31,8 @@ export interface ConnectionGroupInfo {
   color?: string | null
   position?: number
 }
-export interface SavedQueryInfo { uuid: string, title: string, body: string, engine?: string, favorite?: boolean }
+export interface SavedQueryInfo { uuid: string, title: string, body: string, engine?: string, favorite?: boolean, query_folder_id?: number | null }
+export interface QueryFolderInfo { id: number, uuid: string, name: string, position?: number }
 export interface DiscoveredProjectInfo {
   path: string
   name: string
@@ -82,6 +83,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
   const list = state<ConnectionInfo[]>([])
   const groups = state<ConnectionGroupInfo[]>([])
   const queries = state<SavedQueryInfo[]>([])
+  const queryFolders = state<QueryFolderInfo[]>([])
   const projects = state<DiscoveredProjectInfo[]>([])
   const sshProfiles = state<SshProfileInfo[]>([])
   const health = state<Record<string, ConnectionHealthInfo>>({})
@@ -100,8 +102,12 @@ export const connectionsStore = defineStore('qb-connections', () => {
   }
 
   async function loadQueries(): Promise<void> {
-    const library = await agent.get<{ queries: SavedQueryInfo[] }>('/queries')
-    queries.set(library.queries)
+    const library = await agent.get<{ queries: SavedQueryInfo[], folders?: QueryFolderInfo[] }>('/queries')
+    batch(() => {
+      queries.set(library.queries)
+      if (Array.isArray(library.folders))
+        queryFolders.set(library.folders)
+    })
   }
 
   async function loadProjects(): Promise<void> {
@@ -117,7 +123,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
   async function load(): Promise<void> {
     const [connRes, library, projRes, sshRes] = await Promise.all([
       agent.get<{ connections: ConnectionInfo[], groups?: ConnectionGroupInfo[] }>('/connections'),
-      agent.get<{ queries: SavedQueryInfo[] }>('/queries'),
+      agent.get<{ queries: SavedQueryInfo[], folders?: QueryFolderInfo[] }>('/queries'),
       agent.get<{ projects: DiscoveredProjectInfo[] }>('/projects').catch(() => ({ projects: [] })),
       agent.get<{ profiles: SshProfileInfo[] }>('/ssh').catch(() => ({ profiles: [] })),
     ])
@@ -125,6 +131,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
       list.set(connRes.connections)
       groups.set(connRes.groups ?? [])
       queries.set(library.queries)
+      queryFolders.set(library.folders ?? [])
       projects.set(projRes.projects ?? [])
       sshProfiles.set(sshRes.profiles ?? [])
       loaded.set(true)
@@ -260,11 +267,24 @@ export const connectionsStore = defineStore('qb-connections', () => {
     broadcastSync('connections')
   }
 
-  async function saveQuery(query: { id?: string, title: string, body: string, connection?: string, favorite?: boolean }): Promise<SavedQueryInfo> {
+  async function saveQuery(query: { id?: string, title: string, body: string, connection?: string, favorite?: boolean, folderId?: number | null }): Promise<SavedQueryInfo> {
     const saved = await agent.post<{ query: SavedQueryInfo }>('/queries', query)
     await loadQueries()
     broadcastSync('queries')
     return saved.query
+  }
+
+  async function saveQueryFolder(body: { uuid?: string, name: string }): Promise<QueryFolderInfo> {
+    const res = await agent.post<{ folder: QueryFolderInfo }>('/queries/folders', { op: 'save', ...body })
+    await loadQueries()
+    broadcastSync('queries')
+    return res.folder
+  }
+
+  async function removeQueryFolder(uuid: string): Promise<void> {
+    await agent.post('/queries/folders', { op: 'delete', uuid })
+    await loadQueries()
+    broadcastSync('queries')
   }
 
   async function removeQuery(id: string): Promise<void> {
@@ -273,7 +293,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
     broadcastSync('queries')
   }
 
-  return { list, groups, queries, projects, sshProfiles, health, syncing, checkingIds, checkProgress, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, openProject, syncStacksApps, checkConnection, checkAllConnections, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
+  return { list, groups, queries, queryFolders, projects, sshProfiles, health, syncing, checkingIds, checkProgress, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, openProject, syncStacksApps, checkConnection, checkAllConnections, saveSshProfile, removeSshProfile, save, remove, saveQuery, saveQueryFolder, removeQueryFolder, removeQuery }
 })
 
 if (typeof window !== 'undefined')

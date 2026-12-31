@@ -17,6 +17,8 @@ export default new Action({
       if (!title)
         throw new EngineFailure({ message: 'Give the query a name.', code: 'INCOMPLETE' })
       const favorite = request.get<boolean | undefined>('favorite')
+      const rawFolderId = request.get<number | string | null | undefined>('folderId')
+      const folderId = rawFolderId === undefined ? undefined : (rawFolderId === null || rawFolderId === '' ? null : Number(rawFolderId) || null)
       const body = String(request.get('body') ?? '')
       const connection = request.get('connection') ? findConnection(String(request.get('connection'))) : undefined
       const dialect = connection?.engine === 'postgres' ? 'postgres' : connection?.engine === 'mysql' || connection?.engine === 'mariadb' ? 'mysql' : 'sqlite'
@@ -26,6 +28,7 @@ export default new Action({
         body,
         variables: JSON.stringify(vars),
         ...(favorite === undefined ? {} : { favorite: Boolean(favorite) }),
+        ...(folderId === undefined ? {} : { query_folder_id: folderId }),
       }
       if (uuid) {
         const query = SavedQuery.where('uuid', uuid).first()

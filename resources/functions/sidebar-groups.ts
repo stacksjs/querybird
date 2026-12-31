@@ -1,6 +1,6 @@
 import type { Catalog } from 'bun-query-builder/inspect'
 import type { Environment } from '../../app/QueryBird/connection'
-import type { ConnectionGroupInfo, ConnectionInfo, SavedQueryInfo } from '../stores/connections'
+import type { ConnectionGroupInfo, ConnectionInfo, QueryFolderInfo, SavedQueryInfo } from '../stores/connections'
 import { FRAMEWORK_TABLES, TRAIT_TABLES } from '../../app/QueryBird/stacks/model-rules'
 import { ENVIRONMENT_ICONS, ENVIRONMENT_NAMES } from './places'
 
@@ -16,6 +16,7 @@ export interface ProjectSidebarMeta {
   categories?: Record<string, string>
   icons?: Record<string, string>
   favorites?: readonly string[]
+  queryFolders?: readonly QueryFolderInfo[]
 }
 
 function categoryOf(name: string, categories?: Record<string, string>): 'app' | 'trait' | 'framework' {
@@ -147,8 +148,24 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
   }
 
   if (queries.length) {
-    const ordered = [...queries].sort((one, other) => Number(Boolean(other.favorite)) - Number(Boolean(one.favorite)) || one.title.localeCompare(other.title))
-    groups.push({ id: 'queries', label: 'Saved queries', expanded: true, items: ordered.map(({ uuid, title, favorite }) => ({ id: `query:${uuid}`, label: title, icon: favorite ? 'i-hugeicons-star' : 'i-hugeicons-source-code', value: { kind: 'query', name: uuid } })) })
+    const sortQueries = (list: SavedQueryInfo[]): SavedQueryInfo[] =>
+      [...list].sort((one, other) => Number(Boolean(other.favorite)) - Number(Boolean(one.favorite)) || one.title.localeCompare(other.title))
+    const toItem = ({ uuid, title, favorite }: SavedQueryInfo): TreeItem => ({
+      id: `query:${uuid}`,
+      label: title,
+      icon: favorite ? 'i-hugeicons-star' : 'i-hugeicons-source-code',
+      value: { kind: 'query', name: uuid },
+    })
+    const qFolders = project?.queryFolders ?? []
+    const folderIds = new Set(qFolders.map(f => f.id))
+    const ungrouped = sortQueries(queries.filter(q => !q.query_folder_id || !folderIds.has(q.query_folder_id)))
+    if (ungrouped.length)
+      groups.push({ id: 'queries', label: 'Saved queries', expanded: true, items: ungrouped.map(toItem) })
+    for (const folder of qFolders) {
+      const inFolder = sortQueries(queries.filter(q => q.query_folder_id === folder.id))
+      if (inFolder.length)
+        groups.push({ id: `qfolder:${folder.id}`, label: folder.name, expanded: true, items: inFolder.map(toItem) })
+    }
   }
   return groups
 }

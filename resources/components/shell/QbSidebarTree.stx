@@ -43,6 +43,7 @@ effect(() => {
         categories: workspaceStore.modelCategories(),
         icons: workspaceStore.modelIcons(),
         favorites: workspaceStore.favorites(),
+        queryFolders: connectionsStore.queryFolders(),
       })
     : connectionGroups(connectionsStore.list(), connectionsStore.groups())
   const groups = connected() ? filterTreeGroups(rawGroups, filterText()) : rawGroups
@@ -125,11 +126,24 @@ function menu({ item, x, y }) {
   }
   if (kind === 'query') {
     const query = connectionsStore.queries().find(saved => saved.uuid === name)
+    const folders = connectionsStore.queryFolders()
     shellStore.menu({ x, y }, [
       { label: 'Open', run: () => openQuery(name) },
       ...(query ? [
-        { label: query.favorite ? 'Remove Star' : 'Star', run: () => void connectionsStore.saveQuery({ id: query.uuid, title: query.title, body: query.body, favorite: !query.favorite }).catch(error => shellStore.say(error.message)) },
-        { label: 'Rename…', run: () => shellStore.show('save-query', { id: query.uuid, title: query.title, body: query.body }) },
+        { label: query.favorite ? 'Remove Star' : 'Star', run: () => void connectionsStore.saveQuery({ id: query.uuid, title: query.title, body: query.body, favorite: !query.favorite, folderId: query.query_folder_id ?? null }).catch(error => shellStore.say(error.message)) },
+        ...(folders.length ? [{
+          label: 'Move to Folder',
+          children: [
+            { label: 'No Folder', disabled: !query.query_folder_id, run: () => void connectionsStore.saveQuery({ id: query.uuid, title: query.title, body: query.body, folderId: null }).catch(error => shellStore.say(error.message)) },
+            { separator: true },
+            ...folders.map(f => ({
+              label: f.name,
+              disabled: query.query_folder_id === f.id,
+              run: () => void connectionsStore.saveQuery({ id: query.uuid, title: query.title, body: query.body, folderId: f.id }).catch(error => shellStore.say(error.message)),
+            })),
+          ],
+        }] : []),
+        { label: 'Rename…', run: () => shellStore.show('save-query', { id: query.uuid, title: query.title, body: query.body, folderId: query.query_folder_id ?? null }) },
       ] : []),
       { separator: true },
       { label: 'Remove from Library…', danger: true, run: () => confirmingDeleteQuery.set(query ?? { uuid: name, title: 'this saved query' }) },

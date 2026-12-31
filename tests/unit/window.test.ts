@@ -100,6 +100,25 @@ describe('the sidebar', () => {
       ['logs', 'i-hugeicons-star'],
     ])
   })
+
+  test('groups saved queries into folders and surfaces database routines', () => {
+    const catalog = {
+      schema: 'public',
+      tables: [table('public', 'orders')],
+      routines: [{ schema: 'public', name: 'calc_tax', kind: 'function', arguments: 'amount int', returns: 'int', definition: 'SELECT amount * 0.1' }],
+    } as unknown as Catalog
+    const groups = databaseGroups(
+      catalog,
+      [
+        { uuid: 'q1', title: 'Loose query', body: 'SELECT 1' },
+        { uuid: 'q2', title: 'Monthly revenue', body: 'SELECT 2', query_folder_id: 7 },
+      ],
+      { isStacksProject: false, queryFolders: [{ id: 7, uuid: 'f-1', name: 'Reports' }] },
+    )
+    expect(groups.map(g => g.label)).toEqual(['Tables', 'Functions & Procedures', 'Saved queries', 'Reports'])
+    expect(groups[1]!.items[0]!.label).toBe('calc_tax')
+    expect(groups[3]!.items[0]!.label).toBe('Monthly revenue')
+  })
 })
 
 test('settings keep only values that make sense', () => {

@@ -5,6 +5,9 @@ import { workspaceStore } from '../../stores/workspace'
 
 const dialog = useRef('save-query-dialog')
 const title = state('')
+const folderId = state('')
+const creatingFolder = state(false)
+const newFolderName = state('')
 const problem = state('')
 const renaming = derived(() => Boolean(shellStore.subject().id))
 
@@ -15,17 +18,38 @@ effect(() => {
       return dialog.current?.close()
     const given = String(shellStore.subject().title ?? '')
     title.set(!shellStore.subject().id && /^Query \d+$/.test(given) ? '' : given)
+    const rawFolder = shellStore.subject().folderId
+    folderId.set(rawFolder ? String(rawFolder) : '')
+    creatingFolder.set(false)
+    newFolderName.set('')
     problem.set('')
     dialog.current?.showModal()
   })
 })
 
+async function createFolder() {
+  const name = newFolderName().trim()
+  if (!name)
+    return
+  problem.set('')
+  try {
+    const folder = await connectionsStore.saveQueryFolder({ name })
+    folderId.set(String(folder.id))
+    newFolderName.set('')
+    creatingFolder.set(false)
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+}
+
 async function save() {
   const { id, tab, body } = shellStore.subject()
+  const chosenFolder = folderId() ? Number(folderId()) : null
   try {
     const query = await connectionsStore.saveQuery(id
-      ? { id, title: title().trim(), body }
-      : { title: title().trim(), body, connection: workspaceStore.connection()?.uuid })
+      ? { id, title: title().trim(), body, folderId: chosenFolder }
+      : { title: title().trim(), body, connection: workspaceStore.connection()?.uuid, folderId: chosenFolder })
     if (tab)
       workspaceStore.update(tab, { title: query.title, saved: query.uuid, unsaved: false })
     if (id) {
@@ -48,6 +72,19 @@ async function save() {
   <form @submit.prevent="save()">
     <h2 id="qb-save-title" :text="renaming() ? 'Rename Query' : 'Save Query'"></h2>
     <label>Name<input type="text" x-model="title" required maxlength="120" placeholder="Late orders" autocomplete="off"></label>
+    <label>Folder
+      <span class="qb-form-row">
+        <select class="qb-wide" x-model="folderId">
+          <option value="">No folder</option>
+          <option :for="folder in connectionsStore.queryFolders()" :key="folder.uuid" :value="String(folder.id)" :selected="String(folder.id) === folderId()">{{ folder.name }}</option>
+        </select>
+        <button type="button" class="qb-button" @click="creatingFolder.set(!creatingFolder())" :text="creatingFolder() ? 'Cancel' : '+ Folder'"></button>
+      </span>
+    </label>
+    <div :if="creatingFolder()" class="qb-form-row">
+      <input class="qb-wide" type="text" x-model="newFolderName" placeholder="New folder name" autocomplete="off" spellcheck="false" @keydown.enter.prevent="createFolder()">
+      <button type="button" class="qb-button" data-kind="main" :disabled="!newFolderName().trim()" @click="createFolder()">Add</button>
+    </div>
     <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
     <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="button" class="qb-button" @click="shellStore.dialog.set('')">Cancel</button><button type="submit" class="qb-button" data-kind="main">Save</button></div>
   </form>
