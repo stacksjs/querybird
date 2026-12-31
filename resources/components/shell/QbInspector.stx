@@ -11,6 +11,8 @@ const inspected = derived(() => shellStore.inspected())
 const open = derived(() => shellStore.inspectorOpen())
 /** Whole values that were fetched for the row on show, by column. */
 const whole = state({})
+const binaryBase64 = state({})
+const expandedRelated = state({})
 const editingIndex = state(-1)
 const draftValue = state('')
 const modelError = state('')
@@ -29,6 +31,8 @@ effect(() => {
     relatedAbort?.abort()
     relatedAbort = null
     whole.set({})
+    binaryBase64.set({})
+    expandedRelated.set({})
     editingIndex.set(-1)
     modelError.set('')
     prodConfirm.set('')
@@ -414,11 +418,34 @@ async function fetchWhole(index) {
       return
     if (!value)
       return shellStore.say('This value is no longer at hand. Refresh to load it again.')
+    if ('base64' in value)
+      binaryBase64.set({ ...binaryBase64(), [index]: value.base64 })
     whole.set({ ...whole(), [index]: 'text' in value ? value.text : `0x${Array.from(atob(value.base64), letter => letter.charCodeAt(0).toString(16).padStart(2, '0')).join('')}` })
   }
   catch (error) {
     shellStore.say(error.message)
   }
+}
+
+async function copyBase64(index) {
+  const b64 = binaryBase64()[index]
+  if (!b64)
+    return
+  const ok = await copyText(b64)
+  shellStore.say(ok ? 'Copied Base64.' : 'Could not copy to the clipboard.')
+}
+
+function toggleRelatedGroup(key) {
+  expandedRelated.set({ ...expandedRelated(), [key]: !expandedRelated()[key] })
+}
+
+function summarizeRelatedRow(row) {
+  if (!row || typeof row !== 'object')
+    return ''
+  return Object.entries(row)
+    .slice(0, 3)
+    .map(([k, v]) => `${k}=${v === null ? 'NULL' : String(v).slice(0, 28)}`)
+    .join(' · ')
 }
 </script>
 
@@ -465,11 +492,15 @@ async function fetchWhole(index) {
         <span class="qb-inline-edit-buttons">
           <button type="submit" class="qb-button" data-kind="main" :disabled="savingModel()" :text="workspaceStore.editMode() === 'model' && currentModel() ? (savingModel() ? 'Saving…' : 'Update Model') : 'Stage'"></button>
           <button :if="field.kind === 'json'" type="button" class="qb-button" @click="formatDraftJson()">Format JSON</button>
+          <button :if="field.kind === 'date'" type="button" class="qb-button" @click="draftValue.set(new Date().toISOString().replace('T', ' ').slice(0, 19))">Now (UTC)</button>
+          <button :if="field.kind === 'date'" type="button" class="qb-button" @click="draftValue.set(new Date().toISOString().slice(0, 10))">Today</button>
+          <button :if="field.name === 'uuid' || field.name.endsWith('_uuid')" type="button" class="qb-button" @click="draftValue.set(crypto.randomUUID())">UUID</button>
           <button type="button" class="qb-button" :disabled="savingModel()" @click="commitEdit(field, true)">Set NULL</button>
           <button type="button" class="qb-button" @click="editingIndex.set(-1); modelError.set('')">Cancel</button>
         </span>
       </form>
       <button :if="field.short" type="button" class="qb-link" @click="fetchWhole(field.index)">Show all, <span :text="field.size"></span></button>
+      <button :if="binaryBase64()[field.index]" type="button" class="qb-link" @click="copyBase64(field.index)">Copy Base64</button>
       <button :if="field.link" type="button" class="qb-link" @click="inspected().follow(String(field.index))">Open in <span :text="field.link"></span></button>
     </div>
   </dl>
@@ -482,6 +513,10 @@ async function fetchWhole(index) {
     <div :for="(group, gIdx) in related()" :key="gIdx" style="margin-bottom: 8px">
       <div class="qb-field-head">
         <button type="button" class="qb-link" @click="openRelatedGroup(group)" :text="group.label + ' (' + group.rows.length + ')'"></button>
+        <button :if="group.rows.length" type="button" class="qb-quiet" @click="toggleRelatedGroup(group.label + ':' + gIdx)" :text="expandedRelated()[group.label + ':' + gIdx] ? 'Hide' : 'Preview'"></button>
+      </div>
+      <div :if="expandedRelated()[group.label + ':' + gIdx]" style="display: grid; gap: 4px; margin-top: 6px">
+        <code :for="(rRow, rIdx) in group.rows.slice(0, 5)" :key="rIdx" class="qb-message-sql" :text="summarizeRelatedRow(rRow)"></code>
       </div>
     </div>
   </div>

@@ -1,4 +1,5 @@
 <script client>
+import { copyText } from '../../functions/desktop-bridge'
 import { ACCESS_ICONS, ACCESS_NAMES, ENGINE_NAMES, plural } from '../../functions/places'
 import { changesStore } from '../../stores/changes'
 import { connectionsStore } from '../../stores/connections'
@@ -18,6 +19,16 @@ const facts = derived(() => {
   const { rows, ms, note } = status()
   return [rows, ms === undefined ? '' : `${ms < 10 ? ms.toFixed(1) : Math.round(ms).toLocaleString('en-US')} ms`, note].filter(Boolean).join('  ·  ')
 }, { equals: Object.is })
+
+function copyServerInfo() {
+  const conn = connection()
+  const about = workspaceStore.about()
+  if (!conn || !about)
+    return
+  const tls = about.encrypted === true ? 'TLS' : about.encrypted === false ? 'Unencrypted' : 'Local'
+  void copyText(`${conn.name} (${ENGINE_NAMES[conn.engine]} ${about.version}, ${tls})`)
+    .then(ok => ok && shellStore.say('Copied server version info.'))
+}
 </script>
 
 <footer class="qb-status">
@@ -26,6 +37,6 @@ const facts = derived(() => {
   <button :if="stagedCount() > 0" type="button" class="qb-link" style="margin: 0" title="Review staged changes (Cmd+S)" @click="shellStore.show('review')" :text="plural(stagedCount(), 'staged change')"></button>
   <span :if="workspaceStore.about()?.encrypted === true" title="Connection is encrypted with TLS.">TLS</span>
   <span :if="workspaceStore.about()?.encrypted === false" title="What travels between this computer and the database can be read on the way.">Not encrypted</span>
-  <span :text="version()"></span>
-  <span :if="connection()" class="qb-status-mode"><span :class="ACCESS_ICONS[connection().access_mode]" aria-hidden="true"></span><span :text="ACCESS_NAMES[connection().access_mode]"></span></span>
+  <button :if="version()" type="button" title="Click to copy server version info" @click="copyServerInfo()" :text="version()"></button>
+  <button :if="connection()" type="button" class="qb-status-mode" title="Edit connection and access mode" @click="shellStore.show('connection', { connection: connection() })"><span :class="ACCESS_ICONS[connection().access_mode]" aria-hidden="true"></span><span :text="ACCESS_NAMES[connection().access_mode]"></span></button>
 </footer>

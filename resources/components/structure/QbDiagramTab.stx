@@ -5,7 +5,9 @@ import { workspaceStore } from '../../stores/workspace'
 
 const filterInput = state('')
 const filter = state('')
+const connectedOnly = state(false)
 const zoom = state(1)
+const viewport = useRef('diagram-viewport')
 const isActive = derived(() => workspaceStore.activeTab()?.kind === 'diagram')
 
 let filterTimer
@@ -14,14 +16,6 @@ function onFilterInput(val) {
   clearTimeout(filterTimer)
   filterTimer = setTimeout(() => filter.set(val), 120)
 }
-
-const tables = derived(() => {
-  if (!isActive())
-    return []
-  const query = filter().trim().toLowerCase()
-  const list = workspaceStore.catalog()?.tables ?? []
-  return query ? list.filter(t => t.name.toLowerCase().includes(query)) : list
-})
 
 const relations = derived(() => {
   if (!isActive())
@@ -48,6 +42,31 @@ const relations = derived(() => {
   }
   return edges
 })
+
+const tables = derived(() => {
+  if (!isActive())
+    return []
+  const query = filter().trim().toLowerCase()
+  let list = workspaceStore.catalog()?.tables ?? []
+  if (connectedOnly()) {
+    const linked = new Set()
+    for (const edge of relations()) {
+      linked.add(edge.from)
+      linked.add(edge.to)
+    }
+    list = list.filter(t => linked.has(t.name))
+  }
+  return query ? list.filter(t => t.name.toLowerCase().includes(query)) : list
+})
+
+function fitDiagram() {
+  const box = viewport.current
+  const current = layout()
+  if (!box || !current.width || !current.height)
+    return
+  const scale = Math.min(box.clientWidth / current.width, box.clientHeight / current.height)
+  zoom.set(Math.max(0.35, Math.min(1.2, Math.round(scale * 100) / 100)))
+}
 
 function escapeXml(text) {
   return String(text ?? '')
@@ -148,15 +167,17 @@ effect(() => {
       </div>
       <span class="flex-1"></span>
       <input type="search" :value="filterInput()" @input="onFilterInput($event.target.value)" placeholder="Filter tables…" aria-label="Filter diagram tables">
-      <button type="button" class="qb-quiet" aria-label="Zoom out" @click="zoom.set(Math.max(0.5, Math.round((zoom() - 0.15) * 100) / 100))">-</button>
-      <button type="button" class="qb-quiet" @click="zoom.set(1)" :text="Math.round(zoom() * 100) + '%'"></button>
+      <button type="button" class="qb-quiet" :aria-pressed="connectedOnly() ? 'true' : 'false'" title="Show only tables that participate in a foreign key or model relation" @click="connectedOnly.set(!connectedOnly())">Connected Only</button>
+      <button type="button" class="qb-quiet" aria-label="Zoom out" @click="zoom.set(Math.max(0.35, Math.round((zoom() - 0.15) * 100) / 100))">-</button>
+      <button type="button" class="qb-quiet" title="Reset to 100%" @click="zoom.set(1)" :text="Math.round(zoom() * 100) + '%'"></button>
       <button type="button" class="qb-quiet" aria-label="Zoom in" @click="zoom.set(Math.min(1.8, Math.round((zoom() + 0.15) * 100) / 100))">+</button>
+      <button type="button" class="qb-quiet" title="Fit diagram to viewport" @click="fitDiagram()">Fit</button>
       <button type="button" class="qb-button" @click="exportSvg()">Export SVG</button>
     </div>
 
     <div :if="!tables().length" class="qb-empty"><p class="qb-muted">No tables match this filter.</p></div>
 
-    <div :if="tables().length" class="qb-review-card" style="overflow: auto; max-height: 70vh; padding: 0">
+    <div :if="tables().length" ref="diagram-viewport" class="qb-review-card" style="overflow: auto; max-height: 70vh; padding: 0">
       <svg :width="Math.round(layout().width * zoom())" :height="Math.round(layout().height * zoom())" :viewBox="'0 0 ' + layout().width + ' ' + layout().height" role="img" aria-label="Database schema graph" style="display: block">
         <path :for="edge in layout().edges" :key="edge.id" :d="edge.path" fill="none" stroke="var(--qb-accent)" stroke-width="1.6" :stroke-dasharray="edge.kind === 'fk' ? '6,4' : ''" />
         <g :for="node in layout().nodes" :key="node.table.schema + ':' + node.table.name" style="cursor: pointer" @click="workspaceStore.openTable({ schema: node.table.schema, name: node.table.name }, true)">
