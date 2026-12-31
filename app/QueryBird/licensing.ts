@@ -25,27 +25,36 @@ export interface LicenseStatus {
 const LICENSE_SECRET = 'license.key'
 const LICENSE_META_SECRET = 'license.meta'
 const LICENSE_TOKEN_SECRET = 'license.token'
-const KEY_FORMAT = /^QB(?:PRO|LIFE)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
+const PREFIXED_KEY_FORMAT = /^QB(?:PRO|LIFE)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
+const STACKS_KEY_FORMAT = /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){4}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * Trusted Ed25519 public keys baked into QueryBird builds for offline license
+ * token verification. Add a new key id before rotating the server's private key.
+ */
+export const EMBEDDED_LICENSE_PUBLIC_KEYS: Readonly<LicensePublicKeys> = {
+  'qb-2026': 'ed25519-public:MCowBQYDK2VwAyEAwzC567WkdW3cwtC3OBzrXwJT-J3Q05Gr-mt59-TjJlM',
+}
+
 function configuredPublicKeys(): LicensePublicKeys {
+  const keys: LicensePublicKeys = { ...EMBEDDED_LICENSE_PUBLIC_KEYS }
   const rawMap = process.env.QUERYBIRD_LICENSE_PUBLIC_KEYS?.trim()
   if (rawMap) {
     try {
       const parsed = JSON.parse(rawMap) as Record<string, unknown>
-      const keys: LicensePublicKeys = {}
       for (const [k, v] of Object.entries(parsed)) {
         if (typeof v === 'string' && v.trim())
           keys[k] = v.trim()
       }
-      if (Object.keys(keys).length > 0)
-        return keys
     }
-    catch { /* fall through */ }
+    catch { /* ignore malformed override */ }
   }
   const pub = process.env.QUERYBIRD_LICENSE_PUBLIC_KEY?.trim()
   const keyId = process.env.QUERYBIRD_LICENSE_KEY_ID?.trim() || 'v1'
-  return pub ? { [keyId]: pub } : {}
+  if (pub)
+    keys[keyId] = pub
+  return keys
 }
 
 export function currentDeviceHash(): string {
@@ -54,12 +63,27 @@ export function currentDeviceHash(): string {
 
 export function validateLicenseKeyFormat(rawKey: string): { plan: 'standard' | 'lifetime', normalized: string } | null {
   const normalized = rawKey.trim().toUpperCase()
-  if (!KEY_FORMAT.test(normalized))
-    return null
-  return {
-    plan: normalized.startsWith('QBLIFE-') ? 'lifetime' : 'standard',
-    normalized,
+  if (PREFIXED_KEY_FORMAT.test(normalized)) {
+    return {
+      plan: normalized.startsWith('QBLIFE-') ? 'lifetime' : 'standard',
+      normalized,
+    }
   }
+  if (STACKS_KEY_FORMAT.test(normalized)) {
+    return {
+      plan: 'standard',
+      normalized,
+    }
+  }
+  return null
+}
+
+function planFromTier(tier: unknown, fallback: 'standard' | 'lifetime'): 'standard' | 'lifetime' {
+  if (tier === 'lifetime')
+    return 'lifetime'
+  if (tier === 'standard' || tier === 'team')
+    return 'standard'
+  return fallback
 }
 
 const LICENSE_CACHE = new WeakMap<Secrets, { key: string, status: LicenseStatus, expiresAt: number }>()
@@ -67,7 +91,7 @@ const LICENSE_CACHE_TTL_MS = 5 * 60_000
 
 export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Promise<LicenseStatus> {
   const useCache = secrets === runtime.secrets
-  const pubKey = process.env.QUERYBIRD_LICENSE_PUBLIC_KEY?.trim() ?? ''
+  const pubKey = `${process.env.QUERYBIRD_LICENSE_PUBLIC_KEY?.trim() ?? ''}|${process.env.QUERYBIRD_LICENSE_PUBLIC_KEYS?.trim() ?? ''}`
   const now = Date.now()
   if (useCache) {
     const cached = LICENSE_CACHE.get(secrets)
@@ -96,7 +120,7 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
   if (!parsed)
     return remember({ active: false, plan: 'free', deviceName, deviceHash, offlineGrace: false })
 
-  let meta: { expiresAt?: string | null, checkedAt?: string } = {}
+  let meta: { expiresAt?: string | null, checkedAt?: string, tier?: string } = {}
   if (rawMeta) {
     try { meta = JSON.parse(rawMeta) as typeof meta }
     catch { /* ignore */ }
@@ -104,11 +128,13 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
 
   // Verify signed Ed25519 token when public keys & token are present.
   let verifiedSignature = false
+  let resolvedPlan = planFromTier(meta.tier, parsed.plan)
   const publicKeys = configuredPublicKeys()
   if (token && Object.keys(publicKeys).length > 0) {
     try {
       const payload = verifyToken(token, publicKeys, deviceHash)
       verifiedSignature = true
+      resolvedPlan = planFromTier(payload.tier, resolvedPlan)
       if (payload.expiresAt !== undefined)
         meta.expiresAt = payload.expiresAt
     }
@@ -136,7 +162,7 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
 
   return remember({
     active,
-    plan: active ? parsed.plan : 'free',
+    plan: active ? resolvedPlan : 'free',
     keyPreview: `${parsed.normalized.slice(0, 11)}••••`,
     deviceName,
     deviceHash,
@@ -151,15 +177,15 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
 
 /** Allowed license verification endpoints derived strictly from config/address.ts (never client-controlled). */
 export function licenseActivateEndpoint(): string {
-  return `${productionOrigin()}/api/licenses/activate`
+  return `${productionOrigin()}/licenses/activate`
 }
 
 export function licenseDeactivateEndpoint(): string {
-  return `${productionOrigin()}/api/licenses/deactivate`
+  return `${productionOrigin()}/licenses/deactivate`
 }
 
 export function licenseCheckEndpoint(): string {
-  return `${productionOrigin()}/api/licenses/check`
+  return `${productionOrigin()}/licenses/check`
 }
 
 export const licenseVerifyEndpoint = licenseActivateEndpoint
@@ -171,10 +197,11 @@ export async function activateLicenseKey(
 ): Promise<LicenseStatus> {
   const parsed = validateLicenseKeyFormat(rawKey)
   if (!parsed)
-    throw new EngineFailure({ message: 'License key must look like QBPRO-XXXX-XXXX-XXXX or QBLIFE-XXXX-XXXX-XXXX.', code: 'INVALID_LICENSE' })
+    throw new EngineFailure({ message: 'License key must look like XXXX-XXXX-XXXX-XXXX-XXXX or QBPRO-XXXX-XXXX-XXXX.', code: 'INVALID_LICENSE' })
 
   const opts = typeof options === 'string' ? { verifyOnline: true } : (options ?? {})
   const deviceHash = currentDeviceHash()
+  let tier: 'standard' | 'lifetime' = parsed.plan
   let expiresAt: string | null = parsed.plan === 'lifetime'
     ? null
     : new Date(Date.now() + 365 * DAY_MS).toISOString()
@@ -184,6 +211,7 @@ export async function activateLicenseKey(
   if (signedToken && Object.keys(publicKeys).length > 0) {
     try {
       const payload = verifyToken(signedToken, publicKeys, deviceHash)
+      tier = planFromTier(payload.tier, tier)
       if (payload.expiresAt !== undefined)
         expiresAt = payload.expiresAt
     }
@@ -227,15 +255,19 @@ export async function activateLicenseKey(
     const data = await res.json() as {
       expires_at?: string | null
       token?: string
-      license?: { expiresAt?: string | null, updatesUntil?: string | null }
+      license?: { tier?: string, expiresAt?: string | null, updatesUntil?: string | null }
     }
+    if (data.license?.tier)
+      tier = planFromTier(data.license.tier, tier)
     if (data.license?.expiresAt !== undefined)
       expiresAt = data.license.expiresAt
     else if (data.expires_at !== undefined)
       expiresAt = data.expires_at
     if (data.token) {
-      if (Object.keys(publicKeys).length > 0)
-        verifyToken(data.token, publicKeys, deviceHash)
+      if (Object.keys(publicKeys).length > 0) {
+        const payload = verifyToken(data.token, publicKeys, deviceHash)
+        tier = planFromTier(payload.tier, tier)
+      }
       signedToken = data.token
     }
   }
@@ -243,6 +275,7 @@ export async function activateLicenseKey(
   await Promise.all([
     secrets.set(LICENSE_SECRET, parsed.normalized),
     secrets.set(LICENSE_META_SECRET, JSON.stringify({
+      tier,
       expiresAt,
       checkedAt: new Date().toISOString(),
     })),
@@ -276,16 +309,20 @@ export async function recheckLicenseKey(
     valid?: boolean
     reason?: string
     token?: string
-    license?: { expiresAt?: string | null }
+    license?: { tier?: string, expiresAt?: string | null }
   }
   if (data.valid === false && ['revoked', 'refunded', 'released', 'not-found'].includes(String(data.reason ?? '')))
     return deactivateLicenseKey(secrets, { notifyOnline: false })
   if (data.valid) {
     const publicKeys = configuredPublicKeys()
-    if (data.token && Object.keys(publicKeys).length > 0)
-      verifyToken(data.token, publicKeys, deviceHash)
+    let tier = data.license?.tier
+    if (data.token && Object.keys(publicKeys).length > 0) {
+      const payload = verifyToken(data.token, publicKeys, deviceHash)
+      tier = payload.tier
+    }
     await Promise.all([
       secrets.set(LICENSE_META_SECRET, JSON.stringify({
+        ...(tier ? { tier } : {}),
         expiresAt: data.license?.expiresAt ?? null,
         checkedAt: new Date().toISOString(),
       })),
