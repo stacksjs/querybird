@@ -9,6 +9,7 @@ import { extractVariables, substituteVariables, variableLabel } from '../../../a
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns } from '../../functions/cell-format'
 import { copyText, haptic, notifyIfAway } from '../../functions/desktop-bridge'
+import { parseExplainNodes } from '../../functions/explain-plan'
 import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { QuerySession, statementAt } from '../../functions/query-session'
@@ -44,6 +45,7 @@ const stagedCount = derived(() => changesStore.entries().length)
 const dialect = () => workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
 const plan = state(null)
 const planError = state('')
+const planView = state('visual')
 const pane = state('results')
 const pendingVars = state(null)
 const varValues = state({})
@@ -353,6 +355,8 @@ const planText = derived(() => {
   return typeof current.raw === 'string' ? current.raw : JSON.stringify(current.raw, null, 2)
 })
 
+const planNodes = derived(() => parseExplainNodes(plan()))
+
 const planWarnings = derived(() => {
   const text = planText()
   if (!text)
@@ -589,6 +593,8 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
           <button :if="results().length > 0" type="button" class="qb-quiet" :aria-pressed="pane() === 'messages' ? 'true' : 'false'" @click="pane.set('messages')">Messages</button>
           <button :if="plan() || planError()" type="button" class="qb-quiet" :aria-pressed="pane() === 'plan' ? 'true' : 'false'" @click="pane.set('plan')">Plan</button>
           <span class="flex-1"></span>
+          <button :if="pane() === 'plan' && plan() && planNodes().length" type="button" class="qb-quiet" :aria-pressed="planView() === 'visual' ? 'true' : 'false'" @click="planView.set('visual')">Visual</button>
+          <button :if="pane() === 'plan' && plan() && planNodes().length" type="button" class="qb-quiet" :aria-pressed="planView() === 'raw' ? 'true' : 'false'" @click="planView.set('raw')">Raw</button>
           <button :if="pane() === 'plan' && plan()" type="button" class="qb-quiet" @click="copyPlan()">Copy Plan</button>
           <button :if="pane() === 'results' && result()?.columns.length" type="button" class="qb-quiet" @click="copyResultInserts()">Copy INSERTs</button>
           <button :if="pane() === 'results' && result()?.columns.length" type="button" class="qb-quiet" @click="copyResultMarkdown()">Copy Markdown</button>
@@ -610,7 +616,23 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
           <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
           <span class="qb-notice-text" :text="planWarnings().join(' ')"></span>
         </div>
-        <pre :if="pane() === 'plan' && plan()" class="qb-plan" :text="planText()"></pre>
+        <div :if="pane() === 'plan' && plan() && planView() === 'visual' && planNodes().length" class="qb-messages" role="region" aria-label="Visual query plan">
+          <div :for="node in planNodes()" :key="node.id" class="qb-message-row" :data-status="node.warn ? 'error' : 'ok'" :style="'margin-left:' + (node.depth * 18) + 'px'">
+            <div class="qb-message-head">
+              <strong :text="node.label"></strong>
+              <code :if="node.relation" :text="node.relation"></code>
+              <span :if="node.warn" class="qb-tag" data-kind="warn">Scan / Sort</span>
+              <span class="flex-1"></span>
+              <span :if="node.rows !== null" class="qb-muted" :text="plural(Math.round(node.rows), 'row')"></span>
+              <span :if="node.cost !== null" class="qb-muted" :text="'cost ' + node.cost.toFixed(1)"></span>
+            </div>
+            <div :if="node.detail" class="qb-message-sql" :text="node.detail"></div>
+            <div style="height: 4px; border-radius: 999px; background: var(--qb-border); overflow: hidden; margin-top: 3px">
+              <div :style="'height: 100%; width:' + node.sharePct + '%; background:' + (node.warn ? 'var(--qb-warn)' : 'var(--qb-accent)')"></div>
+            </div>
+          </div>
+        </div>
+        <pre :if="pane() === 'plan' && plan() && (planView() === 'raw' || !planNodes().length)" class="qb-plan" :text="planText()"></pre>
         <div :if="pane() === 'results' && result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
         <div :show="pane() === 'results' && result()?.columns.length" class="qb-grid">
           <DataGrid id="qb-results" label="Results" height="100%" :rowHeight="preferencesStore.rowHeight()" reorderable contextMenu selection="cell" nullLabel="NULL" filterable="false" exportable="false" @cell="inspect($event)" @range="onResultRange($event)" @context="cellMenu($event)" />

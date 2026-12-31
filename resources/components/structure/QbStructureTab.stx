@@ -298,6 +298,7 @@ function dropIndex(name) {
         <button type="button" aria-pressed="false" title="Switch to Data (Cmd+Shift+D)" @click="workspaceStore.openTable({ schema: table().schema, name: table().name }, true)">Data</button>
         <button type="button" aria-pressed="true">Structure</button>
       </span>
+      <button type="button" class="qb-button" title="Compare schema history or another connection" @click="workspaceStore.openSchemaDiff()">Compare Schema…</button>
       <button :if="isWritable()" type="button" class="qb-button" @click="startRenameTable()">Rename…</button>
       <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeTruncate()">Empty…</button>
       <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="proposeDropTable()">Drop Table…</button>

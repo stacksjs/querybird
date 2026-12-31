@@ -95,12 +95,18 @@ export interface DownloadArtifact {
   arch: string
   state: string
   filename: string
+  url: string
   size: string
   checksum: string
   icon: string
 }
 
 export const DOWNLOAD_VERSION = '0.1.1'
+export const DOWNLOAD_RELEASE_URL = `https://github.com/stacksjs/querybird/releases/tag/v${DOWNLOAD_VERSION}`
+export const DOWNLOAD_CHECKSUMS_URL = `https://github.com/stacksjs/querybird/releases/download/v${DOWNLOAD_VERSION}/checksums.txt`
+
+const releaseAsset = (filename: string): string =>
+  `https://github.com/stacksjs/querybird/releases/download/v${DOWNLOAD_VERSION}/${filename}`
 
 export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
   {
@@ -108,8 +114,9 @@ export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
     arch: 'Apple Silicon (arm64)',
     state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-darwin-arm64.dmg`,
+    url: releaseAsset(`QueryBird-${DOWNLOAD_VERSION}-darwin-arm64.dmg`),
     size: '~25 MB',
-    checksum: 'SHA-256 in release checksums.txt',
+    checksum: 'SHA-256 in checksums.txt',
     icon: 'i-hugeicons-apple',
   },
   {
@@ -117,17 +124,19 @@ export const DOWNLOAD_ARTIFACTS: readonly DownloadArtifact[] = [
     arch: 'x64 (64-bit)',
     state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-win32-x64.zip`,
+    url: releaseAsset(`QueryBird-${DOWNLOAD_VERSION}-win32-x64.zip`),
     size: '~14 MB',
-    checksum: 'SHA-256 in release checksums.txt',
+    checksum: 'SHA-256 in checksums.txt',
     icon: 'i-hugeicons-computer',
   },
   {
     platform: 'Linux',
-    arch: 'x64',
+    arch: 'x64 (64-bit)',
     state: 'Available',
     filename: `QueryBird-${DOWNLOAD_VERSION}-linux-x64.tar.gz`,
+    url: releaseAsset(`QueryBird-${DOWNLOAD_VERSION}-linux-x64.tar.gz`),
     size: '~13 MB',
-    checksum: 'SHA-256 in release checksums.txt',
+    checksum: 'SHA-256 in checksums.txt',
     icon: 'i-hugeicons-terminal',
   },
 ] as const

@@ -1,7 +1,7 @@
 @extends('site')
 @section('content')
 <script server>
-import { DOWNLOAD_ARTIFACTS, DOWNLOAD_VERSION } from '../data/changelog'
+import { DOWNLOAD_ARTIFACTS, DOWNLOAD_CHECKSUMS_URL, DOWNLOAD_RELEASE_URL, DOWNLOAD_VERSION } from '../data/changelog'
 import { HERO_SNIPPET_HTML as cliSnippet } from '../data/home'
 
 const pageTitle = 'Download QueryBird - macOS, Windows, and Linux'
@@ -13,7 +13,7 @@ const pageCanonical = 'https://querybird.org/download'
   <PageHeading
     current="Download"
     title="Download QueryBird"
-    summary="Current build series: 0.1.0-alpha. Built as a native Craft webview with a compiled Bun agent for macOS, Windows, and Linux."
+    summary="Current release: v0.1.1. Native Craft desktop app with a compiled Home agent for macOS, Windows, and Linux."
   />
 
   <section class="bento-pane">
@@ -27,15 +27,15 @@ const pageCanonical = 'https://querybird.org/download'
           <span class="engine-status" data-qb-platform-badge>{{ item.state }}</span>
           <p style="margin: 0; font-size: 13px; color: var(--bento-muted)">{{ item.arch }} · {{ item.size }}</p>
           <code style="font: 12px/1.4 var(--bento-mono); color: var(--bento-muted); word-break: break-all">{{ item.filename }}</code>
-          <span style="font-size: 12px; color: var(--bento-muted)">SHA-256: {{ item.checksum }}</span>
+          <a href="{{ DOWNLOAD_CHECKSUMS_URL }}" style="font-size: 12px; color: var(--bento-muted)">{{ item.checksum }}</a>
           <div style="margin-top: auto; padding-top: 8px">
-            <span class="tab-pill" style="display: inline-block; cursor: default; font-size: 12px">Installer links open on release</span>
+            <a href="{{ item.url }}" class="qb-cta-btn qb-cta-btn--main" style="height: 2.2rem; font-size: 12.5px">Download for {{ item.platform }}</a>
           </div>
         </article>
       @endforeach
     </div>
     <p style="margin: 1rem 0 0; font-size: 13px; color: var(--bento-muted)">
-      Version {{ DOWNLOAD_VERSION }}. Public signed and notarized installers will be linked here once the first public release is approved.
+      Version {{ DOWNLOAD_VERSION }} · <a href="{{ DOWNLOAD_RELEASE_URL }}">Release notes &amp; all assets</a> · Or install via Pantry: <code>pantry install github.com/stacksjs/querybird</code>
     </p>
   </section>
 

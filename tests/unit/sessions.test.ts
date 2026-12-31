@@ -2,6 +2,7 @@ import type { CatalogTable } from 'bun-query-builder/inspect'
 import type { Agent, StreamLine } from '../../resources/functions/agent-client'
 import { describe, expect, test } from 'bun:test'
 import { cellMeta, cellText, formatCsvRow, formatDisplayValue, formatMarkdownTable, gridColumns, sizeOf } from '../../resources/functions/cell-format'
+import { parseExplainNodes } from '../../resources/functions/explain-plan'
 import { QuerySession, statementAt } from '../../resources/functions/query-session'
 import { summarizeCellRange } from '../../resources/functions/range-stats'
 import { PAGE, TableSession } from '../../resources/functions/table-session'
@@ -268,4 +269,32 @@ test('formatDisplayValue and gridColumns format Stacks dashboardFormat money, by
   ], null, formats)
   expect(cols[0]!.accessor(['1999', '4096'])).toBe('$19.99')
   expect(cols[1]!.accessor(['1999', '4096'])).toBe('4.0 KB')
+})
+
+test('parseExplainNodes renders visual plan trees with scan warnings for Postgres, MySQL, and SQLite', () => {
+  const pg = parseExplainNodes({
+    format: 'json',
+    raw: [{
+      Plan: {
+        'Node Type': 'Sort',
+        'Total Cost': 200,
+        'Plan Rows': 50,
+        'Plans': [{ 'Node Type': 'Seq Scan', 'Relation Name': 'orders', 'Total Cost': 100, 'Plan Rows': 50 }],
+      },
+    }],
+  })
+  expect(pg.map(n => [n.label, n.depth, n.sharePct, n.warn])).toEqual([
+    ['Sort', 0, 100, false],
+    ['Seq Scan', 1, 50, true],
+  ])
+
+  const sqlite = parseExplainNodes({
+    format: 'table',
+    columns: [{ name: 'id' }, { name: 'parent' }, { name: 'notused' }, { name: 'detail' }],
+    rows: [
+      ['2', '0', '0', 'SCAN orders'],
+      ['4', '2', '0', 'SEARCH customers USING INTEGER PRIMARY KEY (rowid=?)'],
+    ],
+  })
+  expect(sqlite.map(n => [n.depth, n.warn])).toEqual([[0, true], [1, false]])
 })
