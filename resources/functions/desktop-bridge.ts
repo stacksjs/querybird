@@ -63,6 +63,67 @@ export function initialConnectionParam(): string | null {
   }
 }
 
+/** True when this window was opened as a dedicated TablePlus-style Connections Manager window (`?view=connections`). */
+export function isConnectionsWindow(): boolean {
+  if (typeof location === 'undefined')
+    return false
+  try {
+    return new URLSearchParams(location.search).get('view') === 'connections'
+  }
+  catch {
+    return false
+  }
+}
+
+/** Opens or focuses the dedicated Connections Window (TablePlus-style) without closing active workspace windows. */
+export async function openConnectionsWindow(): Promise<boolean> {
+  if (typeof location === 'undefined')
+    return false
+  const url = `${location.origin}/?view=connections`
+  if (hasMenuBar() && nativeWindow.available) {
+    await nativeWindow.open({
+      name: 'querybird-connections',
+      url,
+      title: 'Connections - QueryBird',
+      width: 980,
+      height: 680,
+      minWidth: 760,
+      minHeight: 520,
+      titlebarHidden: true,
+      webWindowMaterial: true,
+      chromeControls: false,
+      persistentStorage: true,
+    })
+    return true
+  }
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(url, 'querybird-connections', 'noopener')
+    return true
+  }
+  return false
+}
+
+const DYNAMIC_ICON_STYLE_ID = 'qb-model-icons'
+
+/** Injects or clears dynamic Iconify CSS rules resolved from a connected Stacks project's models. */
+export function applyDynamicIconCss(css: string): void {
+  if (typeof document === 'undefined')
+    return
+  let style = document.getElementById(DYNAMIC_ICON_STYLE_ID) as HTMLStyleElement | null
+  if (!css) {
+    if (style)
+      style.textContent = ''
+    return
+  }
+  if (!style) {
+    style = document.createElement('style')
+    style.id = DYNAMIC_ICON_STYLE_ID
+    document.head.appendChild(style)
+  }
+  if (style.textContent !== css)
+    style.textContent = css
+}
+
 /** Opens a new native Craft window (or focuses the existing one for a given connection). */
 export async function openNewWindow(connection?: { uuid: string, name: string }): Promise<boolean> {
   if (typeof location === 'undefined')

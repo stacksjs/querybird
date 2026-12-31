@@ -1,4 +1,5 @@
 <script client>
+import { openConnectionsWindow } from '../../functions/desktop-bridge'
 import { ENVIRONMENT_NAMES } from '../../functions/places'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
@@ -48,6 +49,9 @@ function cycleTheme() {
   <span :if="connection() && connection().environment === 'production'" class="qb-tag" data-kind="production"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Production</span>
   <span :if="connection() && connection().environment !== 'production'" class="qb-tag" :text="ENVIRONMENT_NAMES[connection().environment]"></span>
   <span :if="busy()" class="qb-connecting" role="status"><span class="i-hugeicons-loading-03 qb-spin" aria-hidden="true"></span>Connecting</span>
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="Connections window" title="Connections window (Cmd+Shift+O)" @click="openConnectionsWindow()">
+    <span class="i-hugeicons-layers-01" aria-hidden="true"></span>
+  </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="New query" title="New query (Cmd+T)" @click="workspaceStore.newQuery()">
     <span class="i-hugeicons-add-01" aria-hidden="true"></span>
   </button>

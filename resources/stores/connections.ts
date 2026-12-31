@@ -37,7 +37,34 @@ export interface DiscoveredProjectInfo {
   name: string
   stacksVersion?: string
   modelCount: number
-  connections: { name: string, engine: Engine, isDefault: boolean, filePath?: string, host?: string, database?: string }[]
+  connections: { name: string, engine: Engine, isDefault: boolean, environment?: Environment, filePath?: string, host?: string, database?: string }[]
+  saved?: { id: number, path: string } | null
+}
+export interface SyncStacksSummary {
+  scannedProjects: number
+  syncedProjects: number
+  createdConnections: number
+  linkedConnections: number
+  skippedConnections: number
+  totalConnections: number
+}
+export interface ConnectionHealthInfo {
+  ok: boolean
+  uuid: string
+  name: string
+  engine: string
+  latencyMs: number
+  version?: string
+  encrypted?: boolean | null
+  tableCount?: number
+  viewCount?: number
+  totalRows?: number
+  integrity?: string | null
+  modelCount?: number
+  missingModelTables?: string[]
+  issues: string[]
+  error?: string
+  checkedAt: string
 }
 export interface SshProfileInfo {
   id: number
@@ -57,6 +84,10 @@ export const connectionsStore = defineStore('qb-connections', () => {
   const queries = state<SavedQueryInfo[]>([])
   const projects = state<DiscoveredProjectInfo[]>([])
   const sshProfiles = state<SshProfileInfo[]>([])
+  const health = state<Record<string, ConnectionHealthInfo>>({})
+  const syncing = state(false)
+  const checkingIds = state<Record<string, boolean>>({})
+  const checkProgress = state<{ done: number, total: number } | null>(null)
   const loaded = state(false)
 
   async function loadConnections(): Promise<void> {
@@ -126,6 +157,81 @@ export const connectionsStore = defineStore('qb-connections', () => {
     return res.connection
   }
 
+  async function syncStacksApps(force = false): Promise<SyncStacksSummary> {
+    syncing.set(true)
+    try {
+      const summary = await agent.post<SyncStacksSummary>('/projects/sync', { force })
+      await Promise.all([loadConnections(), loadProjects()])
+      if (summary.createdConnections > 0 || summary.linkedConnections > 0)
+        broadcastSync('connections')
+      return summary
+    }
+    finally {
+      syncing.set(false)
+    }
+  }
+
+  async function checkConnection(uuid: string): Promise<ConnectionHealthInfo> {
+    checkingIds.set({ ...checkingIds(), [uuid]: true })
+    try {
+      const res = await agent.post<ConnectionHealthInfo>(`/connections/${uuid}/check`, {})
+      health.set({ ...health(), [uuid]: res })
+      return res
+    }
+    catch (error) {
+      const failed: ConnectionHealthInfo = {
+        ok: false,
+        uuid,
+        name: list().find(c => c.uuid === uuid)?.name ?? uuid,
+        engine: list().find(c => c.uuid === uuid)?.engine ?? 'sqlite',
+        latencyMs: 0,
+        issues: [(error as Error).message || 'Check failed'],
+        error: (error as Error).message || 'Check failed',
+        checkedAt: new Date().toISOString(),
+      }
+      health.set({ ...health(), [uuid]: failed })
+      return failed
+    }
+    finally {
+      const next = { ...checkingIds() }
+      delete next[uuid]
+      checkingIds.set(next)
+    }
+  }
+
+  async function checkAllConnections(uuids: string[]): Promise<{ ok: number, warn: number, fail: number }> {
+    if (!uuids.length)
+      return { ok: 0, warn: 0, fail: 0 }
+    let ok = 0
+    let warn = 0
+    let fail = 0
+    let cursor = 0
+    let done = 0
+    checkProgress.set({ done: 0, total: uuids.length })
+    const worker = async (): Promise<void> => {
+      while (cursor < uuids.length) {
+        const id = uuids[cursor++]!
+        const res = await checkConnection(id)
+        if (!res.ok)
+          fail++
+        else if (res.issues.length > 0)
+          warn++
+        else
+          ok++
+        done++
+        checkProgress.set({ done, total: uuids.length })
+      }
+    }
+    const workers = Array.from({ length: Math.min(2, uuids.length) }, () => worker())
+    try {
+      await Promise.all(workers)
+      return { ok, warn, fail }
+    }
+    finally {
+      checkProgress.set(null)
+    }
+  }
+
   async function saveSshProfile(body: Record<string, unknown>): Promise<SshProfileInfo> {
     const res = await agent.post<{ profile: SshProfileInfo }>('/ssh', body)
     await loadSshProfiles()
@@ -167,7 +273,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
     broadcastSync('queries')
   }
 
-  return { list, groups, queries, projects, sshProfiles, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, openProject, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
+  return { list, groups, queries, projects, sshProfiles, health, syncing, checkingIds, checkProgress, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, openProject, syncStacksApps, checkConnection, checkAllConnections, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
 })
 
 if (typeof window !== 'undefined')

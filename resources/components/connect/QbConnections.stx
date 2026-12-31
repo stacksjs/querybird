@@ -1,8 +1,8 @@
 <script client>
 import { agent } from '../../functions/agent-client'
 import { openDatabaseFile } from '../../functions/commands'
-import { copyText, hasMenuBar, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
-import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS_SET, placeOf } from '../../functions/places'
+import { copyText, hasMenuBar, isConnectionsWindow, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
+import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS_SET, placeOf, plural } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -17,6 +17,27 @@ const loadingCloud = state('')
 const addingGroup = state(false)
 const newGroupName = state('')
 const groupInput = useRef('new-group-name')
+const dedicatedWindow = isConnectionsWindow()
+
+const healthSummary = derived(() => {
+  const map = connectionsStore.health()
+  const ids = new Set(shown().map(c => c.uuid))
+  let ok = 0
+  let warn = 0
+  let fail = 0
+  for (const [id, item] of Object.entries(map)) {
+    if (!ids.has(id))
+      continue
+    if (!item.ok)
+      fail++
+    else if (item.issues.length > 0)
+      warn++
+    else
+      ok++
+  }
+  const total = ok + warn + fail
+  return total > 0 ? { ok, warn, fail, total } : null
+})
 
 const groupNames = derived(() => new Map(connectionsStore.groups().map(g => [g.id, g.name])))
 
@@ -54,13 +75,24 @@ const shown = derived(() => {
   return list.toSorted((a, b) => (b.last_opened_at ?? '').localeCompare(a.last_opened_at ?? '') || a.name.localeCompare(b.name))
 })
 
+const linkedProjectIds = derived(() => {
+  const ids = new Set()
+  for (const c of connectionsStore.list()) {
+    if (c.stacks_project_id)
+      ids.add(c.stacks_project_id)
+  }
+  return ids
+})
+
 const shownProjects = derived(() => {
   if (workspaceStore.connection())
     return []
+  const linked = linkedProjectIds()
   const words = search().trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const unsynced = indexedProjects().filter(({ project }) => !project.saved?.id || !linked.has(project.saved.id))
   if (!words.length)
-    return connectionsStore.projects()
-  return indexedProjects()
+    return unsynced.map(({ project }) => project)
+  return unsynced
     .filter(({ haystack }) => words.every(word => haystack.includes(word)))
     .map(({ project }) => project)
 })
@@ -103,12 +135,97 @@ async function openCloudTarget(target) {
   }
 }
 
-async function open(connection) {
+async function open(connection, inPlace = false) {
   if (!OPENS_SET.has(connection.engine))
     return shellStore.say(`This version does not open ${ENGINE_NAMES[connection.engine]} yet.`)
+  if (dedicatedWindow && !inPlace) {
+    await openNewWindow({ uuid: connection.uuid, name: connection.name })
+    return
+  }
   opening.set(connection.uuid)
   await workspaceStore.open(connection).catch(error => shellStore.say(error.message))
   opening.set('')
+}
+
+async function scanStacks() {
+  if (connectionsStore.syncing())
+    return
+  try {
+    const res = await connectionsStore.syncStacksApps(true)
+    const parts = [`Scanned ${plural(res.scannedProjects, 'Stacks app')}`]
+    if (res.createdConnections > 0)
+      parts.push(`added ${plural(res.createdConnections, 'connection')}`)
+    if (res.linkedConnections > 0)
+      parts.push(`linked ${res.linkedConnections}`)
+    if (!res.createdConnections && !res.linkedConnections)
+      parts.push('all connections up to date')
+    shellStore.say(`${parts.join(' - ')}.`)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
+async function testOne(connection) {
+  if (!OPENS_SET.has(connection.engine))
+    return shellStore.say(`This version does not test ${ENGINE_NAMES[connection.engine]} yet.`)
+  const res = await connectionsStore.checkConnection(connection.uuid)
+  if (!res.ok)
+    shellStore.say(`${connection.name}: ${res.error || 'Connection failed'}`)
+  else if (res.issues.length > 0)
+    shellStore.say(`${connection.name}: ${res.issues.join(', ')} (${res.latencyMs} ms)`)
+  else
+    shellStore.say(`${connection.name}: healthy - ${plural(res.tableCount ?? 0, 'table')}, ${(res.totalRows ?? 0).toLocaleString()} rows (${res.latencyMs} ms)`)
+}
+
+async function testAllShown() {
+  if (connectionsStore.checkProgress())
+    return
+  const targets = shown().filter(c => OPENS_SET.has(c.engine)).map(c => c.uuid)
+  if (!targets.length)
+    return shellStore.say('No testable connections in this view.')
+  const res = await connectionsStore.checkAllConnections(targets)
+  shellStore.say(`Tested ${targets.length}: ${res.ok} healthy, ${res.warn} with warnings, ${res.fail} unreachable.`)
+}
+
+function healthKind(uuid) {
+  const h = connectionsStore.health()[uuid]
+  if (!h)
+    return ''
+  if (!h.ok)
+    return 'error'
+  return h.issues.length > 0 ? 'warn' : 'ok'
+}
+
+function healthLabel(uuid) {
+  if (connectionsStore.checkingIds()[uuid])
+    return 'Testing…'
+  const h = connectionsStore.health()[uuid]
+  if (!h)
+    return ''
+  if (!h.ok)
+    return 'Unreachable'
+  if (h.issues.length > 0)
+    return h.issues[0]
+  const tables = plural(h.tableCount ?? 0, 'table')
+  const rows = typeof h.totalRows === 'number' && h.totalRows > 0 ? ` · ${h.totalRows.toLocaleString()} rows` : ''
+  return `${tables}${rows} · ${h.latencyMs} ms`
+}
+
+function healthTitle(uuid) {
+  const h = connectionsStore.health()[uuid]
+  if (!h)
+    return ''
+  if (!h.ok)
+    return h.error || 'Connection check failed'
+  const parts = [h.version || h.engine]
+  if (h.integrity)
+    parts.push(`SQLite integrity: ${h.integrity}`)
+  if (h.missingModelTables?.length)
+    parts.push(`Missing model tables: ${h.missingModelTables.join(', ')}`)
+  if (h.issues.length)
+    parts.push(h.issues.join('; '))
+  return parts.join(' | ')
 }
 
 function redactedAddress(connection) {
@@ -169,8 +286,9 @@ function menu(at, connection) {
   const addr = redactedAddress(connection)
   const allGroups = connectionsStore.groups()
   shellStore.menu(at, [
-    { label: 'Open', run: () => void open(connection) },
-    { label: 'Open in New Window', run: () => void openNewWindow({ uuid: connection.uuid, name: connection.name }) },
+    { label: dedicatedWindow ? 'Open in New Window' : 'Open', run: () => void open(connection) },
+    { label: dedicatedWindow ? 'Open in This Window' : 'Open in New Window', run: () => dedicatedWindow ? void open(connection, true) : void openNewWindow({ uuid: connection.uuid, name: connection.name }) },
+    { label: 'Test Connection & Data', run: () => void testOne(connection) },
     ...(addr ? [{ label: 'Copy Address (no password)', run: () => void copyText(addr).then(ok => shellStore.say(ok ? 'Copied connection address.' : 'Could not copy to the clipboard.')) }] : []),
     ...(connection.file_path && hasMenuBar() ? [{ label: 'Reveal File in Finder', run: () => void revealInFinder(connection.file_path) }] : []),
     ...(connection.stacks_project_id ? [{ label: 'Discover Deployed Servers…', run: () => void discoverCloud(connection) }] : []),
@@ -214,9 +332,23 @@ async function remove() {
       <button type="button" class="qb-button" @click="addingGroup.set(false)">Cancel</button>
     </form>
     <button :show="!addingGroup()" type="button" class="qb-button" @click="startNewGroup()"><span class="i-hugeicons-folder-01" aria-hidden="true"></span>New Group</button>
+    <button type="button" class="qb-button" :disabled="connectionsStore.syncing()" title="Discover Stacks apps on this machine and auto-setup their connections" @click="scanStacks()">
+      <span class="i-hugeicons-layers-01" aria-hidden="true"></span>
+      <span :text="connectionsStore.syncing() ? 'Scanning…' : 'Scan Stacks'"></span>
+    </button>
+    <button :if="shown().length" type="button" class="qb-button" :disabled="Boolean(connectionsStore.checkProgress())" title="Run safe read-only connectivity, table, and integrity checks" @click="testAllShown()">
+      <span class="i-hugeicons-activity-01" aria-hidden="true"></span>
+      <span :text="connectionsStore.checkProgress() ? 'Testing ' + connectionsStore.checkProgress().done + '/' + connectionsStore.checkProgress().total + '…' : 'Test All'"></span>
+    </button>
     <button type="button" class="qb-button" @click="shellStore.show('connection', { focusUrl: true })">Paste URL</button>
     <button type="button" class="qb-button" @click="openDatabaseFile()">Open File</button>
     <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('connection')"><span class="i-hugeicons-add-01" aria-hidden="true"></span>New Connection</button>
+  </div>
+  <div :if="healthSummary()" class="qb-connections-summary" role="status">
+    <span class="qb-tag" data-kind="ok" :text="healthSummary().ok + ' healthy'"></span>
+    <span :if="healthSummary().warn" class="qb-tag" data-kind="warn" :text="healthSummary().warn + ' warning' + (healthSummary().warn === 1 ? '' : 's')"></span>
+    <span :if="healthSummary().fail" class="qb-tag" data-kind="error" :text="healthSummary().fail + ' unreachable'"></span>
+    <span class="qb-muted">Safe read-only checks complete</span>
   </div>
   <div :if="!connectionsStore.loaded()" class="qb-empty"><p class="qb-muted">Loading connections…</p></div>
   <div :if="cloudTargets().length" class="qb-projects-section">
@@ -245,7 +377,7 @@ async function remove() {
     <button type="button" class="qb-button" data-kind="danger" @click="remove()">Remove</button>
   </div>
   <div :if="shownProjects().length" class="qb-projects-section">
-    <h3 class="qb-section-label">Stacks Projects</h3>
+    <h3 class="qb-section-label">Discovered Stacks Projects</h3>
     <ul class="qb-connection-list">
       <li :for="project in shownProjects()" :key="project.path">
         <button type="button" class="qb-connection" :aria-busy="openingProject() === project.path ? 'true' : 'false'" @click="openProject(project)">
@@ -268,6 +400,7 @@ async function remove() {
           <strong :text="connection.name"></strong>
           <small :text="ENGINE_NAMES[connection.engine] + '  ·  ' + placeOf(connection)"></small>
         </span>
+        <span :if="connectionsStore.checkingIds()[connection.uuid] || connectionsStore.health()[connection.uuid]" class="qb-tag" :data-kind="healthKind(connection.uuid)" :title="healthTitle(connection.uuid)" :text="healthLabel(connection.uuid)"></span>
         <span :if="connection.connection_group_id && groupNames().get(connection.connection_group_id)" class="qb-tag" :text="groupNames().get(connection.connection_group_id)"></span>
         <span :if="connection.environment === 'production'" class="qb-tag" data-kind="production"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Production</span>
         <span :if="connection.environment !== 'production'" class="qb-tag" :text="ENVIRONMENT_NAMES[connection.environment]"></span>

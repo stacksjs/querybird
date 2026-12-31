@@ -1,6 +1,6 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
-import { openNewWindow } from '../../functions/desktop-bridge'
+import { openConnectionsWindow, openNewWindow } from '../../functions/desktop-bridge'
 import { ENGINE_NAMES, OPENS_SET, placeOf } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -23,6 +23,7 @@ function choose() {
       run: () => { if (other.uuid !== workspaceStore.connection()?.uuid) void workspaceStore.open(other).catch(error => shellStore.say(error.message)) },
     })),
     { separator: true },
+    { label: 'Connections Window…', shortcut: 'Shift+Mod+O', run: () => void openConnectionsWindow() },
     { label: 'All Connections', run: () => void workspaceStore.leave().then(connectionsStore.loadConnections) },
     { label: 'New Window', shortcut: 'Shift+Mod+N', run: () => void openNewWindow() },
     { label: 'New Connection…', shortcut: 'Mod+N', run: () => shellStore.show('connection') },

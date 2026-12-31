@@ -2,7 +2,7 @@
 import { componentApi } from '@stacksjs/components/component-api'
 import { agent, onAgentStatus } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
-import { copyText, focusLandmark, hasMenuBar, initialConnectionParam, installMenus, isEditableTarget, keepWindowUsable, matchWindowAppearance, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
+import { copyText, focusLandmark, hasMenuBar, initialConnectionParam, installMenus, isConnectionsWindow, isEditableTarget, keepWindowUsable, matchWindowAppearance, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
 import { changesStore } from '../stores/changes'
 import { connectionsStore } from '../stores/connections'
@@ -34,15 +34,18 @@ const hasNativeMenu = hasMenuBar()
 const connected = derived(() => workspaceStore.connection() !== null, { equals: Object.is })
 const kind = derived(() => workspaceStore.activeTab()?.kind ?? '', { equals: Object.is })
 const hasTabs = derived(() => workspaceStore.tabs().length > 0, { equals: Object.is })
-const tabs = derived(() => workspaceStore.tabs().map(({ id, title, kind: tabKind, target, preview, pinned, unsaved }) => ({
-  id,
-  title,
-  preview,
-  pinned,
-  unsaved,
-  tooltip: target?.schema ? `${target.schema}.${target.name}` : title,
-  icon: TAB_ICONS[tabKind] ?? iconOfTable(workspaceStore.tableOf(target)?.kind ?? 'table'),
-})))
+const tabs = derived(() => {
+  const icons = workspaceStore.modelIcons()
+  return workspaceStore.tabs().map(({ id, title, kind: tabKind, target, preview, pinned, unsaved }) => ({
+    id,
+    title,
+    preview,
+    pinned,
+    unsaved,
+    tooltip: target?.schema ? `${target.schema}.${target.name}` : title,
+    icon: TAB_ICONS[tabKind] ?? (target ? icons[target.name.toLowerCase()] : undefined) ?? iconOfTable(workspaceStore.tableOf(target)?.kind ?? 'table'),
+  }))
+})
 
 effect(() => matchWindowAppearance(dark()))
 effect(() => {
@@ -52,7 +55,9 @@ effect(() => {
 effect(() => {
   const conn = workspaceStore.connection()
   const tab = workspaceStore.activeTab()
-  const title = conn ? (tab ? `${tab.title} - ${conn.name} - QueryBird` : `${conn.name} - QueryBird`) : 'QueryBird'
+  const title = conn
+    ? (tab ? `${tab.title} - ${conn.name} - QueryBird` : `${conn.name} - QueryBird`)
+    : (isConnectionsWindow() ? 'Connections - QueryBird' : 'QueryBird')
   setWindowTitle(title)
 })
 effect(() => {
@@ -118,6 +123,10 @@ async function start() {
       const found = connectionsStore.list().find(c => c.uuid === targetConnection)
       if (found)
         await workspaceStore.open(found)
+    }
+    else if (connectionsStore.projects().length > 0) {
+      // Auto-setup discovered local Stacks app connections in the background without blocking first paint.
+      void connectionsStore.syncStacksApps(false).catch(() => {})
     }
     await checkDeepLink(true)
     preloadNativeSettings()
@@ -441,11 +450,12 @@ function pin(id, pinned) {
       .qb-notice[data-kind="problem"] > span[aria-hidden], .qb-danger, .qb-problem { color: var(--qb-danger); }
       .qb-notice[data-kind="warning"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qb-warn) 45%, transparent); }
 
-      .qb-connections { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+      .qb-connections { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
       .qb-projects-section { flex: none; padding-bottom: 6px; border-bottom: 1px solid var(--qb-border); margin-bottom: 6px; }
       .qb-section-label { margin: 4px 16px 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--qb-muted); }
-      .qb-connections-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 4px 16px 12px; }
-      .qb-field-search { display: flex; align-items: center; gap: 8px; width: min(20rem, 40vw); height: 30px; padding: 0 10px; border-radius: 9px; background: var(--qb-surface-muted); }
+      .qb-connections-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; padding: 4px 16px 10px; }
+      .qb-connections-bar .qb-button { white-space: nowrap; flex: none; }
+      .qb-field-search { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 180px; max-width: 22rem; height: 30px; padding: 0 10px; border-radius: 9px; background: var(--qb-surface-muted); }
       .qb-field-search > span { flex: none; width: 14px; height: 14px; color: var(--qb-muted); }
       .qb-app .qb-field-search input { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: none; outline: none; }
       .qb-field-search:focus-within { outline: 2px solid var(--qb-accent); }
@@ -462,6 +472,10 @@ function pin(id, pinned) {
       .qb-tag { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--qb-surface-muted); font-size: 11px; color: var(--qb-muted); }
       .qb-tag > span { width: 11px; height: 11px; }
       .qb-tag[data-kind="production"] { color: var(--qb-warn); }
+      .qb-tag[data-kind="ok"] { color: var(--qb-ok); }
+      .qb-tag[data-kind="warn"] { color: var(--qb-warn); }
+      .qb-tag[data-kind="error"] { color: var(--qb-danger); }
+      .qb-connections-summary { display: flex; align-items: center; gap: 10px; padding: 0 16px 8px; font-size: 12px; color: var(--qb-muted); }
 
       .qb-app .qb-button, .qb-dialog .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--qb-surface-muted); color: var(--qb-text); font: inherit; font-size: 12px; font-weight: 500; cursor: default; }
       .qb-button > span { width: 14px; height: 14px; }

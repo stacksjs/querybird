@@ -3,7 +3,7 @@ import { connectionsStore } from '../stores/connections'
 import { shellStore } from '../stores/shell'
 import { workspaceStore } from '../stores/workspace'
 import { agent } from './agent-client'
-import { closeWindow, haptic, notifyIfAway, openNewWindow, pickBackupPlace, pickDatabaseFile, readDroppedFileText } from './desktop-bridge'
+import { closeWindow, haptic, notifyIfAway, openConnectionsWindow, openNewWindow, pickBackupPlace, pickDatabaseFile, readDroppedFileText } from './desktop-bridge'
 import { fileName } from './places'
 
 /**
@@ -130,6 +130,8 @@ export function shellCommands(): Command[] {
   const act = (name: string) => (): void => shellStore.act(name)
   const commands: Command[] = [
     { id: 'connection.new', title: 'New Connection…', menu: 'File', shortcut: 'cmd+n', run: () => shellStore.show('connection') },
+    { id: 'window.connections', title: 'Connections Window…', menu: 'File', shortcut: 'cmd+shift+o', run: () => void openConnectionsWindow() },
+    { id: 'stacks.sync', title: 'Scan & Sync Stacks Apps', menu: 'File', run: () => void connectionsStore.syncStacksApps(true).then(res => shellStore.say(`Scanned ${res.scannedProjects} Stacks apps: added ${res.createdConnections}, linked ${res.linkedConnections}.`)).catch(error => shellStore.say((error as Error).message)) },
     { id: 'window.new', title: 'New Window', menu: 'File', shortcut: 'cmd+shift+n', run: () => void openNewWindow() },
     { id: 'file.open', title: 'Open Database File…', menu: 'File', shortcut: 'cmd+o', run: () => void openDatabaseFile() },
     { id: 'query.new', title: 'New Query', menu: 'File', shortcut: 'cmd+t', when: connected, run: () => connected() && workspaceStore.newQuery() },
