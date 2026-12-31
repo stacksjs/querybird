@@ -639,6 +639,43 @@ export function saveBinaryFile(filename: string, b64: string, mime?: string | nu
   }
 }
 
+/** Saves a plain-text or JSON file using a native Save dialog in Craft, or browser download fallback. */
+export async function saveTextFile(filename: string, text: string, extension = 'json'): Promise<string | null> {
+  if (hasMenuBar()) {
+    const base = filename.replace(/\.[^.]+$/, '')
+    const path = await pickPlaceFor(base, extension)
+    if (!path)
+      return null
+    await fs.writeFile(path, text)
+    return path
+  }
+  const blob = new Blob([text], { type: extension === 'json' ? 'application/json' : 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return filename
+}
+
+/** Invokes `cb` whenever the window loses focus or becomes hidden so unsaved SQL drafts flush immediately. */
+export function onPageBackground(cb: () => void): () => void {
+  if (typeof document === 'undefined' || typeof window === 'undefined')
+    return () => {}
+  const onVis = () => {
+    if (document.visibilityState === 'hidden')
+      cb()
+  }
+  const onBlur = () => cb()
+  document.addEventListener('visibilitychange', onVis)
+  window.addEventListener('blur', onBlur)
+  return () => {
+    document.removeEventListener('visibilitychange', onVis)
+    window.removeEventListener('blur', onBlur)
+  }
+}
+
 /**
  * The whole menu bar. Craft's own takes Cmd+W for closing the window and
  * Cmd+R for reloading the page, which would throw away open tabs, so neither

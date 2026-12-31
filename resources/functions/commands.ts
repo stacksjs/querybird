@@ -3,7 +3,7 @@ import { connectionsStore } from '../stores/connections'
 import { shellStore } from '../stores/shell'
 import { workspaceStore } from '../stores/workspace'
 import { agent } from './agent-client'
-import { closeWindow, haptic, notifyIfAway, openConnectionsWindow, openNewWindow, pickBackupPlace, pickDatabaseFile, readDroppedFileText } from './desktop-bridge'
+import { closeWindow, haptic, notifyIfAway, openConnectionsWindow, openNewWindow, pickBackupPlace, pickDatabaseFile, readDroppedFileText, saveTextFile } from './desktop-bridge'
 import { fileName } from './places'
 
 /**
@@ -117,6 +117,19 @@ export async function backupActiveDatabase(): Promise<void> {
   }
 }
 
+export async function exportDiagnostics(): Promise<void> {
+  try {
+    const { diagnostics } = await agent.get<{ diagnostics: Record<string, unknown> }>('/diagnostics')
+    const stamp = new Date().toISOString().slice(0, 10)
+    const saved = await saveTextFile(`querybird-diagnostics-${stamp}.json`, `${JSON.stringify(diagnostics, null, 2)}\n`, 'json')
+    if (saved)
+      shellStore.say('Exported sanitized diagnostics (no passwords, paths, or row data).')
+  }
+  catch (error) {
+    shellStore.say((error as Error).message)
+  }
+}
+
 let cachedCommands: Command[] | undefined
 let cachedById: Map<string, Command> | undefined
 let cachedByShortcut: Map<string, Command> | undefined
@@ -168,6 +181,7 @@ export function shellCommands(): Command[] {
     { id: 'transfers.open', title: 'Transfers and Backups', menu: 'View', when: connected, run: () => connected() && shellStore.show('transfers') },
     { id: 'schema.diff', title: 'Schema History and Diff', menu: 'View', when: () => Boolean(workspaceStore.connection() && workspaceStore.connection()?.engine !== 'redis' && workspaceStore.connection()?.engine !== 'dynamodb'), run: () => workspaceStore.openSchemaDiff() },
     { id: 'help.shortcuts', title: 'Keyboard Shortcuts', menu: 'View', hint: '?', run: () => shellStore.show('shortcuts') },
+    { id: 'help.diagnostics', title: 'Export Sanitized Diagnostics…', menu: 'View', run: () => void exportDiagnostics() },
 
     { id: 'query.run', title: 'Run Statement', menu: 'Query', hint: 'Mod+Enter', when: inQuery, run: act('run') },
     { id: 'query.all', title: 'Run Everything', menu: 'Query', hint: 'Shift+Mod+Enter', when: inQuery, run: act('run-all') },

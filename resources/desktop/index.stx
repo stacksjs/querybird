@@ -2,7 +2,7 @@
 import { componentApi } from '@stacksjs/components/component-api'
 import { agent, onAgentStatus, onProRequired } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
-import { copyText, focusLandmark, haptic, hasMenuBar, initialConnectionParam, installMenus, isConnectionsWindow, isEditableTarget, keepWindowUsable, matchWindowAppearance, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
+import { copyText, focusLandmark, haptic, hasMenuBar, initialConnectionParam, installMenus, isConnectionsWindow, isEditableTarget, keepWindowUsable, matchWindowAppearance, onPageBackground, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
 import { changesStore } from '../stores/changes'
 import { connectionsStore } from '../stores/connections'
@@ -208,11 +208,13 @@ onMount(() => {
     }
   })
   void installMenus(commands, () => openSettings(() => shellStore.show('settings')))
+  const stopBackgroundFlush = onPageBackground(() => void workspaceStore.flush())
   const relockTimer = setInterval(() => void checkProdAutoRelock(), 30_000)
   nextTick(() => tabsReady.set(true))
   void start()
   return () => {
     clearInterval(relockTimer)
+    stopBackgroundFlush()
     stopAgentStatus()
     stopProRequired()
     stopSync()

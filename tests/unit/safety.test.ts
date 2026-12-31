@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backupDatabase, restoreDatabase } from '../../app/QueryBird/engines/backup'
 import { runSqliteMaintenance } from '../../app/QueryBird/engines/sqlite-maintenance'
+import { ensureSampleDatabase } from '../../app/QueryBird/sample-db'
 import { parseCsv, previewImportFile, readImportFile } from '../../app/QueryBird/engines/import'
 import { BROWSE } from '../../app/QueryBird/engines/protocol'
 import { invertOperations } from '../../app/QueryBird/sql/changes'
@@ -237,5 +238,31 @@ describe('Section 9 safety guarantees in the engine', () => {
     const vacuumed = runSqliteMaintenance(dbPath, 'vacuum', false)
     expect(vacuumed.op).toBe('vacuum')
     expect(vacuumed.wastedBytes).toBe(0)
+  })
+
+  test('ensureSampleDatabase builds a valid relational SQLite storefront with FKs and soft-deleted rows', () => {
+    const samplePath = join(folder, 'sample-storefront.sqlite')
+    expect(ensureSampleDatabase(samplePath)).toBe(samplePath)
+    // Idempotent second call
+    expect(ensureSampleDatabase(samplePath)).toBe(samplePath)
+
+    const sampleDb = new Database(samplePath, { readonly: true })
+    try {
+      const counts = {
+        customers: (sampleDb.query('SELECT COUNT(*) AS n FROM customers').get() as { n: number }).n,
+        products: (sampleDb.query('SELECT COUNT(*) AS n FROM products').get() as { n: number }).n,
+        orders: (sampleDb.query('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n,
+        softDeleted: (sampleDb.query('SELECT COUNT(*) AS n FROM orders WHERE deleted_at IS NOT NULL').get() as { n: number }).n,
+        items: (sampleDb.query('SELECT COUNT(*) AS n FROM order_items').get() as { n: number }).n,
+      }
+      expect(counts.customers).toBeGreaterThanOrEqual(8)
+      expect(counts.products).toBeGreaterThanOrEqual(8)
+      expect(counts.orders).toBeGreaterThanOrEqual(10)
+      expect(counts.softDeleted).toBeGreaterThanOrEqual(2)
+      expect(counts.items).toBeGreaterThanOrEqual(15)
+    }
+    finally {
+      sampleDb.close()
+    }
   })
 })

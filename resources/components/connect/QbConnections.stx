@@ -12,6 +12,7 @@ const sortBy = state('recent')
 const draggingUuid = state('')
 const dragOverUuid = state('')
 const opening = state('')
+const openingSample = state(false)
 const openingProject = state('')
 const removing = state(null)
 const cloudTargets = state([])
@@ -181,6 +182,24 @@ async function openCloudTarget(target) {
   catch (error) {
     shellStore.say(error.message)
   }
+}
+
+async function openSampleDatabase() {
+  if (openingSample())
+    return
+  openingSample.set(true)
+  try {
+    const res = await agent.post('/connections/sample', {})
+    await Promise.all([connectionsStore.loadConnections(), connectionsStore.loadQueries()])
+    if (res.connection) {
+      await workspaceStore.open(res.connection)
+      workspaceStore.openTable({ schema: 'main', name: 'orders' }, true)
+    }
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+  openingSample.set(false)
 }
 
 async function open(connection, inPlace = false) {
@@ -558,7 +577,8 @@ async function remove() {
   <div :if="connectionsStore.loaded() && !connectionsStore.list().length" class="qb-empty">
     <span class="i-hugeicons-database" aria-hidden="true"></span>
     <strong>Open your first database</strong>
-    <p class="qb-muted">Choose a SQLite file, or add a MySQL or PostgreSQL server.</p>
+    <p class="qb-muted">Choose a SQLite file, add a server, or explore our built-in sample storefront.</p>
+    <button type="button" class="qb-button" data-kind="main" :disabled="openingSample()" @click="openSampleDatabase()" :text="openingSample() ? 'Creating sample…' : 'Open Sample Storefront'"></button>
   </div>
   <div :if="connectionsStore.list().length && !shown().length" class="qb-empty"><strong>No connection matches</strong></div>
   </div>
