@@ -657,13 +657,13 @@ async function deactivateLicense() {
               </div>
             </div>
 
-            <div class="qbs-row-stack">
-              <div class="qbs-row-meta">
-                <strong>Auto-relock production connections</strong>
-                <small>Automatically return unlocked production connections to read-only after inactivity.</small>
+            <div class="p-5 space-y-3">
+              <div class="min-w-0">
+                <strong class="block text-[13.5px] font-medium">Auto-relock production connections</strong>
+                <small class="block mt-0.5 text-xs text-[var(--qb-muted)]">Automatically return unlocked production connections to read-only after inactivity.</small>
               </div>
-              <div class="qbs-seg" role="group" aria-label="Auto-relock production connections">
-                <button :for="opt in relockOptions" :key="opt.value" type="button" :aria-pressed="values().prodRelockMinutes === opt.value ? 'true' : 'false'" @click="preferencesStore.change({ prodRelockMinutes: opt.value })" :text="opt.label"></button>
+              <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Auto-relock production connections">
+                <button :for="opt in relockOptions" :key="opt.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="values().prodRelockMinutes === opt.value ? 'true' : 'false'" @click="preferencesStore.change({ prodRelockMinutes: opt.value })" :text="opt.label"></button>
               </div>
             </div>
           </div>
