@@ -1,8 +1,9 @@
 import type { CssOptions } from '@stacksjs/ts-css/engine'
 import { selectPreflight } from '@stacksjs/ts-css/engine'
+import { INTERACTION_CSS, INTERACTION_SHORTCUTS } from '../resources/data/interaction-css'
 
 /**
- * ts-css (utility CSS) — content globs for STX views.
+ * ts-css (utility CSS) - content globs, preflights and shortcuts for STX views.
  *
  * `satisfies` rather than a bare object: this was the one config file checked
  * against nothing, so a misspelled key sat here doing nothing at all. `minify`
@@ -19,21 +20,15 @@ export default {
     './node_modules/@stacksjs/error-handling/dist/views/**/*.{stx,html}',
   ],
   /*
-   * No `preflight` key. There was one - `preflight: true` - and the engine has
-   * never had such an option: the real one is `preflights`, and it takes an
-   * array of Preflight objects rather than a boolean. So it did nothing, in
-   * both spellings, for as long as it was here.
-   *
-   * Nothing is lost by dropping it. The base reset ships in the `cw-base`
-   * layer of the generated CSS either way, which is what the key was reaching
-   * for.
+   * One caret for every plain `<select>`, followed by the zero-specificity
+   * interaction baseline (`--t-interactive`, focus rings, disabled hygiene,
+   * reduced-motion split) shared across marketing and desktop views.
    */
-  /*
-   * One caret for every plain `<select>`. The browser's own sits hard against
-   * the border and ignores padding, which each app then found out for itself.
-   * `appearance-none` or `appearance-auto` on a select opts it out.
-   */
-  preflights: [selectPreflight],
+  preflights: [
+    selectPreflight,
+    { getCSS: () => INTERACTION_CSS },
+  ],
+  shortcuts: INTERACTION_SHORTCUTS,
   minify: process.env.APP_ENV === 'production' || process.env.NODE_ENV === 'production',
 
   /*
