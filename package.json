@@ -56,6 +56,7 @@
     "test:ui": "./buddy test:ui",
     "test:coverage": "./buddy test --coverage",
     "test:types": "./buddy test:types",
+    "interactions:validate": "bun scripts/validate-interactions.ts",
     "bud": "./buddy",
     "probe:integrations": "./buddy integrations:probe",
     "postinstall": "bun node_modules/@stacksjs/buddy/dist/cli.js generate:types"
