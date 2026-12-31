@@ -1,10 +1,10 @@
 import type { Catalog } from 'bun-query-builder/inspect'
 import type { Environment } from '../../app/QueryBird/connection'
-import type { ConnectionInfo, SavedQueryInfo } from '../stores/connections'
+import type { ConnectionGroupInfo, ConnectionInfo, SavedQueryInfo } from '../stores/connections'
 import { FRAMEWORK_TABLES, TRAIT_TABLES } from '../../app/QueryBird/stacks/model-rules'
 import { ENVIRONMENT_ICONS, ENVIRONMENT_NAMES } from './places'
 
-export interface TreeItem { id: string, label: string, icon: string, count?: number, hint?: string, muted?: boolean, value: { kind: 'table' | 'query' | 'environment' | 'project', schema?: string, name: string } }
+export interface TreeItem { id: string, label: string, icon: string, count?: number, hint?: string, muted?: boolean, value: { kind: 'table' | 'query' | 'environment' | 'group' | 'project', schema?: string, name: string } }
 export interface TreeGroup { id: string, label: string, expanded?: boolean, items: TreeItem[] }
 
 const isView = (kind: string): boolean => kind === 'view' || kind === 'materialized-view'
@@ -153,14 +153,29 @@ export function filterTreeGroups(groups: TreeGroup[], rawQuery: string): TreeGro
   return filtered
 }
 
-/** The sidebar before a database is open: which connections to list. */
-export function connectionGroups(connections: ConnectionInfo[]): TreeGroup[] {
+/** The sidebar before a database is open: environments and user-defined connection groups. */
+export function connectionGroups(connections: ConnectionInfo[], folders: ConnectionGroupInfo[] = []): TreeGroup[] {
   const item = (id: Environment | 'all', label: string, icon: string, count: number): TreeItem => ({ id: `environment:${id}`, label, icon, count, value: { kind: 'environment', name: id } })
   const used = (Object.keys(ENVIRONMENT_NAMES) as Environment[]).map(name => [name, connections.filter(connection => connection.environment === name).length] as const).filter(([, count]) => count > 0)
-  return [{
+  const result: TreeGroup[] = [{
     id: 'connections',
     label: 'Connections',
     expanded: true,
     items: [item('all', 'All', 'i-hugeicons-database', connections.length), ...used.map(([name, count]) => item(name, ENVIRONMENT_NAMES[name], ENVIRONMENT_ICONS[name], count))],
   }]
+  if (folders.length) {
+    result.push({
+      id: 'groups',
+      label: 'Groups',
+      expanded: true,
+      items: folders.map(group => ({
+        id: `group:${group.id}`,
+        label: group.name,
+        icon: 'i-hugeicons-folder-01',
+        count: connections.filter(c => c.connection_group_id === group.id).length,
+        value: { kind: 'group', name: String(group.id) },
+      })),
+    })
+  }
+  return result
 }

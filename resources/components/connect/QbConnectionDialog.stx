@@ -35,6 +35,7 @@ const environment = state('local')
 const accessMode = state('confirm')
 const aiAccess = state('schema')
 const mcpAccess = state('off')
+const connectionGroupId = state('')
 const color = state('')
 const busy = state('')
 const problem = state('')
@@ -80,6 +81,7 @@ function show(connection) {
   accessMode.set(connection?.access_mode ?? startingAccessMode('local'))
   aiAccess.set(connection?.ai_access ?? 'schema')
   mcpAccess.set(connection?.mcp_access ?? 'off')
+  connectionGroupId.set(connection?.connection_group_id ? String(connection.connection_group_id) : '')
   color.set(connection?.color ?? '')
   chosen = new Set(connection ? ['environment', 'accessMode'] : [])
   problem.set('')
@@ -153,6 +155,7 @@ const form = () => ({
   accessMode: accessMode(),
   aiAccess: aiAccess(),
   mcpAccess: mcpAccess(),
+  connectionGroupId: connectionGroupId() ? Number(connectionGroupId()) : null,
   color: color() || null,
 })
 
@@ -298,6 +301,14 @@ async function createSshProfile() {
       </label>
       <label class="qb-wide">Writing
         <select x-model="accessMode" @change="choose('accessMode')"><option :for="entry in modes" :key="entry[0]" :value="entry[0]" :selected="entry[0] === accessMode()">{{ entry[1] }}</option></select>
+      </label>
+    </div>
+    <div :if="connectionsStore.groups().length" class="qb-form-row">
+      <label class="qb-wide">Group
+        <select x-model="connectionGroupId">
+          <option value="">Ungrouped</option>
+          <option :for="group in connectionsStore.groups()" :key="group.uuid" :value="String(group.id)" :selected="String(group.id) === connectionGroupId()">{{ group.name }}</option>
+        </select>
       </label>
     </div>
     <div class="qb-form-row">

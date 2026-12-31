@@ -20,8 +20,16 @@ export interface ConnectionInfo {
   color?: string
   ssh_profile_id?: number | null
   stacks_project_id?: number | null
+  connection_group_id?: number | null
   last_opened_at?: string
   open?: boolean
+}
+export interface ConnectionGroupInfo {
+  id: number
+  uuid: string
+  name: string
+  color?: string | null
+  position?: number
 }
 export interface SavedQueryInfo { uuid: string, title: string, body: string, engine?: string, favorite?: boolean }
 export interface DiscoveredProjectInfo {
@@ -45,14 +53,19 @@ export interface SshProfileInfo {
 
 export const connectionsStore = defineStore('qb-connections', () => {
   const list = state<ConnectionInfo[]>([])
+  const groups = state<ConnectionGroupInfo[]>([])
   const queries = state<SavedQueryInfo[]>([])
   const projects = state<DiscoveredProjectInfo[]>([])
   const sshProfiles = state<SshProfileInfo[]>([])
   const loaded = state(false)
 
   async function loadConnections(): Promise<void> {
-    const { connections } = await agent.get<{ connections: ConnectionInfo[] }>('/connections')
-    list.set(connections)
+    const res = await agent.get<{ connections: ConnectionInfo[], groups?: ConnectionGroupInfo[] }>('/connections')
+    batch(() => {
+      list.set(res.connections)
+      if (Array.isArray(res.groups))
+        groups.set(res.groups)
+    })
   }
 
   async function loadQueries(): Promise<void> {
@@ -71,19 +84,39 @@ export const connectionsStore = defineStore('qb-connections', () => {
   }
 
   async function load(): Promise<void> {
-    const [{ connections }, library, projRes, sshRes] = await Promise.all([
-      agent.get<{ connections: ConnectionInfo[] }>('/connections'),
+    const [connRes, library, projRes, sshRes] = await Promise.all([
+      agent.get<{ connections: ConnectionInfo[], groups?: ConnectionGroupInfo[] }>('/connections'),
       agent.get<{ queries: SavedQueryInfo[] }>('/queries'),
       agent.get<{ projects: DiscoveredProjectInfo[] }>('/projects').catch(() => ({ projects: [] })),
       agent.get<{ profiles: SshProfileInfo[] }>('/ssh').catch(() => ({ profiles: [] })),
     ])
     batch(() => {
-      list.set(connections)
+      list.set(connRes.connections)
+      groups.set(connRes.groups ?? [])
       queries.set(library.queries)
       projects.set(projRes.projects ?? [])
       sshProfiles.set(sshRes.profiles ?? [])
       loaded.set(true)
     })
+  }
+
+  async function saveGroup(body: { uuid?: string, name: string, color?: string | null }): Promise<ConnectionGroupInfo> {
+    const res = await agent.post<{ group: ConnectionGroupInfo }>('/groups', { op: 'save', ...body })
+    await loadConnections()
+    broadcastSync('connections')
+    return res.group
+  }
+
+  async function removeGroup(uuid: string): Promise<void> {
+    await agent.post('/groups', { op: 'delete', uuid })
+    await loadConnections()
+    broadcastSync('connections')
+  }
+
+  async function assignGroup(connectionId: string, groupId: number | null): Promise<void> {
+    await agent.post('/groups', { op: 'assign', connectionId, groupId })
+    await loadConnections()
+    broadcastSync('connections')
   }
 
   async function openProject(path: string, connectionName?: string): Promise<ConnectionInfo> {
@@ -134,7 +167,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
     broadcastSync('queries')
   }
 
-  return { list, queries, projects, sshProfiles, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, openProject, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
+  return { list, groups, queries, projects, sshProfiles, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, openProject, saveSshProfile, removeSshProfile, save, remove, saveQuery, removeQuery }
 })
 
 if (typeof window !== 'undefined')

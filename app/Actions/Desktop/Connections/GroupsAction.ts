@@ -13,6 +13,18 @@ export default new Action({
   handle(request) {
     return answer(() => {
       const op = String(request.get('op') ?? 'save')
+      if (op === 'assign') {
+        const connectionId = String(request.get('connectionId') ?? '')
+        const connection = Connection.where('uuid', connectionId).first()
+        if (!connection)
+          throw new EngineFailure({ message: 'Connection no longer exists.', code: 'NOT_FOUND' })
+        const rawGroup = request.get('groupId')
+        const groupId = rawGroup === null || rawGroup === '' || rawGroup === undefined ? null : Number(rawGroup)
+        if (groupId !== null && !ConnectionGroup.find(groupId))
+          throw new EngineFailure({ message: 'Connection group no longer exists.', code: 'NOT_FOUND' })
+        Connection.where('id', connection.id).update({ connection_group_id: groupId } as never)
+        return { ok: true }
+      }
       if (op === 'delete') {
         const uuid = String(request.get('uuid') ?? '')
         const group = ConnectionGroup.where('uuid', uuid).first()

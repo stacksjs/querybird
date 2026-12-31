@@ -16,6 +16,7 @@ export function columnsOf(form: ConnectionForm) {
   const environment = environmentOf(form.environment)
   const sshProfileId = form.sshProfileId !== undefined ? (Number(form.sshProfileId) || null) : undefined
   const stacksProjectId = form.stacksProjectId !== undefined ? (Number(form.stacksProjectId) || null) : undefined
+  const connectionGroupId = form.connectionGroupId !== undefined ? (Number(form.connectionGroupId) || null) : undefined
   const source = form.source !== undefined ? (CONNECTION_SOURCES.find(s => s === form.source) ?? 'manual') : undefined
   const aiAccess = form.aiAccess !== undefined ? (AI_ACCESS.find(a => a === form.aiAccess) ?? 'schema') : undefined
   const mcpAccess = form.mcpAccess !== undefined ? (MCP_ACCESS.find(m => m === form.mcpAccess) ?? 'off') : undefined
@@ -36,6 +37,7 @@ export function columnsOf(form: ConnectionForm) {
     color: BADGE_COLORS.find(color => color === form.color) ?? null,
     ...(sshProfileId !== undefined ? { ssh_profile_id: file ? null : sshProfileId } : {}),
     ...(stacksProjectId !== undefined ? { stacks_project_id: stacksProjectId } : {}),
+    ...(connectionGroupId !== undefined ? { connection_group_id: connectionGroupId } : {}),
   }
 }
 

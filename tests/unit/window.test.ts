@@ -58,9 +58,23 @@ describe('the sidebar', () => {
     expect(databaseGroups(null, [])).toEqual([])
   })
 
-  test('lists only the environments that are used', () => {
-    const items = connectionGroups([{ environment: 'local' }, { environment: 'production' }, { environment: 'local' }] as ConnectionInfo[])[0]!.items
-    expect(items.map(item => [item.label, item.count])).toEqual([['All', 3], ['Local', 2], ['Production', 1]])
+  test('lists only the environments that are used, plus user connection groups', () => {
+    const connections = [
+      { environment: 'local', connection_group_id: 1 },
+      { environment: 'production', connection_group_id: 2 },
+      { environment: 'local', connection_group_id: 1 },
+    ] as ConnectionInfo[]
+    const folders = [
+      { id: 1, uuid: 'g-1', name: 'Client A' },
+      { id: 2, uuid: 'g-2', name: 'Infra' },
+    ]
+    const tree = connectionGroups(connections, folders)
+    expect(tree[0]!.items.map(item => [item.label, item.count])).toEqual([['All', 3], ['Local', 2], ['Production', 1]])
+    expect(tree[1]!.label).toBe('Groups')
+    expect(tree[1]!.items.map(item => [item.id, item.label, item.count])).toEqual([
+      ['group:1', 'Client A', 2],
+      ['group:2', 'Infra', 1],
+    ])
   })
 
   test('instant sidebar filter matches words across schemas and expands matching groups', () => {

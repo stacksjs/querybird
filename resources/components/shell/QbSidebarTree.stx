@@ -21,8 +21,10 @@ effect(() => {
 })
 
 const selected = derived(() => {
-  if (!connected())
-    return `environment:${shellStore.environment()}`
+  if (!connected()) {
+    const env = shellStore.environment()
+    return env.startsWith('group:') ? env : `environment:${env}`
+  }
   const tab = workspaceStore.activeTab()
   if (tab?.kind === 'migrations' || tab?.kind === 'queue' || tab?.kind === 'slow-queries' || tab?.kind === 'audit' || tab?.kind === 'tinker')
     return `project:${tab.kind}`
@@ -39,7 +41,7 @@ effect(() => {
         categories: workspaceStore.modelCategories(),
         favorites: workspaceStore.favorites(),
       })
-    : connectionGroups(connectionsStore.list())
+    : connectionGroups(connectionsStore.list(), connectionsStore.groups())
   const groups = connected() ? filterTreeGroups(rawGroups, filterText()) : rawGroups
   tree()?.setGroups(groups)
 })
@@ -67,6 +69,8 @@ function open({ item, keep }) {
     workspaceStore.openProjectView(name)
   else if (kind === 'environment')
     shellStore.environment.set(name)
+  else if (kind === 'group')
+    shellStore.environment.set(`group:${name}`)
   else if (!keep)
     openQuery(name)
 }
@@ -88,6 +92,23 @@ function menu({ item, x, y }) {
   if (!item || item.value.kind === 'environment' || item.value.kind === 'project')
     return
   const { kind, schema, name } = item.value
+  if (kind === 'group') {
+    const group = connectionsStore.groups().find(g => String(g.id) === name)
+    if (!group)
+      return
+    shellStore.menu({ x, y }, [
+      {
+        label: 'Delete Group',
+        danger: true,
+        run: () => void connectionsStore.removeGroup(group.uuid).then(() => {
+          if (shellStore.environment() === `group:${group.id}`)
+            shellStore.environment.set('all')
+          shellStore.say(`Deleted group "${group.name}".`)
+        }).catch(error => shellStore.say(error.message)),
+      },
+    ])
+    return
+  }
   if (kind === 'query') {
     const query = connectionsStore.queries().find(saved => saved.uuid === name)
     shellStore.menu({ x, y }, [

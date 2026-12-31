@@ -14,10 +14,15 @@ const openingProject = state('')
 const removing = state(null)
 const cloudTargets = state([])
 const loadingCloud = state('')
+const addingGroup = state(false)
+const newGroupName = state('')
+const groupInput = useRef('new-group-name')
+
+const groupNames = derived(() => new Map(connectionsStore.groups().map(g => [g.id, g.name])))
 
 const indexedConnections = derived(() => connectionsStore.list().map(connection => ({
   connection,
-  haystack: `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)} ${ENVIRONMENT_NAMES[connection.environment]}`.toLowerCase(),
+  haystack: `${connection.name} ${ENGINE_NAMES[connection.engine]} ${placeOf(connection)} ${ENVIRONMENT_NAMES[connection.environment]} ${connection.connection_group_id ? (groupNames().get(connection.connection_group_id) ?? '') : ''}`.toLowerCase(),
 })))
 
 const indexedProjects = derived(() => connectionsStore.projects().map(project => ({
@@ -29,11 +34,20 @@ const shown = derived(() => {
   if (workspaceStore.connection())
     return []
   const env = shellStore.environment()
+  const isGroup = env.startsWith('group:')
+  const groupId = isGroup ? Number(env.slice(6)) : null
   const words = search().trim().toLowerCase().split(/\s+/).filter(Boolean)
   const list = (!words.length && env === 'all')
     ? connectionsStore.list()
     : indexedConnections()
-        .filter(({ connection, haystack }) => (env === 'all' || connection.environment === env) && words.every(word => haystack.includes(word)))
+        .filter(({ connection, haystack }) => {
+          const scopeMatch = env === 'all'
+            ? true
+            : isGroup
+              ? connection.connection_group_id === groupId
+              : connection.environment === env
+          return scopeMatch && words.every(word => haystack.includes(word))
+        })
         .map(({ connection }) => connection)
   if (sortBy() === 'name')
     return list.toSorted((a, b) => a.name.localeCompare(b.name))
@@ -130,14 +144,48 @@ function onSearchKey(event) {
   }
 }
 
+function startNewGroup() {
+  newGroupName.set('')
+  addingGroup.set(true)
+  nextTick(() => groupInput.current?.focus())
+}
+
+async function createGroup() {
+  const title = newGroupName().trim()
+  if (!title)
+    return
+  addingGroup.set(false)
+  try {
+    const group = await connectionsStore.saveGroup({ name: title })
+    shellStore.environment.set(`group:${group.id}`)
+    shellStore.say(`Created group "${group.name}".`)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
 function menu(at, connection) {
   const addr = redactedAddress(connection)
+  const allGroups = connectionsStore.groups()
   shellStore.menu(at, [
     { label: 'Open', run: () => void open(connection) },
     { label: 'Open in New Window', run: () => void openNewWindow({ uuid: connection.uuid, name: connection.name }) },
     ...(addr ? [{ label: 'Copy Address (no password)', run: () => void copyText(addr).then(ok => shellStore.say(ok ? 'Copied connection address.' : 'Could not copy to the clipboard.')) }] : []),
     ...(connection.file_path && hasMenuBar() ? [{ label: 'Reveal File in Finder', run: () => void revealInFinder(connection.file_path) }] : []),
     ...(connection.stacks_project_id ? [{ label: 'Discover Deployed Servers…', run: () => void discoverCloud(connection) }] : []),
+    ...(allGroups.length ? [{
+      label: 'Move to Group',
+      children: [
+        { label: 'Ungrouped', disabled: !connection.connection_group_id, run: () => void connectionsStore.assignGroup(connection.uuid, null).catch(error => shellStore.say(error.message)) },
+        { separator: true },
+        ...allGroups.map(g => ({
+          label: g.name,
+          disabled: connection.connection_group_id === g.id,
+          run: () => void connectionsStore.assignGroup(connection.uuid, g.id).then(() => shellStore.say(`Moved ${connection.name} to ${g.name}.`)).catch(error => shellStore.say(error.message)),
+        })),
+      ],
+    }] : []),
     { label: 'Edit…', run: () => shellStore.show('connection', { connection }) },
     { label: 'Duplicate…', run: () => shellStore.show('connection', { connection: { ...connection, uuid: undefined, name: `${connection.name} copy` } }) },
     { separator: true },
@@ -160,6 +208,12 @@ async function remove() {
       <button type="button" :aria-pressed="sortBy() === 'name' ? 'true' : 'false'" @click="sortBy.set('name')">Name</button>
     </span>
     <span class="flex-1"></span>
+    <form :show="addingGroup()" class="qb-filter-form" @submit.prevent="createGroup()" @keydown.escape="addingGroup.set(false)">
+      <input ref="new-group-name" type="text" aria-label="New group name" placeholder="Group name" x-model="newGroupName" autocomplete="off" spellcheck="false">
+      <button type="submit" class="qb-button" data-kind="main" :disabled="!newGroupName().trim()">Create</button>
+      <button type="button" class="qb-button" @click="addingGroup.set(false)">Cancel</button>
+    </form>
+    <button :show="!addingGroup()" type="button" class="qb-button" @click="startNewGroup()"><span class="i-hugeicons-folder-01" aria-hidden="true"></span>New Group</button>
     <button type="button" class="qb-button" @click="shellStore.show('connection', { focusUrl: true })">Paste URL</button>
     <button type="button" class="qb-button" @click="openDatabaseFile()">Open File</button>
     <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('connection')"><span class="i-hugeicons-add-01" aria-hidden="true"></span>New Connection</button>
@@ -214,6 +268,7 @@ async function remove() {
           <strong :text="connection.name"></strong>
           <small :text="ENGINE_NAMES[connection.engine] + '  ·  ' + placeOf(connection)"></small>
         </span>
+        <span :if="connection.connection_group_id && groupNames().get(connection.connection_group_id)" class="qb-tag" :text="groupNames().get(connection.connection_group_id)"></span>
         <span :if="connection.environment === 'production'" class="qb-tag" data-kind="production"><span class="i-hugeicons-square-lock-02" aria-hidden="true"></span>Production</span>
         <span :if="connection.environment !== 'production'" class="qb-tag" :text="ENVIRONMENT_NAMES[connection.environment]"></span>
         <small class="qb-connection-time" :text="ago(connection.last_opened_at) || 'Not opened yet'"></small>
