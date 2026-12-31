@@ -135,6 +135,20 @@ export function initialPaneParam(): string {
     return ''
   }
 }
+
+/** Keeps `?pane=<section>` synced in the standalone Settings URL without pushing browser history entries. */
+export function syncPaneParam(pane: string): void {
+  if (typeof location === 'undefined' || typeof history === 'undefined')
+    return
+  try {
+    const url = new URL(location.href)
+    if (url.searchParams.get('pane') === pane)
+      return
+    url.searchParams.set('pane', pane)
+    history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+  }
+  catch { /* ignore */ }
+}
 /** Opens a new native Craft window (or focuses the existing one for a given connection). */
 export async function openNewWindow(connection?: { uuid: string, name: string }): Promise<boolean> {
   if (typeof location === 'undefined')
@@ -166,6 +180,13 @@ export async function openNewWindow(connection?: { uuid: string, name: string })
   return false
 }
 
+/** Returns the local MCP endpoint URL for copying into AI client configs. */
+export function mcpEndpointUrl(): string {
+  if (typeof location !== 'undefined' && location.origin && location.origin !== 'null')
+    return `${location.origin}/api/desktop/mcp`
+  return 'http://127.0.0.1/api/desktop/mcp'
+}
+
 /** Opens the dedicated native Settings window in Craft, falling back to the in-window modal in browsers. */
 export function openSettings(fallback: () => void, pane?: string): void {
   if (hasMenuBar() && nativeWindow.available && typeof location !== 'undefined') {
@@ -173,10 +194,10 @@ export function openSettings(fallback: () => void, pane?: string): void {
       url: `${location.origin}/settings`,
       name: 'querybird-settings',
       title: 'QueryBird Settings',
-      width: 720,
-      height: 600,
-      minWidth: 640,
-      minHeight: 460,
+      width: 880,
+      height: 640,
+      minWidth: 680,
+      minHeight: 500,
       ...(pane ? { pane } : {}),
     }).catch(() => fallback())
     return
@@ -192,10 +213,10 @@ export function preloadNativeSettings(): void {
     url: `${location.origin}/settings`,
     name: 'querybird-settings',
     title: 'QueryBird Settings',
-    width: 720,
-    height: 600,
-    minWidth: 640,
-    minHeight: 460,
+    width: 880,
+    height: 640,
+    minWidth: 680,
+    minHeight: 500,
   }).catch(() => {})
 }
 

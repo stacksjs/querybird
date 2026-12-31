@@ -17,7 +17,9 @@ effect(() => {
 })
 </script>
 
-<dialog ref="settings-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-settings-title" @close="shellStore.dialog.set('')">
-  <QbSettingsBody :active="shellStore.dialog() === 'settings'" />
-  <div class="qb-dialog-buttons"><span class="flex-1"></span><button type="button" class="qb-button" @click="shellStore.dialog.set('')">Close</button></div>
+<dialog ref="settings-dialog" class="qb-dialog qb-dialog-settings" aria-labelledby="qb-settings-title" @close="shellStore.dialog.set('')">
+  <button type="button" class="qbs-modal-close" aria-label="Close settings" title="Close (Esc)" @click="shellStore.dialog.set('')">
+    <span class="i-hugeicons-cancel-01" aria-hidden="true"></span>
+  </button>
+  <QbSettingsBody :active="shellStore.dialog() === 'settings'" :standalone="false" />
 </dialog>

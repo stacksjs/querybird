@@ -512,6 +512,7 @@ function pin(id, pinned) {
       ::placeholder { color: var(--qb-muted); opacity: .8; }
       .qb-dialog { box-sizing: border-box; width: min(34rem, calc(100vw - 48px)); max-height: calc(100vh - 48px); margin: auto; padding: 20px; overflow-y: auto; border: 0; border-radius: 14px; background: var(--qb-canvas); color: var(--qb-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .14), rgb(255 255 255 / .2)), 0 24px 70px rgb(0 0 0 / .32); }
       .qb-dialog.qb-dialog-wide { width: min(48rem, calc(100vw - 48px)); }
+      .qb-dialog.qb-dialog-settings { position: relative; width: min(57rem, calc(100vw - 48px)); height: min(42rem, calc(100vh - 48px)); max-height: calc(100vh - 48px); padding: 0; overflow: hidden; }
       .qb-dialog[data-size="small"] { width: min(24rem, calc(100vw - 48px)); }
       .qb-dialog::backdrop { background: rgb(0 0 0 / .28); }
       .qb-dialog :focus-visible { outline: 2px solid var(--qb-accent); outline-offset: 1px; }

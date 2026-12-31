@@ -47,61 +47,55 @@ useEventListener('keydown', (event) => {
     <title>QueryBird Settings</title>
     <QbTheme />
     <style>
-      html, body { height: 100%; margin: 0; }
-      body { background: var(--qb-window); color: var(--qb-text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+      html, body { height: 100%; margin: 0; overflow: hidden; }
+      body {
+        background: var(--qb-window);
+        color: var(--qb-text);
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        cursor: default;
+        user-select: none;
+      }
       html[data-craft-web-material] body { background: transparent; }
-      .qb-settings-page { box-sizing: border-box; height: 100%; overflow-y: auto; padding: 38px 24px 24px; background: var(--qb-canvas); }
-      .qb-settings-page button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
-      .qb-settings-page :focus-visible { outline: 2px solid var(--qb-accent); outline-offset: 1px; }
-      .qb-settings-page h2 { margin: 0; font-size: 16px; font-weight: 600; }
-      .qb-settings-page code { font-family: var(--qb-mono); font-size: 12px; }
-      .qb-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-      .qb-field-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-      .qb-settings-page .qb-quiet { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out; }
-      .qb-settings-page .qb-quiet:hover, .qb-settings-page .qb-quiet[aria-pressed="true"] { background: var(--qb-hover); }
-      .qb-settings-page .qb-quiet:active:not(:disabled) { transform: scale(0.98); }
-      .qb-form-part { display: grid; gap: 12px; }
-      .qb-form-row { display: flex; gap: 10px; }
-      .qb-wide { flex: 1; min-width: 0; }
-      .qb-narrow { width: 6rem; }
-      .qb-setting { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--qb-text); }
-      .qb-setting > :is(select, input[type="number"], input[type="text"]) { width: 13rem; }
-      .qb-settings-page label:not(.qb-setting):not(.qb-check-inline) { display: grid; gap: 4px; font-size: 12px; color: var(--qb-muted); }
-      .qb-settings-page :is(input, select) { box-sizing: border-box; height: 28px; min-width: 0; padding: 0 9px; border: 1px solid var(--qb-border); border-radius: 7px; background-color: var(--qb-surface); color: var(--qb-text); font: inherit; user-select: text; transition: border-color 150ms ease-in-out, background-color 150ms ease-in-out; }
-      .qb-settings-page select { -webkit-appearance: none; appearance: none; }
-      .qb-settings-page :is(input, select):hover { border-color: color-mix(in srgb, var(--qb-text) 24%, var(--qb-border)); }
-      .qb-settings-page input[type="checkbox"] { height: 16px; width: 16px; accent-color: var(--qb-accent-fill); }
-      .qb-review-card { display: grid; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--qb-border); background: var(--qb-surface-muted); }
-      .qb-filter-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; }
-      .qb-meta-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-      .qb-meta-table th, .qb-meta-table td { padding: 7px 10px; border-bottom: 1px solid var(--qb-border); text-align: left; }
-      .qb-meta-table th { font-size: 11px; font-weight: 600; color: var(--qb-muted); }
-      .qb-check-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--qb-muted); }
-      .qb-tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--qb-surface-muted); font-size: 11px; color: var(--qb-muted); }
-      .qb-hint, .qb-problem, .qb-good { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-      .qb-hint { color: var(--qb-muted); }
-      .qb-problem { color: var(--qb-danger); user-select: text; }
-      .qb-good { color: var(--qb-ok); }
-      .qb-dialog-buttons { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-      .qb-settings-page .qb-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--qb-surface-muted); color: var(--qb-text); font-size: 12px; font-weight: 500; transition: background-color 150ms ease-in-out, color 150ms ease-in-out, transform 150ms ease-in-out, opacity 150ms ease-in-out; }
-      .qb-settings-page .qb-button:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-text) 12%, var(--qb-surface-muted)); }
-      .qb-settings-page .qb-button:active:not(:disabled) { transform: scale(0.98); }
-      .qb-settings-page .qb-button[data-kind="main"] { background: var(--qb-accent-fill); color: var(--qb-accent-text); }
-      .qb-settings-page .qb-button[data-kind="main"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-accent-fill) 88%, black); }
-      .qb-settings-page .qb-button[data-kind="danger"] { background: color-mix(in srgb, var(--qb-danger) 16%, transparent); color: var(--qb-danger); }
-      .qb-settings-page .qb-button[data-kind="danger"]:hover:not(:disabled) { background: color-mix(in srgb, var(--qb-danger) 24%, transparent); }
-      .qb-settings-page .qb-button:disabled { opacity: 0.5; }
-      .flex-1 { flex: 1; }
-      @media (prefers-reduced-motion: reduce) {
-        .qb-settings-page .qb-quiet, .qb-settings-page .qb-button, .qb-settings-page :is(input, select) { transition: none; }
-        .qb-settings-page .qb-quiet:active, .qb-settings-page .qb-button:active { transform: none; }
+      .qb-settings-page {
+        position: relative;
+        height: 100%;
+        width: 100%;
+        overflow: hidden;
+      }
+      .qb-settings-toast {
+        position: fixed;
+        right: 20px;
+        bottom: 18px;
+        z-index: 20;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: min(26rem, calc(100vw - 40px));
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--qb-ok) 35%, var(--qb-border));
+        background: var(--qb-surface);
+        color: var(--qb-text);
+        font-size: 12px;
+        font-weight: 500;
+        box-shadow: 0 10px 30px rgb(0 0 0 / .24);
+      }
+      .qb-settings-toast > span:first-child {
+        width: 14px;
+        height: 14px;
+        flex: none;
+        color: var(--qb-ok);
       }
     </style>
   </head>
   <body>
     <main class="qb-settings-page">
-      <QbSettingsBody :active="true" :pane="initialPane" />
-      <p :if="shellStore.notice()" class="qb-good" style="margin-top: 12px" role="status" :text="shellStore.notice()"></p>
+      <QbSettingsBody :active="true" :pane="initialPane" :standalone="true" />
+      <div :if="shellStore.notice()" class="qb-settings-toast" role="status">
+        <span class="i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
+        <span :text="shellStore.notice()"></span>
+      </div>
     </main>
   </body>
 </html>
