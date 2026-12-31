@@ -9,8 +9,10 @@ import { sanitizeSqlForHistory } from '../../app/QueryBird/history'
 import { sqlToStacksCode } from '../../app/QueryBird/sql/to-stacks'
 import { buildSshArgs } from '../../app/QueryBird/ssh'
 import { discoverStacksProjects } from '../../app/QueryBird/stacks/discover'
-import { classifyTable, isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, parseModelSource, pluralizeSnake, readProjectModels } from '../../app/QueryBird/stacks/models'
+import { resolveProjectModelIcons } from '../../app/QueryBird/stacks/icons'
+import { classifyTable, isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER, maskRowCells, normalizeModelIcon, parseModelSource, pluralizeSnake, readProjectModels } from '../../app/QueryBird/stacks/models'
 import { inspectMigrations, parseQueryBirdUri, previewModelColumnAddition } from '../../app/QueryBird/stacks/project-ops'
+import { databaseGroups } from '../../resources/functions/sidebar-groups'
 
 describe('Stacks project integration core', () => {
   const fixtureRoot = mkdtempSync(join(tmpdir(), 'qb-stacks-fixture-'))
@@ -266,5 +268,110 @@ export default defineModel({
     expect(() => assertWriteAllowed({ access_mode: 'confirm', environment: 'local', name: 'Local' } as never, {}, 'test')).toThrow(/Confirm/)
     expect(() => assertWriteAllowed({ access_mode: 'full', environment: 'production', name: 'Prod DB' } as never, { confirmed: true }, 'test')).toThrow(/Type "Prod DB"/)
     expect(() => assertWriteAllowed({ access_mode: 'confirm', environment: 'production', name: 'Prod DB' } as never, { confirmProduction: 'Prod DB' }, 'test')).not.toThrow()
+  })
+
+  test('extracts Stacks model dashboard icons, resolves offline Iconify CSS, and applies them in sidebar groups', () => {
+    expect(normalizeModelIcon('i-hugeicons-podcast')).toBe('i-hugeicons-podcast')
+    expect(normalizeModelIcon('lucide:user-round')).toBe('i-lucide-user-round')
+    expect(normalizeModelIcon('javascript:alert(1)')).toBeUndefined()
+
+    const podcast = parseModelSource(`
+      export default defineModel({
+        name: 'Podcast',
+        dashboard: { section: 'content', icon: 'i-hugeicons-podcast' },
+        attributes: {
+          title: { required: true },
+          icon: { required: false },
+        },
+      })
+    `, { name: 'Podcast', file: 'app/Models/Podcast.ts', absoluteFile: '/tmp/Podcast.ts', source: 'app' })
+
+    const board = parseModelSource(`
+      export default defineModel({
+        name: 'Board',
+        attributes: {
+          icon: { required: false, default: 'star' },
+        },
+      })
+    `, { name: 'Board', file: 'app/Models/Board.ts', absoluteFile: '/tmp/Board.ts', source: 'app' })
+
+    const customMissingSet = parseModelSource(`
+      export default defineModel({
+        name: 'Payment',
+        dashboard: { icon: 'nonexistent:credit-card' },
+        attributes: { amount: { required: true } },
+      })
+    `, { name: 'Payment', file: 'app/Models/Payment.ts', absoluteFile: '/tmp/Payment.ts', source: 'app' })
+
+    const unmappedMissingSet = parseModelSource(`
+      export default defineModel({
+        name: 'Widget',
+        dashboard: { icon: 'nonexistent:qqq-unknown-glyph' },
+        attributes: { label: { required: true } },
+      })
+    `, { name: 'Widget', file: 'app/Models/Widget.ts', absoluteFile: '/tmp/Widget.ts', source: 'app' })
+
+    expect(podcast.icon).toBe('i-hugeicons-podcast')
+    expect(podcast.dashboardSection).toBe('content')
+    // An attribute named `icon: { ... }` must never be mistaken for the model's sidebar icon.
+    expect(board.icon).toBeUndefined()
+    expect(customMissingSet.icon).toBe('i-nonexistent-credit-card')
+
+    const resolved = resolveProjectModelIcons([podcast, board, customMissingSet, unmappedMissingSet], process.cwd())
+    expect(resolved.icons.podcasts).toBe('i-hugeicons-podcast')
+    expect(resolved.iconCss).toContain('.i-hugeicons-podcast{')
+    expect(resolved.iconCss).toContain('data:image/svg+xml,')
+    // Cross-collection icon maps cleanly to its real Hugeicons glyph when the external set isn't installed.
+    expect(resolved.icons.payments).toBe('i-hugeicons-credit-card')
+    // Completely unknown glyphs safely fall back to the bundled table icon instead of a blank box.
+    expect(resolved.icons.widgets).toBe('i-hugeicons-layout-table-01')
+
+    const groups = databaseGroups({
+      dialect: 'sqlite',
+      schema: 'main',
+      tables: [
+        { schema: 'main', name: 'podcasts', kind: 'table', rows: 12, columns: [], primaryKey: ['id'], foreignKeys: [], indexes: [] },
+        { schema: 'main', name: 'boards', kind: 'table', rows: 3, columns: [], primaryKey: ['id'], foreignKeys: [], indexes: [] },
+      ],
+    }, [], {
+      isStacksProject: true,
+      categories: { podcasts: 'app', boards: 'app' },
+      icons: resolved.icons,
+    })
+
+    const appGroup = groups.find(g => g.id === 'stacks:app')!
+    expect(appGroup.items.find(i => i.label === 'podcasts')?.icon).toBe('i-hugeicons-podcast')
+    expect(appGroup.items.find(i => i.label === 'boards')?.icon).toBe('i-hugeicons-layout-table-01')
+  })
+
+  test('scans workspace roots for Stacks apps while ignoring worktrees and native build caches', () => {
+    const scanHome = mkdtempSync(join(tmpdir(), 'qb-scan-home-'))
+    try {
+      const appDir = join(scanHome, 'Code/Apps/billing-app')
+      const ignoredWorktree = join(scanHome, 'Code/Apps/billing-worktrees/branch-a')
+      const ignoredNative = join(scanHome, 'Code/Apps/billing-app/storage/native/hq/abc123')
+      mkdirSync(join(appDir, 'app/Models'), { recursive: true })
+      mkdirSync(join(appDir, 'database/desktop'), { recursive: true })
+      mkdirSync(join(ignoredWorktree, 'app/Models'), { recursive: true })
+      mkdirSync(join(ignoredNative, 'app/Models'), { recursive: true })
+      mkdirSync(join(scanHome, '.stacks/projects'), { recursive: true })
+
+      writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'billing-app', dependencies: { stacks: '^0.76.43' } }))
+      writeFileSync(join(appDir, '.env'), 'DB_CONNECTION=postgres\nDB_HOST=db.prod.example.com\nDB_DATABASE=billing\n')
+      writeFileSync(join(appDir, 'database/desktop/local.sqlite'), '')
+      writeFileSync(join(ignoredNative, 'package.json'), JSON.stringify({ name: 'abc123', dependencies: { stacks: '^0.76.43' } }))
+      writeFileSync(join(scanHome, '.stacks/projects/abc123.json'), JSON.stringify({ name: 'abc123', path: ignoredNative }))
+
+      const found = discoverStacksProjects({ homeDir: scanHome })
+      expect(found.map(p => p.name)).toEqual(['billing-app'])
+      const billing = found[0]!
+      const pg = billing.connections.find(c => c.engine === 'postgres')
+      const desktopSqlite = billing.connections.find(c => c.engine === 'sqlite' && c.filePath?.endsWith('local.sqlite'))
+      expect(pg?.environment).toBe('production')
+      expect(desktopSqlite?.environment).toBe('local')
+    }
+    finally {
+      rmSync(scanHome, { recursive: true, force: true })
+    }
   })
 })

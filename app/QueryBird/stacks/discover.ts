@@ -1,4 +1,4 @@
-import type { Engine } from '../connection'
+import type { Engine, Environment } from '../connection'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join, resolve } from 'node:path'
@@ -18,12 +18,44 @@ export interface DiscoveredProjectConnection {
   name: string
   engine: Engine
   isDefault: boolean
+  environment?: Environment
   filePath?: string
   host?: string
   port?: number
   username?: string
   password?: string
   database?: string
+}
+
+const IGNORED_REL_SEGMENT_RE = /(?:^|\/)(?:node_modules|\.git|\.local|\.cache|dist|\.build|storage\/native|storage\/framework|\.worktrees|[^/]+-worktrees)(?:\/|$)/i
+const IGNORED_ABS_TEMP_RE = /(?:^|\/)(?:var\/folders|private\/tmp|tmp|temp)(?:\/|$)/i
+const TEST_SQLITE_FILE_RE = /(?:^|\.)(?:test|testing|spec|tmp|scratch)\.(?:sqlite|sqlite3|db)$/i
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0', ''])
+
+function isIgnoredProjectPath(absPath: string, homeDir: string): boolean {
+  const normalized = absPath.replaceAll('\\', '/')
+  const normalizedHome = resolve(homeDir).replaceAll('\\', '/')
+  const rel = normalized.startsWith(`${normalizedHome}/`) ? normalized.slice(normalizedHome.length + 1) : normalized
+  if (IGNORED_REL_SEGMENT_RE.test(rel))
+    return true
+  // Only filter OS temp paths when homeDir itself is not a temp test directory.
+  if (!IGNORED_ABS_TEMP_RE.test(normalizedHome) && IGNORED_ABS_TEMP_RE.test(normalized))
+    return true
+  return false
+}
+
+function inferEnvironment(host?: string, appEnv?: string): Environment {
+  const lowerEnv = (appEnv || '').trim().toLowerCase()
+  if (lowerEnv === 'production' || lowerEnv === 'prod')
+    return 'production'
+  if (lowerEnv === 'staging' || lowerEnv === 'stage')
+    return 'staging'
+  if (!host)
+    return 'local'
+  const lowerHost = host.trim().toLowerCase()
+  if (LOCAL_HOSTS.has(lowerHost) || lowerHost.endsWith('.local') || lowerHost.endsWith('.localhost'))
+    return 'local'
+  return 'production'
 }
 
 export interface DiscoveredStacksProject {
@@ -160,6 +192,7 @@ export function discoverProjectConnections(projectRoot: string): DiscoveredProje
           name: 'DATABASE_URL',
           engine: parsed.engine,
           isDefault: true,
+          environment: inferEnvironment(parsed.host, env.APP_ENV),
           filePath: parsed.filePath,
           host: parsed.host,
           port: parsed.port,
@@ -174,11 +207,13 @@ export function discoverProjectConnections(projectRoot: string): DiscoveredProje
 
   const defaultDriver = normalizeEngine(env.DB_CONNECTION || 'sqlite')
   if (defaultDriver !== 'sqlite') {
+    const host = env.DB_HOST || '127.0.0.1'
     connections.push({
       name: defaultDriver,
       engine: defaultDriver,
       isDefault: connections.length === 0,
-      host: env.DB_HOST || '127.0.0.1',
+      environment: inferEnvironment(host, env.APP_ENV),
+      host,
       port: env.DB_PORT ? Number(env.DB_PORT) : (defaultDriver === 'postgres' ? 5432 : 3306),
       username: env.DB_USERNAME || env.DB_USER || (defaultDriver === 'postgres' ? 'postgres' : 'root'),
       password: env.DB_PASSWORD || undefined,
@@ -186,21 +221,34 @@ export function discoverProjectConnections(projectRoot: string): DiscoveredProje
     })
   }
 
-  // Always check local SQLite files under database/
-  const dbDir = join(root, 'database')
-  if (existsSync(dbDir)) {
+  // Check local SQLite files under database/ and database/desktop/
+  for (const sub of ['database', join('database', 'desktop')]) {
+    const dbDir = join(root, sub)
+    if (!existsSync(dbDir))
+      continue
     try {
       const sqliteFiles = readdirSync(dbDir)
-        .filter(f => /\.(?:sqlite|sqlite3|db)$/.test(f) && !f.endsWith('-shm') && !f.endsWith('-wal'))
+        .filter(f => /\.(?:sqlite|sqlite3|db)$/.test(f) && !f.endsWith('-shm') && !f.endsWith('-wal') && !TEST_SQLITE_FILE_RE.test(f))
         .sort()
       for (const file of sqliteFiles) {
         const full = join(dbDir, file)
         if (connections.some(c => c.filePath === full))
           continue
+        try {
+          if (!statSync(full).isFile())
+            continue
+        }
+        catch {
+          continue
+        }
+        const label = sub.includes('desktop')
+          ? `${file.replace(/\.(?:sqlite|sqlite3|db)$/, '')} (desktop)`
+          : file.replace(/\.(?:sqlite|sqlite3|db)$/, '')
         connections.push({
-          name: file.replace(/\.(?:sqlite|sqlite3|db)$/, ''),
+          name: label,
           engine: 'sqlite',
           isDefault: connections.length === 0 && defaultDriver === 'sqlite',
+          environment: 'local',
           filePath: full,
         })
       }
@@ -211,12 +259,49 @@ export function discoverProjectConnections(projectRoot: string): DiscoveredProje
   // Check explicit DB_DATABASE for sqlite
   if (defaultDriver === 'sqlite' && env.DB_DATABASE && env.DB_DATABASE !== ':memory:') {
     const full = isAbsolute(env.DB_DATABASE) ? env.DB_DATABASE : resolve(root, env.DB_DATABASE)
-    if (!connections.some(c => c.filePath === full)) {
+    if (existsSync(full) && !TEST_SQLITE_FILE_RE.test(basename(full)) && !connections.some(c => c.filePath === full)) {
       connections.unshift({
         name: basename(full, '.sqlite'),
         engine: 'sqlite',
         isDefault: true,
+        environment: 'local',
         filePath: full,
+      })
+    }
+  }
+
+  // Optional Redis configuration from .env
+  if (env.REDIS_URL) {
+    try {
+      const parsed = parseConnectionUrl(env.REDIS_URL)
+      if (parsed && parsed.engine === 'redis' && !connections.some(c => c.engine === 'redis' && c.host === parsed.host && c.port === parsed.port)) {
+        connections.push({
+          name: 'redis',
+          engine: 'redis',
+          isDefault: false,
+          environment: inferEnvironment(parsed.host, env.APP_ENV),
+          host: parsed.host,
+          port: parsed.port ?? 6379,
+          username: parsed.username,
+          password: parsed.password,
+          database: parsed.database ?? '0',
+        })
+      }
+    }
+    catch { /* ignore invalid REDIS_URL */ }
+  }
+  else if (env.REDIS_HOST) {
+    const port = env.REDIS_PORT ? Number(env.REDIS_PORT) : 6379
+    if (!connections.some(c => c.engine === 'redis' && c.host === env.REDIS_HOST && c.port === port)) {
+      connections.push({
+        name: 'redis',
+        engine: 'redis',
+        isDefault: false,
+        environment: inferEnvironment(env.REDIS_HOST, env.APP_ENV),
+        host: env.REDIS_HOST,
+        port,
+        password: env.REDIS_PASSWORD || undefined,
+        database: env.REDIS_DB || '0',
       })
     }
   }
@@ -277,12 +362,51 @@ export function invalidateDiscoveryCache(): void {
   DISCOVER_CACHE.clear()
 }
 
+/** Default developer workspace roots scanned shallowly for local Stacks apps. */
+const DEFAULT_SCAN_ROOTS = [
+  join('Code', 'Apps'),
+  'Code',
+  'Projects',
+  'Sites',
+  'Developer',
+  'Workspace',
+  'src',
+]
+
+function scanWorkspaceRoots(homeDir: string): string[] {
+  const candidates: string[] = []
+  for (const rel of DEFAULT_SCAN_ROOTS) {
+    const root = join(homeDir, rel)
+    if (!existsSync(root))
+      continue
+    try {
+      if (!statSync(root).isDirectory())
+        continue
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.name.startsWith('.'))
+          continue
+        const full = join(root, entry.name)
+        if (isIgnoredProjectPath(full, homeDir))
+          continue
+        // Quick signal check before parsing package.json / models
+        if (existsSync(join(full, 'buddy')) || existsSync(join(full, 'app', 'Models')) || existsSync(join(full, 'config', 'database.ts')))
+          candidates.push(full)
+      }
+    }
+    catch { /* ignore unreadable dirs */ }
+  }
+  return candidates
+}
+
 /**
- * Discover Stacks projects registered on this computer (via `~/.stacks/projects`),
- * plus any extra paths provided by the caller.
+ * Discover Stacks projects registered on this computer (`~/.stacks/projects`),
+ * plus local workspace roots (`~/Code/Apps`, `~/Code`, `~/Projects`, `~/Sites`,
+ * `~/Developer`, `~/Workspace`, `~/src`), plus any extra paths provided by the caller.
  */
-export function discoverStacksProjects(options: { homeDir?: string, extraPaths?: string[] } = {}): DiscoveredStacksProject[] {
-  const cacheKey = `${options.homeDir ?? ''}\0${(options.extraPaths ?? []).join('\0')}`
+export function discoverStacksProjects(options: { homeDir?: string, extraPaths?: string[], scanMachine?: boolean } = {}): DiscoveredStacksProject[] {
+  const home = options.homeDir ?? homedir()
+  const scanMachine = options.scanMachine !== false
+  const cacheKey = `${home}\0${scanMachine ? '1' : '0'}\0${(options.extraPaths ?? []).join('\0')}`
   const now = Date.now()
   const cached = DISCOVER_CACHE.get(cacheKey)
   if (cached && (now - cached.at) < DISCOVER_TTL_MS)
@@ -291,9 +415,11 @@ export function discoverStacksProjects(options: { homeDir?: string, extraPaths?:
   const seen = new Set<string>()
   const results: DiscoveredStacksProject[] = []
 
-  const add = (dirPath: string, reg?: { id?: string, name?: string }) => {
+  const add = (dirPath: string, reg?: { id?: string, name?: string }, explicit = false) => {
     const abs = resolve(dirPath)
     if (seen.has(abs))
+      return
+    if (!explicit && isIgnoredProjectPath(abs, home))
       return
     seen.add(abs)
     const info = inspectStacksProject(abs, reg)
@@ -301,12 +427,16 @@ export function discoverStacksProjects(options: { homeDir?: string, extraPaths?:
       results.push(info)
   }
 
-  for (const entry of readRegistryEntries(options.homeDir)) {
+  for (const entry of readRegistryEntries(home)) {
     if (entry.path)
       add(entry.path, { id: entry.id, name: entry.name })
   }
+  if (scanMachine) {
+    for (const dir of scanWorkspaceRoots(home))
+      add(dir)
+  }
   for (const extra of options.extraPaths ?? [])
-    add(extra)
+    add(extra, undefined, true)
 
   const sorted = results.sort((a, b) => a.name.localeCompare(b.name))
   DISCOVER_CACHE.set(cacheKey, { at: now, results: sorted })
