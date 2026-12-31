@@ -6,9 +6,36 @@ import Workspace from '../Models/Desktop/Workspace'
 import WorkspaceTab from '../Models/Desktop/WorkspaceTab'
 
 export interface SavedTab { uuid: string, kind: TabKind, title: string, target?: object, draft?: string, viewState?: object, pinned?: boolean }
-export interface SavedView { schema: string | null, table: string, columns?: object[], sorts?: object[], filters?: object[] }
+export interface SavedView {
+  uuid?: string
+  name?: string
+  isDefault?: boolean
+  schema: string | null
+  table: string
+  columns?: object[]
+  sorts?: object[]
+  filters?: object[]
+  where?: string
+}
 
 const read = <T>(value: unknown, otherwise: T): T => value ? JSON.parse(String(value)) as T : otherwise
+
+export function unpackFilters(raw: unknown): { filters: object[], where: string } {
+  const parsed = read<object[] | { items?: object[], where?: string }>(raw, [])
+  if (Array.isArray(parsed))
+    return { filters: parsed, where: '' }
+  return {
+    filters: Array.isArray(parsed?.items) ? parsed.items : [],
+    where: typeof parsed?.where === 'string' ? parsed.where : '',
+  }
+}
+
+export function packFilters(filters?: object[], where?: string): string {
+  const cleanWhere = where?.trim() ?? ''
+  if (!cleanWhere)
+    return JSON.stringify(filters ?? [])
+  return JSON.stringify({ items: filters ?? [], where: cleanWhere })
+}
 
 export function restoreWorkspace(connection: ConnectionRow): { tabs: SavedTab[], layout: object } {
   const workspace = Workspace.where('connection_id', connection.id).first()
@@ -72,21 +99,67 @@ export function saveWorkspace(connection: ConnectionRow, tabs: SavedTab[], layou
 }
 
 export function tableViews(connection: ConnectionRow): SavedView[] {
-  return TableView.where('connection_id', connection.id).get().map(view => ({
-    schema: view.schema_name ?? null,
-    table: view.table_name,
-    columns: read(view.columns, []),
-    sorts: read(view.sorts, []),
-    filters: read(view.filters, []),
-  }))
+  return TableView.where('connection_id', connection.id).get().map((view) => {
+    const { filters, where } = unpackFilters(view.filters)
+    return {
+      uuid: view.uuid ?? undefined,
+      name: view.name ?? 'Default',
+      isDefault: Boolean(view.is_default),
+      schema: view.schema_name ?? null,
+      table: view.table_name,
+      columns: read(view.columns, []),
+      sorts: read(view.sorts, []),
+      filters,
+      ...(where ? { where } : {}),
+    }
+  })
 }
 
-export function saveTableView(connection: ConnectionRow, view: SavedView): void {
-  const columns = { columns: JSON.stringify(view.columns ?? []), sorts: JSON.stringify(view.sorts ?? []), filters: JSON.stringify(view.filters ?? []) }
+export function saveTableView(connection: ConnectionRow, view: SavedView): SavedView {
+  const isDefault = view.isDefault !== false && (!view.name || view.name === 'Default')
+  const name = isDefault ? 'Default' : String(view.name ?? '').trim().slice(0, 120) || 'Saved view'
+  const columns = {
+    name,
+    is_default: isDefault,
+    columns: JSON.stringify(view.columns ?? []),
+    sorts: JSON.stringify(view.sorts ?? []),
+    filters: packFilters(view.filters, view.where),
+  }
   // A schema can be unnamed, and SQL never finds NULL by comparing.
-  const existing = TableView.where('connection_id', connection.id).where('table_name', view.table).get().find(row => (row.schema_name ?? null) === (view.schema ?? null))
-  if (existing)
+  const rows = TableView.where('connection_id', connection.id).where('table_name', view.table).get()
+  const existing = rows.find(row => (row.schema_name ?? null) === (view.schema ?? null) && (isDefault ? Boolean(row.is_default) : (!row.is_default && row.name === name)))
+  if (existing) {
     TableView.where('id', existing.id).update(columns as never)
-  else
-    TableView.create({ ...columns, schema_name: view.schema ?? undefined, table_name: view.table, name: 'Default', is_default: true, connection_id: connection.id } as never)
+    return {
+      uuid: existing.uuid ?? undefined,
+      name,
+      isDefault,
+      schema: view.schema ?? null,
+      table: view.table,
+      columns: view.columns ?? [],
+      sorts: view.sorts ?? [],
+      filters: view.filters ?? [],
+      ...(view.where?.trim() ? { where: view.where.trim() } : {}),
+    }
+  }
+  const created = TableView.create({ ...columns, schema_name: view.schema ?? undefined, table_name: view.table, connection_id: connection.id } as never)
+  return {
+    uuid: created.uuid ?? undefined,
+    name,
+    isDefault,
+    schema: view.schema ?? null,
+    table: view.table,
+    columns: view.columns ?? [],
+    sorts: view.sorts ?? [],
+    filters: view.filters ?? [],
+    ...(view.where?.trim() ? { where: view.where.trim() } : {}),
+  }
+}
+
+export function deleteTableView(connection: ConnectionRow, uuid: string): boolean {
+  const existing = TableView.where('connection_id', connection.id).where('uuid', uuid).first()
+  if (!existing)
+    return false
+  TableView.where('id', existing.id).delete()
+  return true
 }

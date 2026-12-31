@@ -1,5 +1,6 @@
 import type { ConnectionInfo } from '../../resources/stores/connections'
 import { beforeEach, describe, expect, test } from 'bun:test'
+import { packFilters, unpackFilters } from '../../app/QueryBird/workspaces'
 import { agent, onAgentStatus } from '../../resources/functions/agent-client'
 import { shellCommands } from '../../resources/functions/commands'
 import { changesStore } from '../../resources/stores/changes'
@@ -132,6 +133,47 @@ describe('staged changes', () => {
     expect(changesStore.entries().map(e => e.op.kind)).toEqual(['delete'])
     changesStore.stageDelete(ref, ['id'], cols, before)
     expect(changesStore.entries()).toEqual([])
+  })
+})
+
+describe('saved table views', () => {
+  test('packs and unpacks filters with and without a custom WHERE clause', () => {
+    const plain = packFilters([{ column: 'status', op: '=', value: 'paid' }])
+    expect(unpackFilters(plain)).toEqual({ filters: [{ column: 'status', op: '=', value: 'paid' }], where: '' })
+
+    const withWhere = packFilters([{ column: 'status', op: '=', value: 'paid' }], 'total > 500')
+    expect(unpackFilters(withWhere)).toEqual({ filters: [{ column: 'status', op: '=', value: 'paid' }], where: 'total > 500' })
+  })
+
+  test('saves, lists, and deletes named table presets in workspaceStore', async () => {
+    const realPut = agent.put
+    const calls: { path: string, body: Record<string, unknown> }[] = []
+    agent.put = (async (path: string, body: Record<string, unknown>) => {
+      calls.push({ path, body })
+      if (body.op === 'delete')
+        return { ok: true }
+      return { view: { ...body, uuid: 'v-1' } }
+    }) as never
+    try {
+      workspaceStore.connection.set({ uuid: 'c-1' } as ConnectionInfo)
+      workspaceStore.presets.set([])
+      const saved = await workspaceStore.savePreset(
+        { schema: 'main', name: 'orders' },
+        'Unpaid',
+        { filters: [{ column: 'status', op: '=', value: 'unpaid' }], sorts: [{ column: 'id', direction: 'desc' }], where: 'total > 0' },
+      )
+      expect(saved?.uuid).toBe('v-1')
+      expect(workspaceStore.presetsOf({ schema: 'main', name: 'orders' }).map(p => p.name)).toEqual(['Unpaid'])
+      expect(workspaceStore.presetsOf({ schema: 'main', name: 'users' })).toEqual([])
+
+      await workspaceStore.deletePreset('v-1')
+      expect(workspaceStore.presetsOf({ schema: 'main', name: 'orders' })).toEqual([])
+      expect(calls.at(-1)?.body).toEqual({ op: 'delete', uuid: 'v-1' })
+    }
+    finally {
+      agent.put = realPut
+      workspaceStore.presets.set([])
+    }
   })
 })
 

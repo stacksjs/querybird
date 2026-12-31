@@ -59,6 +59,10 @@ const currentModel = derived(() => {
 })
 
 const modelScopes = derived(() => currentModel()?.scopes ?? [])
+const tablePresets = derived(() => workspaceStore.presetsOf(workspaceStore.activeTab()?.target))
+const savingView = state(false)
+const viewName = state('')
+const viewNameField = useRef('save-view-name')
 
 // Inline TablePlus-style cell editor state (opened via Enter or double-click in the grid).
 const editingCell = state(null)
@@ -713,6 +717,73 @@ function openStructureForActive() {
     workspaceStore.openStructure({ schema: target.schema ?? '', name: target.name })
 }
 
+function startSaveView() {
+  viewName.set('')
+  savingView.set(true)
+  nextTick(() => viewNameField.current?.focus())
+}
+
+async function submitSaveView() {
+  const session = sessions.get(shown)
+  const name = viewName().trim()
+  if (!session || !name)
+    return
+  savingView.set(false)
+  try {
+    const colState = (grid()?.getColumnState() ?? []).map(({ key, ...facts }) => ({ key: columns()[Number(key)]?.name ?? key, ...facts }))
+    await workspaceStore.savePreset({ schema: session.table.schema, name: session.table.name }, name, {
+      filters: session.query.filters,
+      sorts: session.query.sorts,
+      where: session.query.where,
+      columns: colState,
+    })
+    haptic('success')
+    shellStore.say(`Saved view "${name}".`)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+}
+
+function applyPreset(preset) {
+  const session = sessions.get(shown)
+  if (!session)
+    return
+  if (preset.columns?.length) {
+    const colPlace = new Map(session.columns.map((col, idx) => [col.name, String(idx)]))
+    const mapped = preset.columns.filter(({ key }) => colPlace.has(key)).map(col => ({ ...col, key: colPlace.get(col.key) }))
+    if (mapped.length)
+      grid()?.setColumnState(mapped)
+  }
+  ask({ filters: preset.filters ?? [], sorts: preset.sorts ?? [], where: preset.where ?? '' })
+  shellStore.say(`Applied view "${preset.name}".`)
+}
+
+function viewsMenu(at) {
+  const list = tablePresets()
+  shellStore.menu(at, [
+    ...(list.length
+      ? [
+          ...list.map(preset => ({ label: preset.name, run: () => applyPreset(preset) })),
+          { separator: true },
+        ]
+      : []),
+    { label: 'Save Current View…', run: () => startSaveView() },
+    ...(list.length
+      ? [
+          {
+            label: 'Delete View',
+            children: list.map(preset => ({
+              label: preset.name,
+              danger: true,
+              run: () => void workspaceStore.deletePreset(preset.uuid).then(() => shellStore.say(`Deleted view "${preset.name}".`)).catch(error => shellStore.say(error.message)),
+            })),
+          },
+        ]
+      : []),
+  ])
+}
+
 function applyScopeChip(scopeName) {
   const lower = scopeName.toLowerCase()
   if (columns().some(c => c.name === 'status')) {
@@ -866,8 +937,14 @@ function applyByHand() {
       <button type="submit" class="qb-button" data-kind="main">Apply</button>
       <button type="button" class="qb-button" @click="byHand.set(false)">Cancel</button>
     </form>
-    <button :show="!adding() && !byHand()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
-    <button :show="!adding() && !byHand() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
+    <form :show="savingView()" class="qb-filter-form" @submit.prevent="submitSaveView()" @keydown.escape="savingView.set(false)">
+      <input ref="save-view-name" type="text" aria-label="Saved view name" placeholder="View name (e.g. Unpaid orders)" x-model="viewName" autocomplete="off" spellcheck="false">
+      <button type="submit" class="qb-button" data-kind="main" :disabled="!viewName().trim()">Save View</button>
+      <button type="button" class="qb-button" @click="savingView.set(false)">Cancel</button>
+    </form>
+    <button :show="!adding() && !byHand() && !savingView()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
+    <button :show="!adding() && !byHand() && !savingView() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
+    <button :show="!adding() && !byHand() && !savingView()" type="button" class="qb-quiet" aria-haspopup="menu" title="Saved filter and sort views for this table" @click="viewsMenu($event.currentTarget)"><span class="i-hugeicons-bookmark-02" aria-hidden="true"></span><span :text="tablePresets().length ? 'Views (' + tablePresets().length + ')' : 'Views'"></span></button>
     <span class="flex-1"></span>
     <span class="qb-segmented" role="group" aria-label="Table view">
       <button type="button" aria-pressed="true">Data</button>

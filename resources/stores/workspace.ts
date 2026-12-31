@@ -26,7 +26,17 @@ export interface StacksProjectRecord { id: number, uuid: string, name: string, p
 export interface About { dialect: Catalog['dialect'], version: string, encrypted: boolean | null }
 export interface ColumnState { key: string, width?: number, pinned?: boolean, hidden?: boolean }
 interface SavedTab { uuid: string, kind: WorkTab['kind'], title: string, target?: TableTarget & { saved?: string, preview?: boolean }, draft?: string, viewState?: Partial<TableQuery>, pinned?: boolean }
-interface SavedView { schema: string | null, table: string, columns?: ColumnState[] }
+export interface SavedTablePreset {
+  uuid: string
+  name: string
+  schema: string | null
+  table: string
+  columns: ColumnState[]
+  sorts: TableQuery['sorts']
+  filters: TableQuery['filters']
+  where: string
+}
+interface SavedView { uuid?: string, name?: string, isDefault?: boolean, schema: string | null, table: string, columns?: ColumnState[], sorts?: TableQuery['sorts'], filters?: TableQuery['filters'], where?: string }
 
 /** The database this window is about: its structure, the open tabs, and what is typed in them. */
 export const workspaceStore = defineStore('qb-workspace', () => {
@@ -42,6 +52,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const tabs = state<WorkTab[]>([])
   const active = state('')
   const favorites = state<string[]>([])
+  const presets = state<SavedTablePreset[]>([])
   /** Unsaved text by tab. Not a signal: it changes with every key. */
   const drafts: Record<string, string> = {}
   const looks: Record<string, Partial<TableQuery>> = {}
@@ -86,8 +97,24 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     }
     views.clear()
     closedTabs.length = 0
-    for (const view of saved.views)
-      views.set(viewKey({ schema: view.schema ?? '', name: view.table }), view.columns ?? [])
+    const loadedPresets: SavedTablePreset[] = []
+    for (const view of saved.views) {
+      if (view.isDefault === false && view.uuid && view.name) {
+        loadedPresets.push({
+          uuid: view.uuid,
+          name: view.name,
+          schema: view.schema ?? null,
+          table: view.table,
+          columns: view.columns ?? [],
+          sorts: view.sorts ?? [],
+          filters: view.filters ?? [],
+          where: view.where ?? '',
+        })
+      }
+      else {
+        views.set(viewKey({ schema: view.schema ?? '', name: view.table }), view.columns ?? [])
+      }
+    }
     for (const tab of saved.tabs) {
       drafts[tab.uuid] = tab.draft ?? ''
       looks[tab.uuid] = tab.viewState ?? {}
@@ -103,6 +130,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       connection.set(chosen)
       tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure' || kind === 'key' || kind === 'item') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
       favorites.set(Array.isArray(saved.layout?.favorites) ? saved.layout.favorites.filter((item): item is string => typeof item === 'string') : [])
+      presets.set(loadedPresets)
       // Before connecting, so a table picked in the meantime stays in front.
       active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
     })
@@ -178,6 +206,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       active.set('')
       tabs.set([])
       favorites.set([])
+      presets.set([])
       catalog.set(null)
       project.set(null)
       models.set([])
@@ -424,11 +453,56 @@ export const workspaceStore = defineStore('qb-workspace', () => {
 
   function saveColumns(target: TableTarget, columns: ColumnState[]): void {
     views.set(viewKey(target), columns)
-    void agent.put(`/connections/${connection()!.uuid}/view`, { schema: target.schema || null, table: target.name, columns }).catch(() => {})
+    void agent.put(`/connections/${connection()!.uuid}/view`, { schema: target.schema || null, table: target.name, columns, isDefault: true }).catch(() => {})
   }
   const columnsOf = (target: TableTarget): ColumnState[] => views.get(viewKey(target)) ?? []
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, favorites, isFavorite, toggleFavorite, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
+  function presetsOf(target: TableTarget | undefined): SavedTablePreset[] {
+    if (!target)
+      return []
+    const schema = target.schema || null
+    return presets().filter(p => p.table === target.name && (p.schema ?? null) === schema)
+  }
+
+  async function savePreset(target: TableTarget, name: string, stateValue: { filters: TableQuery['filters'], sorts: TableQuery['sorts'], where: string, columns?: ColumnState[] }): Promise<SavedTablePreset | null> {
+    const id = connection()?.uuid
+    if (!id || !name.trim())
+      return null
+    const { view } = await agent.put<{ view: SavedView }>(`/connections/${id}/view`, {
+      name: name.trim(),
+      isDefault: false,
+      schema: target.schema || null,
+      table: target.name,
+      filters: stateValue.filters,
+      sorts: stateValue.sorts,
+      where: stateValue.where,
+      columns: stateValue.columns ?? [],
+    })
+    if (!view?.uuid)
+      return null
+    const saved: SavedTablePreset = {
+      uuid: view.uuid,
+      name: view.name ?? name.trim(),
+      schema: view.schema ?? null,
+      table: view.table,
+      columns: view.columns ?? [],
+      sorts: view.sorts ?? [],
+      filters: view.filters ?? [],
+      where: view.where ?? '',
+    }
+    presets.set([...presets().filter(p => p.uuid !== saved.uuid), saved])
+    return saved
+  }
+
+  async function deletePreset(uuid: string): Promise<void> {
+    const id = connection()?.uuid
+    if (!id)
+      return
+    await agent.put(`/connections/${id}/view`, { op: 'delete', uuid })
+    presets.set(presets().filter(p => p.uuid !== uuid))
+  }
+
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')
