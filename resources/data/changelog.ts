@@ -7,6 +7,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.1.2',
+    date: '2026-12-30',
+    title: 'Signed & notarized macOS release, batched grid rendering, and Pro licensing',
+    items: [
+      'Signed, notarized, and stapled macOS app and DMG bundles with Developer ID Application and Apple notarization.',
+      'Upgraded stx to 0.2.1110 with batched DataGridView.update() rendering, live cell-range stats, and multi-row actions.',
+      'Added interactive EXPLAIN plan tree, one-click sample SQLite database, sanitized diagnostics export, and draft flush on quit.',
+      'Added Global Search (Cmd+Shift+G), Jump to Column (Cmd+G), Schema History & Diff, SQLite Maintenance, and TablePlus/pgpass/my.cnf/ssh connection import.',
+      'Embedded Ed25519 offline license verification and connected querybird.org Stripe checkout and license portal.',
+    ],
+  },
+  {
     version: '0.1.1',
     date: '2026-12-30',
     title: 'Native Home runtime builds across macOS, Linux, and Windows',
@@ -101,7 +113,7 @@ export interface DownloadArtifact {
   icon: string
 }
 
-export const DOWNLOAD_VERSION = '0.1.1'
+export const DOWNLOAD_VERSION = '0.1.2'
 export const DOWNLOAD_RELEASE_URL = `https://github.com/stacksjs/querybird/releases/tag/v${DOWNLOAD_VERSION}`
 export const DOWNLOAD_CHECKSUMS_URL = `https://github.com/stacksjs/querybird/releases/download/v${DOWNLOAD_VERSION}/checksums.txt`
 
