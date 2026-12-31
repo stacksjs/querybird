@@ -1,11 +1,14 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 const loading = state(false)
 const problem = state('')
 const data = state(null)
+const filter = state('')
+const selectedAudit = state(null)
 
 async function load() {
   const id = workspaceStore.connection()?.uuid
@@ -26,8 +29,17 @@ const timeline = derived(() => {
   const current = data()
   if (!current)
     return []
-  return [...(current.audits ?? []), ...(current.activities ?? [])]
+  const all = [...(current.audits ?? []), ...(current.activities ?? [])]
+  const q = filter().trim().toLowerCase()
+  if (!q)
+    return all
+  return all.filter(item => JSON.stringify(item).toLowerCase().includes(q))
 })
+
+function copyAuditJson(item) {
+  if (item)
+    void copyText(JSON.stringify(item, null, 2)).then(ok => shellStore.say(ok ? 'Copied audit record.' : 'Could not copy to the clipboard.'))
+}
 
 let lastLoadedKey = ''
 
@@ -59,22 +71,34 @@ effect(() => {
         <p class="qb-hint">Model audits and activity records from <code>model_audits</code> and <code>activities</code>.</p>
       </div>
       <span class="flex-1"></span>
+      <input type="search" x-model="filter" placeholder="Filter events…" aria-label="Filter audit events" autocomplete="off" spellcheck="false" @keydown.escape="filter.set('')">
       <button type="button" class="qb-button" :disabled="loading()" @click="load()">Refresh</button>
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <div :if="selectedAudit()" class="qb-review-card">
+      <div class="qb-field-head">
+        <strong :text="String(selectedAudit().event ?? selectedAudit().action ?? 'Audit record')"></strong>
+        <span class="qb-field-actions">
+          <button type="button" class="qb-quiet" @click="copyAuditJson(selectedAudit())">Copy JSON</button>
+          <button type="button" class="qb-quiet" @click="selectedAudit.set(null)">Close</button>
+        </span>
+      </div>
+      <pre class="qb-sql-preview" :text="JSON.stringify(selectedAudit(), null, 2)"></pre>
+    </div>
     <p :if="loading() && !data()" class="qb-hint">Loading audit timeline…</p>
     <p :if="data() && !data().available" class="qb-hint">No <code>model_audits</code> or <code>activities</code> tables exist in this database yet.</p>
     <p :if="data()?.available && !timeline().length" class="qb-hint">No audit entries recorded yet.</p>
 
     <table :if="timeline().length" class="qb-meta-table">
-      <thead><tr><th>Event</th><th>Model / Subject</th><th>Actor</th><th>At</th></tr></thead>
+      <thead><tr><th>Event</th><th>Model / Subject</th><th>Actor</th><th>At</th><th></th></tr></thead>
       <tbody>
         <tr :for="(item, idx) in timeline()" :key="item.id ?? idx">
           <td><code :text="String(item.event ?? item.action ?? item.description ?? '')"></code></td>
           <td :text="String(item.auditable_type ?? item.subject_type ?? item.model ?? '') + (item.auditable_id ?? item.subject_id ? ' #' + (item.auditable_id ?? item.subject_id) : '')"></td>
           <td :text="String(item.user_id ?? item.causer_id ?? 'system')"></td>
           <td :text="String(item.created_at ?? '')"></td>
+          <td><button type="button" class="qb-quiet" @click="selectedAudit.set(item)">Inspect</button></td>
         </tr>
       </tbody>
     </table>

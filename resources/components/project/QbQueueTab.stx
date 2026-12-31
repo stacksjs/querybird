@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -8,8 +9,28 @@ const retrying = state('')
 const problem = state('')
 const data = state(null)
 const view = state('failed')
+const selectedJob = state(null)
 
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
+
+function formatPayload(raw) {
+  if (raw === null || raw === undefined)
+    return ''
+  if (typeof raw === 'object')
+    return JSON.stringify(raw, null, 2)
+  const text = String(raw)
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  }
+  catch {
+    return text
+  }
+}
+
+function copyJobDetail(text) {
+  if (text)
+    void copyText(text).then(ok => shellStore.say(ok ? 'Copied job details.' : 'Could not copy to the clipboard.'))
+}
 
 async function load() {
   const id = workspaceStore.connection()?.uuid
@@ -85,6 +106,17 @@ effect(() => {
     </div>
 
     <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+    <div :if="selectedJob()" class="qb-review-card">
+      <div class="qb-field-head">
+        <strong :text="'Job #' + String(selectedJob().id ?? selectedJob().uuid ?? '') + ' (' + String(selectedJob().queue ?? 'default') + ')'"></strong>
+        <span class="qb-field-actions">
+          <button type="button" class="qb-quiet" @click="copyJobDetail(formatPayload(selectedJob().exception ?? selectedJob().payload))">Copy</button>
+          <button type="button" class="qb-quiet" @click="selectedJob.set(null)">Close</button>
+        </span>
+      </div>
+      <pre :if="selectedJob().exception" class="qb-sql-preview" :text="String(selectedJob().exception)"></pre>
+      <pre :if="selectedJob().payload" class="qb-sql-preview" :text="formatPayload(selectedJob().payload)"></pre>
+    </div>
     <p :if="loading() && !data()" class="qb-hint">Loading queue tables…</p>
     <p :if="data() && !data().available" class="qb-hint">No <code>jobs</code>, <code>failed_jobs</code> or <code>job_batches</code> tables exist in this database yet.</p>
 
@@ -98,7 +130,12 @@ effect(() => {
             <td :text="String(job.queue ?? 'default')"></td>
             <td><code :text="String(job.exception ?? job.payload ?? '').slice(0, 140)"></code></td>
             <td :text="String(job.failed_at ?? '')"></td>
-            <td :if="isWritable()"><button type="button" class="qb-quiet" :disabled="retrying() !== ''" @click="retryJob(job.uuid ?? job.id)">Retry</button></td>
+            <td>
+              <span class="qb-field-actions">
+                <button type="button" class="qb-quiet" @click="selectedJob.set(job)">Inspect</button>
+                <button :if="isWritable()" type="button" class="qb-quiet" :disabled="retrying() !== ''" @click="retryJob(job.uuid ?? job.id)">Retry</button>
+              </span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -107,13 +144,14 @@ effect(() => {
     <div :if="data()?.available && view() === 'jobs'">
       <p :if="!data().jobs.length" class="qb-hint">Queue is empty.</p>
       <table :if="data().jobs.length" class="qb-meta-table">
-        <thead><tr><th>ID</th><th>Queue</th><th>Attempts</th><th>Payload</th></tr></thead>
+        <thead><tr><th>ID</th><th>Queue</th><th>Attempts</th><th>Payload</th><th></th></tr></thead>
         <tbody>
           <tr :for="(job, idx) in data().jobs" :key="job.id ?? idx">
             <td><code :text="String(job.id ?? '')"></code></td>
             <td :text="String(job.queue ?? 'default')"></td>
             <td :text="String(job.attempts ?? 0)"></td>
             <td><code :text="String(job.payload ?? '').slice(0, 140)"></code></td>
+            <td><button type="button" class="qb-quiet" @click="selectedJob.set(job)">Inspect</button></td>
           </tr>
         </tbody>
       </table>
