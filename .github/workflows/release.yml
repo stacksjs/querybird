@@ -107,6 +107,9 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [[ "$TARGET" == win32-* ]]; then
+            export PATH="/c/Windows/System32:$PATH"
+          fi
           bun scripts/desktop.ts build:desktop --target "$TARGET"
           mkdir -p release-assets
           OUT_DIR="storage/framework/desktop/webview/$TARGET"
@@ -117,8 +120,8 @@ jobs:
             DMG="release-assets/QueryBird-${VERSION}-${TARGET}.dmg"
 
             if [[ -n "${DESKTOP_SIGNING_IDENTITY:-}" ]]; then
-              codesign --force --deep --options runtime --timestamp --sign "$DESKTOP_SIGNING_IDENTITY" "$APP"
               codesign --verify --deep --strict "$APP"
+              codesign -d --entitlements - "$APP" 2>&1 | grep -q "com.apple.security.cs.allow-jit"
             fi
 
             hdiutil create \
