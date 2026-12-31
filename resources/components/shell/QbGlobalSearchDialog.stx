@@ -1,0 +1,102 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { plural } from '../../functions/places'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('global-search-dialog')
+const inputField = useRef('global-search-input')
+const term = state('')
+const searching = state(false)
+const result = state(null)
+const problem = state('')
+let searchAbort = null
+
+effect(() => {
+  const open = shellStore.dialog() === 'global-search'
+  peek(() => {
+    if (open) {
+      problem.set('')
+      if (!dialog.current?.open)
+        dialog.current?.showModal()
+      nextTick(() => {
+        inputField.current?.focus()
+        inputField.current?.select?.()
+      })
+    }
+    else {
+      searchAbort?.abort()
+      searchAbort = null
+      dialog.current?.close()
+    }
+  })
+})
+
+async function runSearch() {
+  const id = workspaceStore.connection()?.uuid
+  const q = term().trim()
+  if (!id || !q)
+    return
+  searchAbort?.abort()
+  const controller = new AbortController()
+  searchAbort = controller
+  batch(() => {
+    searching.set(true)
+    problem.set('')
+  })
+  try {
+    const res = await agent.post(`/connections/${id}/search`, { term: q }, controller.signal)
+    if (!controller.signal.aborted)
+      result.set(res)
+  }
+  catch (error) {
+    if (!controller.signal.aborted)
+      problem.set(error.message)
+  }
+  if (!controller.signal.aborted)
+    searching.set(false)
+}
+
+function openMatch(match) {
+  const q = result()?.term ?? term().trim()
+  const operator = match.kind === 'number' && /^[+-]?\d+(?:\.\d+)?$/.test(q) ? '=' : 'contains'
+  shellStore.dialog.set('')
+  workspaceStore.openTable({ schema: match.schema, name: match.table }, true, {
+    filters: [{ column: match.column, kind: match.kind || 'text', operator, value: q }],
+  })
+}
+</script>
+
+<dialog ref="global-search-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-global-search-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="runSearch()">
+    <h2 id="qb-global-search-title">Search Across All Tables</h2>
+    <p class="qb-hint">Finds matching rows across up to 40 tables (masked columns are never searched).</p>
+    <div class="qb-form-row">
+      <input ref="global-search-input" class="qb-wide" type="search" x-model="term" placeholder="Email, UUID, order ID, or text…" autocomplete="off" spellcheck="false">
+      <button type="submit" class="qb-button" data-kind="main" :disabled="searching() || !term().trim()" :text="searching() ? 'Searching…' : 'Search'"></button>
+    </div>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <p :if="result() && !searching()" class="qb-hint" :text="'Scanned ' + plural(result().scannedTables, 'table') + (result().totalTables > result().scannedTables ? ' of ' + result().totalTables : '') + ' · ' + plural(result().matches.length, 'column match')"></p>
+    <div :if="result()?.matches?.length" style="max-height: 22rem; overflow-y: auto">
+      <table class="qb-meta-table">
+        <thead>
+          <tr><th>Table</th><th>Column</th><th>Hits</th><th>Sample</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr :for="(match, idx) in result().matches" :key="match.schema + ':' + match.table + ':' + match.column + ':' + idx">
+            <td><strong :text="match.table"></strong></td>
+            <td><code :text="match.column"></code></td>
+            <td :text="match.rowsMatched >= 20 ? '20+' : String(match.rowsMatched)"></td>
+            <td><code :text="match.sample"></code></td>
+            <td><button type="button" class="qb-quiet" @click="openMatch(match)">Open</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p :if="result() && !result().matches.length && !searching()" class="qb-hint">No matching rows found.</p>
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="shellStore.dialog.set('')">Close</button>
+    </div>
+  </form>
+</dialog>

@@ -1,6 +1,7 @@
 import type { Filter } from '../../app/QueryBird/sql/select'
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
+import { buildTableSearchSql } from '../../app/QueryBird/sql/search'
 import { countSql, filterSql, pageSql, quoteName, quoteValue } from '../../app/QueryBird/sql/select'
 import { extractVariables, substituteVariables, variableLabel } from '../../app/QueryBird/sql/variables'
 
@@ -136,5 +137,32 @@ describe('parameterized SQL variables', () => {
       .toBe('SELECT * FROM orders WHERE customer_id = 9007199254740993 AND status = NULL AND owner_id = 9007199254740993')
 
     expect([variableLabel('status'), variableLabel('$1'), variableLabel('?1')]).toEqual([':status', '$1', '?1'])
+  })
+})
+
+describe('global table search SQL', () => {
+  test('excludes masked and binary columns and builds dialect-safe search predicates', () => {
+    const plan = buildTableSearchSql({
+      schema: 'public',
+      name: 'users',
+      kind: 'table',
+      rows: null,
+      bytes: null,
+      comment: null,
+      rowid: null,
+      primaryKey: ['id'],
+      indexes: [],
+      foreignKeys: [],
+      columns: [
+        { name: 'id', type: 'bigint', nullable: false, default: null, primaryKey: true, generated: false, autoIncrement: true, options: null, comment: null },
+        { name: 'email', type: 'varchar', nullable: false, default: null, primaryKey: false, generated: false, autoIncrement: false, options: null, comment: null },
+        { name: 'password', type: 'varchar', nullable: false, default: null, primaryKey: false, generated: false, autoIncrement: false, options: null, comment: null },
+        { name: 'avatar', type: 'bytea', nullable: true, default: null, primaryKey: false, generated: false, autoIncrement: false, options: null, comment: null },
+      ],
+    }, 'ada@example.com', 'postgres', new Set(['password']), 15)
+    expect(plan?.columns).toEqual(['email'])
+    expect(plan?.sql).toContain('"email"::text ILIKE \'%ada@example.com%\' ESCAPE \'!\'')
+    expect(plan?.sql).not.toContain('password')
+    expect(plan?.sql).not.toContain('avatar')
   })
 })

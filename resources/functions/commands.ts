@@ -156,6 +156,8 @@ export function shellCommands(): Command[] {
 
     { id: 'refresh', title: 'Refresh', menu: 'View', shortcut: 'cmd+r', when: connected, run: () => refresh() },
     { id: 'filter', title: 'Filter Rows', menu: 'View', shortcut: 'cmd+f', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('filter') },
+    { id: 'table.jump-column', title: 'Jump to Column…', menu: 'View', shortcut: 'cmd+g', when: () => workspaceStore.activeTab()?.kind === 'table', run: act('jump-column') },
+    { id: 'database.search', title: 'Search Across All Tables…', menu: 'View', shortcut: 'cmd+shift+g', when: () => Boolean(workspaceStore.connection() && workspaceStore.connection()?.engine !== 'redis' && workspaceStore.connection()?.engine !== 'dynamodb'), run: () => shellStore.show('global-search') },
     { id: 'sidebar.filter', title: 'Filter Tables in Sidebar', menu: 'View', shortcut: 'cmd+shift+l', when: connected, run: act('focus-sidebar-filter') },
     { id: 'table.toggle-structure', title: 'Toggle Data and Structure', menu: 'View', shortcut: 'cmd+shift+d', when: () => { const k = workspaceStore.activeTab()?.kind; return k === 'table' || k === 'structure' }, run: () => toggleDataStructure() },
     { id: 'view.split', title: 'Toggle Split View', menu: 'View', shortcut: 'cmd+d', when: inTab, run: () => workspaceStore.toggleSplit() },

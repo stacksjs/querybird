@@ -68,6 +68,14 @@ const activePresetUuid = state('')
 const savingView = state(false)
 const viewName = state('')
 const viewNameField = useRef('save-view-name')
+const jumpingColumn = state(false)
+const jumpColumnQuery = state('')
+const jumpColumnField = useRef('jump-column-input')
+const matchingJumpColumns = derived(() => {
+  const q = jumpColumnQuery().trim().toLowerCase()
+  const list = columns().map((col, idx) => ({ name: col.name, type: col.type || col.kind, idx }))
+  return q ? list.filter(col => col.name.toLowerCase().includes(q)).slice(0, 8) : list.slice(0, 8)
+})
 
 // Inline TablePlus-style cell editor state (opened via Enter or double-click in the grid).
 const editingCell = state(null)
@@ -115,11 +123,13 @@ onMount(() => nextTick(() => ready.set(true)))
 
 function leave() {
   editingCell.set(null)
+  jumpingColumn.set(false)
   shellStore.rangeStats.set('')
   if (shown) {
     lastRow.set(shown, grid()?.grid()?.getActiveCell()?.row ?? 0)
     Object.assign(shellStore.actions, {
       'filter': undefined,
+      'jump-column': undefined,
       'stop': undefined,
       'refresh': undefined,
       'as-query': undefined,
@@ -139,6 +149,7 @@ function show(tab, phase, catalog) {
     shellStore.inspected.set(null)
     Object.assign(shellStore.actions, {
       'filter': () => startFilter(),
+      'jump-column': () => startJumpColumn(),
       'stop': () => sessions.get(shown)?.stop(),
       'refresh': () => refresh(),
       'as-query': () => openAsQuery(),
@@ -1027,6 +1038,39 @@ const needsValue = derived(() => !operator().endsWith('null'))
 const valueField = useRef('filter-value')
 const whereField = useRef('filter-where')
 
+function startJumpColumn() {
+  if (!columns().length)
+    return
+  jumpColumnQuery.set('')
+  jumpingColumn.set(true)
+  nextTick(() => jumpColumnField.current?.focus())
+}
+
+function jumpToColumn(colIndex) {
+  const api = grid()
+  if (!api)
+    return
+  const key = String(colIndex)
+  const stateList = api.getColumnState() ?? []
+  if (stateList.find(c => c.key === key)?.hidden)
+    api.hideColumn(key, false)
+  const visible = (api.getColumnState() ?? []).filter(c => !c.hidden)
+  const visibleIdx = visible.findIndex(c => c.key === key)
+  if (visibleIdx >= 0) {
+    const view = api.grid()
+    const currentRow = Math.max(0, view?.getActiveCell()?.row ?? 0)
+    view?.setActiveCell?.(currentRow, visibleIdx)
+    api.focus()
+  }
+  jumpingColumn.set(false)
+}
+
+function submitJumpColumn() {
+  const top = matchingJumpColumns()[0]
+  if (top)
+    jumpToColumn(top.idx)
+}
+
 function startFilter() {
   if (!columns().length)
     return
@@ -1092,9 +1136,14 @@ function applyByHand() {
       <button type="submit" class="qb-button" data-kind="main" :disabled="!viewName().trim()">Save View</button>
       <button type="button" class="qb-button" @click="savingView.set(false)">Cancel</button>
     </form>
-    <button :show="!adding() && !byHand() && !savingView()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
-    <button :show="!adding() && !byHand() && !savingView() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
-    <button :show="!adding() && !byHand() && !savingView()" type="button" class="qb-quiet" aria-haspopup="menu" title="Saved filter and sort views for this table" @click="viewsMenu($event.currentTarget)"><span class="i-hugeicons-bookmark-02" aria-hidden="true"></span><span :text="tablePresets().length ? 'Views (' + tablePresets().length + ')' : 'Views'"></span></button>
+    <form :show="jumpingColumn()" class="qb-filter-form" @submit.prevent="submitJumpColumn()" @keydown.escape="jumpingColumn.set(false)">
+      <input ref="jump-column-input" type="search" aria-label="Jump to column" placeholder="Jump to column…" x-model="jumpColumnQuery" autocomplete="off" spellcheck="false">
+      <button :for="col in matchingJumpColumns()" :key="col.idx" type="button" class="qb-chip" @click="jumpToColumn(col.idx)" :text="col.name"></button>
+      <button type="button" class="qb-button" @click="jumpingColumn.set(false)">Close</button>
+    </form>
+    <button :show="!adding() && !byHand() && !savingView() && !jumpingColumn()" type="button" class="qb-quiet" title="Filter rows" @click="startFilter()"><span class="i-hugeicons-add-01" aria-hidden="true"></span>Filter</button>
+    <button :show="!adding() && !byHand() && !savingView() && !jumpingColumn() && !query().where" type="button" class="qb-quiet" title="Write a condition in SQL" @click="startByHand()">SQL</button>
+    <button :show="!adding() && !byHand() && !savingView() && !jumpingColumn()" type="button" class="qb-quiet" aria-haspopup="menu" title="Saved filter and sort views for this table" @click="viewsMenu($event.currentTarget)"><span class="i-hugeicons-bookmark-02" aria-hidden="true"></span><span :text="tablePresets().length ? 'Views (' + tablePresets().length + ')' : 'Views'"></span></button>
     <span class="flex-1"></span>
     <span class="qb-segmented" role="group" aria-label="Table view">
       <button type="button" aria-pressed="true">Data</button>
