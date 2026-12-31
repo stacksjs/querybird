@@ -56,12 +56,36 @@ export interface ProjectModelMeta {
   absoluteFile: string
   source: 'app' | 'default'
   category: TableCategory
+  /** Optional Iconify class declared on the Stacks model (`dashboard.icon` or top-level `icon`). */
+  icon?: string
+  /** Optional dashboard section declared on `dashboard.section`. */
+  dashboardSection?: string
   attributes: ModelAttributeMeta[]
   maskedColumns: string[]
   relationships: ModelRelationMeta[]
   scopes: string[]
   states: Record<string, ModelStateMachine>
   traits: ModelTraitsMeta
+}
+
+const VALID_ICON_CLASS_RE = /^i-[a-z0-9]+-[a-z0-9-]+$/
+const COLON_ICON_RE = /^([a-z0-9-]+):([a-z0-9-]+)$/
+
+/** Normalizes a Stacks model icon string (`i-hugeicons-key-02`, `lucide:user-round`, etc.) to a safe Iconify CSS class. */
+export function normalizeModelIcon(raw?: string | null): string | undefined {
+  if (!raw || typeof raw !== 'string')
+    return undefined
+  const trimmed = raw.trim().toLowerCase()
+  if (!trimmed)
+    return undefined
+  if (VALID_ICON_CLASS_RE.test(trimmed))
+    return trimmed
+  const colon = COLON_ICON_RE.exec(trimmed)
+  if (colon) {
+    const candidate = `i-${colon[1]}-${colon[2]}`
+    return VALID_ICON_CLASS_RE.test(candidate) ? candidate : undefined
+  }
+  return undefined
 }
 
 export const FRAMEWORK_TABLES = new Set([
@@ -125,9 +149,27 @@ export function toSnakeCase(name: string): string {
     .toLowerCase()
 }
 
+const UNCOUNTABLE_TABLES = new Set([
+  'equipment',
+  'feedback',
+  'information',
+  'media',
+  'metadata',
+  'software',
+  'hardware',
+  'news',
+  'data',
+  'staff',
+  'series',
+  'species',
+])
+
 export function pluralizeSnake(name: string): string {
   const snake = toSnakeCase(name)
   if (!snake)
+    return snake
+  const lastWord = snake.slice(snake.lastIndexOf('_') + 1)
+  if (UNCOUNTABLE_TABLES.has(lastWord))
     return snake
   // Already-plural common endings (e.g. "users", "orders") vs singular -ss/-us/-is/-x/-z/-ch/-sh ("address" -> "addresses", "status" -> "statuses")
   if (/(?:ss|us|is|x|z|ch|sh)$/.test(snake))

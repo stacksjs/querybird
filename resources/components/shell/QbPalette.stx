@@ -11,6 +11,7 @@ import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
 let cachedTablesCatalog = null
+let cachedTablesIcons = null
 let cachedTables = []
 let cachedColumnsCatalog = null
 let cachedColumns = []
@@ -21,11 +22,13 @@ let cachedConns = []
 
 function paletteTables() {
   const catalog = workspaceStore.catalog()
-  if (catalog === cachedTablesCatalog)
+  const icons = workspaceStore.modelIcons()
+  if (catalog === cachedTablesCatalog && icons === cachedTablesIcons)
     return cachedTables
   cachedTablesCatalog = catalog
+  cachedTablesIcons = icons
   const several = new Set(catalog?.tables.map(table => table.schema)).size > 1
-  cachedTables = (catalog?.tables ?? []).map(({ schema, name, kind }) => ({ id: tableId(schema, name), label: name, icon: iconOfTable(kind), detail: several ? schema : '', value: { table: { schema, name } } }))
+  cachedTables = (catalog?.tables ?? []).map(({ schema, name, kind }) => ({ id: tableId(schema, name), label: name, icon: icons?.[name.toLowerCase()] ?? iconOfTable(kind), detail: several ? schema : '', value: { table: { schema, name } } }))
   return cachedTables
 }
 

@@ -5,6 +5,7 @@ import type { ConnectionInfo } from './connections'
 import { batch, defineStore, derived, memo, registerStoresClient, state } from '@stacksjs/stx'
 import { quoteTable } from '../../app/QueryBird/sql/select'
 import { agent } from '../functions/agent-client'
+import { applyDynamicIconCss } from '../functions/desktop-bridge'
 import { changesStore } from './changes'
 import { shellStore } from './shell'
 
@@ -48,6 +49,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const project = state<StacksProjectRecord | null>(null)
   const models = state<ProjectModelMeta[]>([])
   const modelCategories = state<Record<string, string>>({})
+  const modelIcons = state<Record<string, string>>({})
   const editMode = state<'raw' | 'model'>('raw')
   const tabs = state<WorkTab[]>([])
   const active = state('')
@@ -181,21 +183,25 @@ export const workspaceStore = defineStore('qb-workspace', () => {
 
   async function loadModels(id: string): Promise<void> {
     try {
-      const res = await agent.get<{ project: StacksProjectRecord | null, models: ProjectModelMeta[], categories: Record<string, string> }>(`/connections/${id}/models`)
+      const res = await agent.get<{ project: StacksProjectRecord | null, models: ProjectModelMeta[], categories: Record<string, string>, icons?: Record<string, string>, iconCss?: string }>(`/connections/${id}/models`)
       if (connection()?.uuid === id) {
+        applyDynamicIconCss(res.iconCss ?? '')
         batch(() => {
           project.set(res.project)
           models.set(res.models ?? [])
           modelCategories.set(res.categories ?? {})
+          modelIcons.set(res.icons ?? {})
         })
       }
     }
     catch {
       if (connection()?.uuid === id) {
+        applyDynamicIconCss('')
         batch(() => {
           project.set(null)
           models.set([])
           modelCategories.set({})
+          modelIcons.set({})
         })
       }
     }
@@ -208,6 +214,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     opening++
     closedTabs.length = 0
     await flush()
+    applyDynamicIconCss('')
     batch(() => {
       connection.set(null)
       phase.set('closed')
@@ -220,6 +227,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       project.set(null)
       models.set([])
       modelCategories.set({})
+      modelIcons.set({})
       editMode.set('raw')
       shellStore.inspected.set(null)
       shellStore.status.set({})
@@ -557,7 +565,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     presets.set(presets().filter(p => p.uuid !== uuid))
   }
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, splitTabId, splitTab, toggleSplit, setSplit, swapSplit, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, modelIcons, editMode, tabs, active, splitTabId, splitTab, toggleSplit, setSplit, swapSplit, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

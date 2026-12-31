@@ -1,7 +1,7 @@
 import type { ModelAttributeMeta, ModelRelationMeta, ModelStateMachine, ModelTraitsMeta, ProjectModelMeta } from './model-rules'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
-import { classifyTable, pluralizeSnake, toSnakeCase } from './model-rules'
+import { classifyTable, normalizeModelIcon, pluralizeSnake, toSnakeCase } from './model-rules'
 
 export * from './model-rules'
 
@@ -9,6 +9,9 @@ const HEADER_SECTION_RE = /\b(?:attributes|traits|relationships|scopes|states)\s
 const NAME_RE = /\bname\s*:\s*['"`]([^'"`]+)['"`]/
 const TABLE_RE = /\btable\s*:\s*['"`]([^'"`]+)['"`]/
 const PK_RE = /\bprimaryKey\s*:\s*['"`]([^'"`]+)['"`]/
+const ICON_RE = /\bicon\s*:\s*['"`]([^'"`]+)['"`]/
+const SECTION_RE = /\bsection\s*:\s*['"`]([^'"`]+)['"`]/
+const DASHBOARD_BLOCK_RE = /\bdashboard\s*:\s*\{/
 const TRAITS_BLOCK_RE = /\btraits\s*:\s*\{/
 const ATTRS_BLOCK_RE = /\battributes\s*:\s*\{/
 const SCOPES_BLOCK_RE = /\bscopes\s*:\s*\{/
@@ -29,6 +32,10 @@ export function parseModelSource(
   const nameMatch = headerSlice.match(NAME_RE)
   const tableMatch = headerSlice.match(TABLE_RE)
   const pkMatch = headerSlice.match(PK_RE)
+  const dashboardBlock = extractBalancedBlock(sourceText, DASHBOARD_BLOCK_RE)
+  const rawIcon = dashboardBlock.match(ICON_RE)?.[1] ?? headerSlice.match(ICON_RE)?.[1]
+  const icon = normalizeModelIcon(rawIcon)
+  const dashboardSection = dashboardBlock.match(SECTION_RE)?.[1]
 
   const name = nameMatch?.[1] ?? meta.name
   const table = tableMatch?.[1] ?? pluralizeSnake(name)
@@ -55,6 +62,8 @@ export function parseModelSource(
     absoluteFile: meta.absoluteFile,
     source: meta.source,
     category,
+    ...(icon ? { icon } : {}),
+    ...(dashboardSection ? { dashboardSection } : {}),
     attributes,
     maskedColumns,
     relationships,

@@ -14,6 +14,7 @@ export const tableId = (schema: string, name: string): string => `table:${schema
 export interface ProjectSidebarMeta {
   isStacksProject: boolean
   categories?: Record<string, string>
+  icons?: Record<string, string>
   favorites?: readonly string[]
 }
 
@@ -46,7 +47,7 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
     const item: TreeItem = {
       id,
       label: name,
-      icon: iconOfTable(kind),
+      icon: project?.icons?.[name.toLowerCase()] ?? iconOfTable(kind),
       ...(rows === null ? {} : { count: rows }),
       value: { kind: 'table', schema, name },
     }

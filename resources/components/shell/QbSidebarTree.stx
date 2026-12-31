@@ -39,6 +39,7 @@ effect(() => {
     ? databaseGroups(workspaceStore.catalog(), connectionsStore.queries(), {
         isStacksProject: Boolean(workspaceStore.project()),
         categories: workspaceStore.modelCategories(),
+        icons: workspaceStore.modelIcons(),
         favorites: workspaceStore.favorites(),
       })
     : connectionGroups(connectionsStore.list(), connectionsStore.groups())
