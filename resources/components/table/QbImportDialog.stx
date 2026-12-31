@@ -10,6 +10,7 @@ const path = state('')
 const format = state('csv')
 const emptyAsNull = state(true)
 const preview = state(null)
+const mapping = state({})
 const confirmName = state('')
 const busy = state(false)
 const problem = state('')
@@ -21,12 +22,26 @@ const previewColumns = derived(() => preview()?.columns?.slice(0, 6) ?? [])
 const previewRows = derived(() => preview()?.sample?.slice(0, 5) ?? [])
 
 const matchedColumns = derived(() => {
-  const cols = preview()?.columns
-  if (!cols?.length)
-    return []
-  const fileCols = new Set(cols)
-  return targetColumns().filter(col => fileCols.has(col.name))
+  const currentMap = mapping()
+  return targetColumns().filter(col => Boolean(currentMap[col.name]))
 })
+
+function autoMapColumns(fileCols) {
+  const exact = new Set(fileCols)
+  const norm = new Map(fileCols.map(c => [c.toLowerCase().replace(/[^a-z0-9]/g, ''), c]))
+  const next = {}
+  for (const col of targetColumns()) {
+    if (exact.has(col.name))
+      next[col.name] = col.name
+    else
+      next[col.name] = norm.get(col.name.toLowerCase().replace(/[^a-z0-9]/g, '')) ?? ''
+  }
+  mapping.set(next)
+}
+
+function setColumnMap(tableCol, fileCol) {
+  mapping.set({ ...mapping(), [tableCol]: fileCol })
+}
 
 const canImport = derived(() => {
   if (busy() || !preview()?.totalRows || !target())
@@ -52,6 +67,7 @@ effect(() => {
       format.set(/\.(?:json|ndjson|jsonl)$/i.test(initialPath) ? 'json' : 'csv')
       emptyAsNull.set(true)
       preview.set(null)
+      mapping.set({})
       confirmName.set('')
       problem.set('')
     })
@@ -88,8 +104,10 @@ async function loadPreview() {
       format: format(),
       emptyAsNull: emptyAsNull(),
     }, controller.signal)
-    if (!controller.signal.aborted)
+    if (!controller.signal.aborted) {
       preview.set(res)
+      autoMapColumns(res.columns ?? [])
+    }
   }
   catch (error) {
     if (!controller.signal.aborted)
@@ -110,6 +128,7 @@ async function runImport() {
       format: format(),
       table: target(),
       columns: matchedColumns().map(col => ({ name: col.name, kind: col.kind })),
+      mapping: mapping(),
       emptyAsNull: emptyAsNull(),
       ...(confirmName().trim() ? { confirmName: confirmName().trim() } : {}),
     })
@@ -146,7 +165,26 @@ async function runImport() {
       <input type="checkbox" :checked="emptyAsNull()" @change="emptyAsNull.set($event.target.checked); loadPreview()">
       Treat empty CSV cells as NULL
     </label>
-    <p :if="preview()" class="qb-hint" :text="plural(preview().totalRows, 'row') + ' found · ' + matchedColumns().length + ' of ' + preview().columns.length + ' columns match ' + target()?.name"></p>
+    <p :if="preview()" class="qb-hint" :text="plural(preview().totalRows, 'row') + ' found · ' + matchedColumns().length + ' of ' + targetColumns().length + ' table columns mapped'"></p>
+    <div :if="preview()?.columns?.length && targetColumns().length" class="qb-review-card" style="max-height: 12rem; overflow-y: auto">
+      <strong style="font-size: 12px">Column Mapping</strong>
+      <table class="qb-meta-table">
+        <thead>
+          <tr><th>Table Column</th><th>Source Field</th></tr>
+        </thead>
+        <tbody>
+          <tr :for="col in targetColumns()" :key="col.name">
+            <td><code :text="col.name"></code> <span class="qb-muted" :text="col.type || col.kind"></span></td>
+            <td>
+              <select :aria-label="'Source field for ' + col.name" @change="setColumnMap(col.name, $event.target.value)">
+                <option value="" :selected="!mapping()[col.name]">- Skip -</option>
+                <option :for="fileCol in preview().columns" :key="fileCol" :value="fileCol" :selected="mapping()[col.name] === fileCol">{{ fileCol }}</option>
+              </select>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <table :if="previewRows().length" class="qb-meta-table">
       <thead>
         <tr><th :for="col in previewColumns()" :key="col" :text="col"></th></tr>
