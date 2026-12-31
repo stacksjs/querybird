@@ -1,7 +1,8 @@
 import type { CatalogTable } from 'bun-query-builder/inspect'
 import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
-import type { Filter, Sort } from '../../app/QueryBird/sql/select'
+import type { Filter, KeysetColumn, KeysetCursor, Sort } from '../../app/QueryBird/sql/select'
 import type { Agent } from './agent-client'
+import { MASKED_PLACEHOLDER } from '../../app/QueryBird/stacks/model-rules'
 
 export const PAGE = 300
 
@@ -92,6 +93,34 @@ export class TableSession {
     this.events.onState(this)
   }
 
+  /** Builds a keyset cursor from the last loaded row when every ordering column has an exact scalar value. */
+  private buildCursor(): KeysetCursor | undefined {
+    const key = this.key
+    if (!key.length || !this.rows.length || !this.columns.length)
+      return undefined
+    const lastRow = this.rows.at(-1)!
+    const order: { column: string, direction: 'asc' | 'desc' }[] = [
+      ...this.query.sorts,
+      ...key.filter(col => !this.query.sorts.some(sort => sort.column === col)).map(col => ({ column: col, direction: 'asc' as const })),
+    ]
+    const columns: KeysetColumn[] = []
+    const values: string[] = []
+    for (const item of order) {
+      const idx = this.columns.findIndex(col => col.name === item.column)
+      if (idx < 0)
+        return undefined
+      const meta = this.columns[idx]!
+      if (meta.kind === 'binary')
+        return undefined
+      const cell = lastRow[idx]
+      if (typeof cell !== 'string' || cell === MASKED_PLACEHOLDER)
+        return undefined
+      columns.push({ column: item.column, kind: meta.kind, direction: item.direction })
+      values.push(cell)
+    }
+    return { columns, values }
+  }
+
   private async load(offset: number): Promise<void> {
     const request = this.request = new AbortController()
     const turn = ++this.turn
@@ -100,8 +129,12 @@ export class TableSession {
     this.events.onState(this)
     const rows: Cell[][] = []
     let columns: ResultColumn[] = []
+    const cursor = offset > 0 ? this.buildCursor() : undefined
+    const payload = cursor
+      ? { ...this.page, limit: PAGE, cursor }
+      : { ...this.page, limit: PAGE, offset }
     try {
-      await this.agent.stream(`/connections/${this.connection}/rows`, { ...this.page, limit: PAGE, offset }, (line) => {
+      await this.agent.stream(`/connections/${this.connection}/rows`, payload, (line) => {
         if (line.t === 'columns')
           columns = line.columns
         else if (line.t === 'rows')

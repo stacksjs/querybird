@@ -30,7 +30,7 @@ function fakeAgent(answers: ((body: Record<string, unknown>) => StreamLine[] | P
 const quiet = { onRows() {}, onMore() {}, onState() {} }
 
 describe('a table being looked at', () => {
-  test('loads page after page and knows when it has them all', async () => {
+  test('loads page after page with keyset cursor and knows when it has them all', async () => {
     const { agent, asked } = fakeAgent([() => page(PAGE), () => page(12, PAGE)])
     const session = new TableSession(agent, 'c', table, { filters: [], sorts: [], where: '' }, quiet)
     await session.reload()
@@ -38,8 +38,23 @@ describe('a table being looked at', () => {
     await session.more()
     await session.more()
     expect([session.rows.length, session.complete, session.total]).toEqual([PAGE + 12, true, PAGE + 12])
-    expect(asked.map(({ body }) => body.offset)).toEqual([0, undefined, PAGE])
+    expect(asked[0]!.body.offset).toBe(0)
     expect(asked[0]!.body.key).toEqual(['id'])
+    expect(asked[2]!.body.offset).toBeUndefined()
+    expect(asked[2]!.body.cursor).toEqual({
+      columns: [{ column: 'id', kind: 'number', direction: 'asc' }],
+      values: [String(PAGE - 1)],
+    })
+  })
+
+  test('falls back to OFFSET pagination when the table has no key', async () => {
+    const keyless = { ...table, primaryKey: [] } as unknown as CatalogTable
+    const { agent, asked } = fakeAgent([() => page(PAGE), () => page(5, PAGE)])
+    const session = new TableSession(agent, 'c', keyless, { filters: [], sorts: [], where: '' }, quiet)
+    await session.reload()
+    await session.more()
+    expect(asked[2]!.body.cursor).toBeUndefined()
+    expect(asked[2]!.body.offset).toBe(PAGE)
   })
 
   test('an answer to an earlier question is dropped', async () => {
@@ -159,7 +174,12 @@ describe('a query tab', () => {
 })
 
 test('cells say what they are', () => {
-  const [column] = gridColumns([{ name: 'a', type: 'text', kind: 'text' }])
+  const [column, dateCol, jsonCol] = gridColumns([
+    { name: 'a', type: 'text', kind: 'text' },
+    { name: 'created_at', type: 'timestamp', kind: 'date' },
+    { name: 'meta', type: 'jsonb', kind: 'json' },
+  ])
+  expect([column!.type, dateCol!.type, jsonCol!.type]).toEqual(['string', 'date', 'json'])
   const long = { text: 'abc', length: 9000, ref: 'r' }
   const bytes = { bytes: 2048, hex: 'ff', ref: 'r' }
   const meta = cellMeta(new Map([['0', 'customers']]))

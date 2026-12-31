@@ -7,6 +7,8 @@ export type FilterOperator = typeof FILTER_OPERATORS[number]
 export interface TableRef { schema: string | null, name: string }
 export interface Filter { column: string, kind: CellKind, operator: FilterOperator, value?: string, to?: string }
 export interface Sort { column: string, direction: 'asc' | 'desc' }
+export interface KeysetColumn { column: string, kind: CellKind, direction: 'asc' | 'desc' }
+export interface KeysetCursor { columns: KeysetColumn[], values: string[] }
 
 export interface PageRequest {
   table: TableRef
@@ -16,6 +18,8 @@ export interface PageRequest {
   sorts?: Sort[]
   /** Added after the chosen sorting, so two pages never share or skip a row. */
   key?: string[]
+  /** Keyset cursor from the last loaded row; replaces O(N) OFFSET with O(log N) index seek. */
+  cursor?: KeysetCursor
   limit: number
   offset?: number
 }
@@ -103,11 +107,39 @@ export function filterSql(filter: Filter, dialect: SupportedDialect): string {
   }
 }
 
-function conditions(request: Pick<PageRequest, 'filters' | 'where'>, dialect: SupportedDialect): string {
+export function cursorSql(cursor: KeysetCursor | undefined, dialect: SupportedDialect): string {
+  if (!cursor || !cursor.columns.length || cursor.columns.length !== cursor.values.length)
+    return ''
+  const cols = cursor.columns.map(c => quoteName(c.column, dialect))
+  const vals = cursor.columns.map((c, i) => operand(cursor.values[i]!, c.kind, dialect))
+  const allAsc = cursor.columns.every(c => c.direction !== 'desc')
+  const allDesc = cursor.columns.every(c => c.direction === 'desc')
+  if (allAsc || allDesc) {
+    const op = allDesc ? '<' : '>'
+    return cols.length === 1
+      ? `${cols[0]} ${op} ${vals[0]}`
+      : `(${cols.join(', ')}) ${op} (${vals.join(', ')})`
+  }
+  const branches: string[] = []
+  for (let i = 0; i < cols.length; i++) {
+    const eqs: string[] = []
+    for (let j = 0; j < i; j++)
+      eqs.push(`${cols[j]} = ${vals[j]}`)
+    const op = cursor.columns[i]!.direction === 'desc' ? '<' : '>'
+    eqs.push(`${cols[i]} ${op} ${vals[i]}`)
+    branches.push(`(${eqs.join(' AND ')})`)
+  }
+  return `(${branches.join(' OR ')})`
+}
+
+function conditions(request: Pick<PageRequest, 'filters' | 'where' | 'cursor'>, dialect: SupportedDialect): string {
   const parts = (request.filters ?? []).map(filter => filterSql(filter, dialect))
   // On lines of its own, so a comment at its end cannot swallow the bracket.
   if (request.where?.trim())
     parts.push(`(\n${request.where.trim()}\n)`)
+  const keyset = cursorSql(request.cursor, dialect)
+  if (keyset)
+    parts.push(keyset)
   return parts.length ? `\nWHERE ${parts.join('\n  AND ')}` : ''
 }
 
@@ -122,7 +154,8 @@ export function selectSql(request: Omit<PageRequest, 'limit' | 'offset'>, dialec
 }
 
 export function pageSql(request: PageRequest, dialect: SupportedDialect): string {
-  return `${selectSql(request, dialect)}\nLIMIT ${Math.trunc(request.limit)}${request.offset ? ` OFFSET ${Math.trunc(request.offset)}` : ''}`
+  const hasCursor = Boolean(request.cursor?.columns.length && request.cursor.columns.length === request.cursor.values.length)
+  return `${selectSql(request, dialect)}\nLIMIT ${Math.trunc(request.limit)}${!hasCursor && request.offset ? ` OFFSET ${Math.trunc(request.offset)}` : ''}`
 }
 
 export function countSql(request: Pick<PageRequest, 'table' | 'filters' | 'where'>, dialect: SupportedDialect): string {

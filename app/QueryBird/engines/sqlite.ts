@@ -101,11 +101,45 @@ function run(database: Database, sql: string): ResultSet {
 }
 
 function* parts(database: Database, sql: string, size: number): Generator<ResultSet> {
-  // Fetch in one native batch when under 50k rows (avoids per-row FFI iterate overhead on Home),
-  // yielding in `size`-row chunks so export streams smoothly without materializing giant strings.
   const statement = database.prepare(sql)
   try {
     const names = statement.columnNames
+    const uniqueNames = new Set(names).size === names.length
+    const iterable = statement as unknown as { iterate?: () => IterableIterator<Record<string, unknown>> }
+    if (uniqueNames && typeof iterable.iterate === 'function' && names.length > 0) {
+      let columns: ResultColumn[] | null = null
+      let batch: Value[][] = []
+      let sampleRaw: unknown[][] = []
+      let yielded = 0
+      for (const rowObj of iterable.iterate()) {
+        const mapped: Value[] = new Array(names.length)
+        const raw: unknown[] | null = columns ? null : new Array(names.length)
+        for (let j = 0; j < names.length; j++) {
+          const val = rowObj[names[j]!]
+          if (raw)
+            raw[j] = val
+          mapped[j] = valueOf(val)
+        }
+        if (raw && sampleRaw.length < 100)
+          sampleRaw.push(raw)
+        batch.push(mapped)
+        if (batch.length >= size) {
+          if (!columns) {
+            columns = columnsOf(names, statement, sampleRaw)
+            sampleRaw = []
+          }
+          yield { columns, rows: batch, affected: null }
+          yielded++
+          batch = []
+        }
+      }
+      if (!columns)
+        columns = columnsOf(names, statement, sampleRaw)
+      if (batch.length || yielded === 0)
+        yield { columns, rows: batch, affected: null }
+      return
+    }
+
     const allRows = statement.values() as unknown[][]
     if (!allRows.length) {
       yield { columns: columnsOf(names, statement, allRows), rows: [], affected: null }

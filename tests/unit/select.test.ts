@@ -14,6 +14,53 @@ describe('the SQL behind a page of a table', () => {
       .toBe('SELECT * FROM `orders`\nORDER BY `id` DESC\nLIMIT 5')
   })
 
+  test('uses keyset cursor predicates instead of OFFSET for single, composite, and mixed-direction sorts', () => {
+    expect(pageSql({
+      table: { schema: null, name: 'orders' },
+      key: ['id'],
+      cursor: { columns: [{ column: 'id', kind: 'number', direction: 'asc' }], values: ['500'] },
+      limit: 300,
+      offset: 300,
+    }, 'sqlite')).toBe('SELECT * FROM "orders"\nWHERE "id" > 500\nORDER BY "id"\nLIMIT 300')
+
+    expect(pageSql({
+      table: { schema: null, name: 'orders' },
+      sorts: [{ column: 'total', direction: 'desc' }],
+      key: ['id'],
+      cursor: {
+        columns: [
+          { column: 'total', kind: 'number', direction: 'desc' },
+          { column: 'id', kind: 'number', direction: 'asc' },
+        ],
+        values: ['1000', '42'],
+      },
+      limit: 2,
+    }, 'sqlite')).toBe('SELECT * FROM "orders"\nWHERE (("total" < 1000) OR ("total" = 1000 AND "id" > 42))\nORDER BY "total" DESC, "id"\nLIMIT 2')
+
+    // Execute live keyset pagination against SQLite and verify exact row-for-row order with ties
+    const db = new Database(':memory:')
+    db.run('CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER NOT NULL)')
+    for (const [id, total] of [[1, 100], [2, 200], [3, 200], [4, 100], [5, 50]])
+      db.run('INSERT INTO orders VALUES (?, ?)', [id, total])
+    const page1 = db.query(pageSql({ table: { schema: null, name: 'orders' }, sorts: [{ column: 'total', direction: 'desc' }], key: ['id'], limit: 2 }, 'sqlite')).values()
+    expect(page1).toEqual([[2, 200], [3, 200]])
+    const page2 = db.query(pageSql({
+      table: { schema: null, name: 'orders' },
+      sorts: [{ column: 'total', direction: 'desc' }],
+      key: ['id'],
+      cursor: {
+        columns: [
+          { column: 'total', kind: 'number', direction: 'desc' },
+          { column: 'id', kind: 'number', direction: 'asc' },
+        ],
+        values: ['200', '3'],
+      },
+      limit: 2,
+    }, 'sqlite')).values()
+    expect(page2).toEqual([[1, 100], [4, 100]])
+    db.close()
+  })
+
   test('a condition of your own is kept apart from the filters and may end in a comment', () => {
     expect(countSql({ table: { schema: null, name: 't' }, filters: [filter('is null')], where: 'a = 1 OR b = 2 -- note' }, 'postgres'))
       .toBe('SELECT COUNT(*) AS "count" FROM "t"\nWHERE "name" IS NULL\n  AND (\na = 1 OR b = 2 -- note\n)')

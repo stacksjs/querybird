@@ -1,6 +1,6 @@
 import type { Cell, ResultColumn } from '../../app/QueryBird/engines/types'
 
-export interface GridColumn { key: string, label: string, type: 'string' | 'number' | 'boolean', accessor: (row: Cell[]) => string | null }
+export interface GridColumn { key: string, label: string, type: 'string' | 'number' | 'boolean' | 'date' | 'json', accessor: (row: Cell[]) => string | null }
 export interface CellMeta { kind?: 'link' | 'binary' | 'empty' | 'edited' | 'deleted', title?: string }
 
 export interface StagedOverlay {
@@ -60,7 +60,7 @@ export function gridColumns(columns: ResultColumn[], overlay?: StagedOverlay | n
   return columns.map(({ name, kind }, index) => ({
     key: String(index),
     label: name,
-    type: kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : 'string',
+    type: kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : kind === 'date' ? 'date' : kind === 'json' ? 'json' : 'string',
     accessor: overlay
       ? (row) => {
           const staged = overlay.valueOf(row, index)
