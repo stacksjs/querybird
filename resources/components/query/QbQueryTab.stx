@@ -221,16 +221,17 @@ function pick(index, byHand = false) {
     const api = grid()
     if (!api)
       return
+    const patch = { rows }
     if (!cellMetaInstalled) {
-      api.setCellMeta(cellMeta(new Map()))
+      patch.cellMeta = cellMeta(new Map())
       cellMetaInstalled = true
     }
     const colsKey = columns.map(col => `${col.name}:${col.kind}`).join('\0')
     if (colsKey !== lastResultColumnsKey) {
-      api.setColumns(gridColumns(columns))
+      patch.columns = gridColumns(columns)
       lastResultColumnsKey = colsKey
     }
-    api.setRows(rows)
+    api.update(patch)
   })
   if (session)
     status(session)

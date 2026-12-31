@@ -308,10 +308,11 @@ function applyGridColumnsAndMeta(session) {
   const formats = formatsFor(session)
   hadOverlay = Boolean(overlay)
   const prevColState = api.getColumnState()
-  api.setCellMeta(cellMeta(links, overlay))
-  api.setColumns(gridColumns(sessionCols, overlay, formats))
-  if (prevColState.length === sessionCols.length)
-    api.setColumnState(prevColState)
+  api.update({
+    cellMeta: cellMeta(links, overlay),
+    columns: gridColumns(sessionCols, overlay, formats),
+    ...(prevColState.length === sessionCols.length ? { columnState: prevColState } : {}),
+  })
 }
 
 function draw(session) {
@@ -326,18 +327,23 @@ function draw(session) {
   const schemaKey = session
     ? `${session.connection}:${session.table.schema}:${session.table.name}:${sessionCols.map(c => `${c.name}:${c.kind}`).join(',')}:${fmtSig}`
     : ''
+  const patch = {
+    rows: session?.rows ?? [],
+    loading: Boolean(session?.loading),
+    rowTotal: session?.total ?? null,
+  }
   if (schemaKey !== drawnSchemaKey || hasNow !== hadOverlay) {
     drawnSchemaKey = schemaKey
     hadOverlay = hasNow
     drawnSortKey = ''
     const links = buildLinks(session)
-    api.setCellMeta(cellMeta(links, overlay))
-    api.setColumns(gridColumns(sessionCols, overlay, formats))
+    patch.cellMeta = cellMeta(links, overlay)
+    patch.columns = gridColumns(sessionCols, overlay, formats)
     if (session && sessionCols.length) {
       const colPlace = new Map(sessionCols.map((col, idx) => [col.name, String(idx)]))
       const saved = workspaceStore.columnsOf(session.table).filter(({ key }) => colPlace.has(key))
       if (saved.length)
-        api.setColumnState(saved.map(column => ({ ...column, key: colPlace.get(column.key) })))
+        patch.columnState = saved.map(column => ({ ...column, key: colPlace.get(column.key) }))
     }
   }
   if (session && sessionCols.length) {
@@ -345,23 +351,26 @@ function draw(session) {
     if (sortKey !== drawnSortKey) {
       drawnSortKey = sortKey
       const colPlace = new Map(sessionCols.map((col, idx) => [col.name, String(idx)]))
-      api.setSort(session.query.sorts.filter(({ column }) => colPlace.has(column)).map(({ column, direction }) => ({ key: colPlace.get(column), direction })))
+      patch.sort = session.query.sorts.filter(({ column }) => colPlace.has(column)).map(({ column, direction }) => ({ key: colPlace.get(column), direction }))
     }
   }
-  api.setRows(session?.rows ?? [])
+  api.update(patch)
   rowCount.set(session?.rows.length ?? 0)
   const row = lastRow.get(shown)
   if (row > 0 && row < (session?.rows.length ?? 0))
     api.scrollToRow(row)
   columns.set(sessionCols)
   hiddenColumnCount.set((api.getColumnState() ?? []).filter(col => col.hidden).length)
-  report(session)
+  report(session, false)
 }
 
-function report(session) {
-  const api = grid()
-  api?.setLoading(Boolean(session?.loading))
-  api?.setRowTotal(session?.total ?? null)
+function report(session, syncGrid = true) {
+  if (syncGrid) {
+    grid()?.update({
+      loading: Boolean(session?.loading),
+      rowTotal: session?.total ?? null,
+    })
+  }
   loading.set(Boolean(session?.loading))
   problem.set(session?.problem ?? '')
   query.set(session?.query ?? { filters: [], sorts: [], where: '', revealedColumns: [] })
