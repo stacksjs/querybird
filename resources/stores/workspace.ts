@@ -13,7 +13,7 @@ export interface TableTarget { schema: string, name: string }
 export type ProjectViewKind = 'migrations' | 'queue' | 'slow-queries' | 'audit' | 'tinker'
 export interface WorkTab {
   id: string
-  kind: 'table' | 'query' | 'structure' | 'processes' | 'diagram' | 'key' | 'item' | ProjectViewKind
+  kind: 'table' | 'query' | 'structure' | 'schema-diff' | 'processes' | 'diagram' | 'key' | 'item' | ProjectViewKind
   title: string
   target?: TableTarget
   preview?: boolean
@@ -318,6 +318,18 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     changed()
   }
 
+  function openSchemaDiff(): void {
+    const existing = tabs().find(tab => tab.kind === 'schema-diff')
+    if (existing) {
+      active.set(existing.id)
+      return
+    }
+    const tab: WorkTab = { id: crypto.randomUUID(), kind: 'schema-diff', title: 'Schema Diff' }
+    tabs.set([...tabs(), tab])
+    active.set(tab.id)
+    changed()
+  }
+
   function openProjectView(kind: ProjectViewKind): void {
     const existing = tabs().find(tab => tab.kind === kind)
     if (existing) {
@@ -574,7 +586,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     presets.set(presets().filter(p => p.uuid !== uuid))
   }
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, modelIcons, editMode, tabs, active, splitTabId, splitTab, toggleSplit, setSplit, swapSplit, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, modelIcons, editMode, tabs, active, splitTabId, splitTab, toggleSplit, setSplit, swapSplit, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openSchemaDiff, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

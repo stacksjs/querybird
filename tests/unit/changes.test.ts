@@ -2,6 +2,7 @@ import type { ColumnMeta, StagedOperation } from '../../app/QueryBird/sql/change
 import { describe, expect, test } from 'bun:test'
 import { changeScript, changeSql, invertOperations, sqlLiteral } from '../../app/QueryBird/sql/changes'
 import { structureSql, tableDdlSql } from '../../app/QueryBird/sql/structure'
+import { diffCatalogs } from '../../app/QueryBird/sql/schema-diff'
 
 const columns: ColumnMeta[] = [
   { name: 'id', kind: 'number' },
@@ -179,5 +180,70 @@ describe('structure DDL proposals', () => {
       table: { schema: null, name: 'dup_test' },
       columns: [{ name: 'id', type: 'INTEGER' }, { name: 'ID', type: 'TEXT' }],
     }, 'sqlite')).toThrow('Duplicate column name')
+  })
+})
+
+describe('schema diff', () => {
+  test('diffs added/removed tables, column changes, and index changes with dialect-safe sync SQL', () => {
+    const col = (name: string, type: string, nullable = true, def: string | null = null) => ({
+      name, type, nullable, default: def, primaryKey: name === 'id', generated: false, autoIncrement: name === 'id', options: null, comment: null,
+    })
+    const from = {
+      dialect: 'postgres' as const,
+      version: '16',
+      schema: 'public',
+      schemas: ['public'],
+      routines: [],
+      tables: [
+        {
+          schema: 'public', name: 'users', kind: 'table' as const, rows: null, bytes: null, comment: null, rowid: null, primaryKey: ['id'], foreignKeys: [],
+          columns: [col('id', 'bigint', false), col('email', 'varchar(100)', false), col('legacy', 'text', true)],
+          indexes: [{ name: 'idx_legacy', columns: ['legacy'], unique: false, partial: false, primary: false }],
+        },
+        {
+          schema: 'public', name: 'old_logs', kind: 'table' as const, rows: null, bytes: null, comment: null, rowid: null, primaryKey: ['id'], foreignKeys: [],
+          columns: [col('id', 'bigint', false)],
+          indexes: [],
+        },
+      ],
+    }
+    const to = {
+      dialect: 'postgres' as const,
+      version: '16',
+      schema: 'public',
+      schemas: ['public'],
+      routines: [],
+      tables: [
+        {
+          schema: 'public', name: 'users', kind: 'table' as const, rows: null, bytes: null, comment: null, rowid: null, primaryKey: ['id'], foreignKeys: [],
+          columns: [col('id', 'bigint', false), col('email', 'varchar(255)', false), col('role', 'varchar(32)', false, 'member')],
+          indexes: [{ name: 'idx_users_email', columns: ['email'], unique: true, partial: false, primary: false }],
+        },
+        {
+          schema: 'public', name: 'sessions', kind: 'table' as const, rows: null, bytes: null, comment: null, rowid: null, primaryKey: ['id'], foreignKeys: [],
+          columns: [col('id', 'bigint', false), col('token', 'text', false)],
+          indexes: [],
+        },
+      ],
+    }
+
+    const diff = diffCatalogs(from, to, 'postgres')
+    expect(diff.summary).toEqual({ addedTables: 1, removedTables: 1, changedTables: 1, identical: false })
+    expect(diff.addedTables.map(t => t.name)).toEqual(['sessions'])
+    expect(diff.removedTables.map(t => t.name)).toEqual(['old_logs'])
+    expect(diff.changedTables[0]?.addedColumns.map(c => c.name)).toEqual(['role'])
+    expect(diff.changedTables[0]?.removedColumns.map(c => c.name)).toEqual(['legacy'])
+    expect(diff.changedTables[0]?.changedColumns[0]?.name).toBe('email')
+    expect(diff.syncSql).toContain('CREATE TABLE "public"."sessions"')
+    expect(diff.syncSql).toContain('DROP TABLE "old_logs";')
+    expect(diff.syncSql).toContain('ALTER TABLE "users" ADD COLUMN "role" varchar(32) NOT NULL DEFAULT \'member\';')
+    expect(diff.syncSql).toContain('ALTER TABLE "users" ALTER COLUMN "email" TYPE varchar(255), ALTER COLUMN "email" SET NOT NULL, ALTER COLUMN "email" DROP DEFAULT;')
+    expect(diff.syncSql).toContain('ALTER TABLE "users" DROP COLUMN "legacy";')
+    expect(diff.syncSql).toContain('CREATE UNIQUE INDEX "idx_users_email" ON "users" ("email");')
+    expect(diff.syncSql).toContain('DROP INDEX "idx_legacy";')
+
+    const same = diffCatalogs(to, to, 'postgres')
+    expect(same.summary.identical).toBe(true)
+    expect(same.syncSql).toBe('')
   })
 })

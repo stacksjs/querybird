@@ -1,0 +1,202 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
+import { plural } from '../../functions/places'
+import { connectionsStore } from '../../stores/connections'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const mode = state('connection')
+const snapshots = state([])
+const fromSnapId = state('')
+const toSnapId = state('')
+const targetConnId = state('')
+const loading = state(false)
+const problem = state('')
+const result = state(null)
+
+const sqlConnections = derived(() => {
+  const cur = workspaceStore.connection()?.uuid
+  return connectionsStore.list().filter(c => c.uuid !== cur && c.engine !== 'redis' && c.engine !== 'dynamodb')
+})
+
+effect(() => {
+  const tab = workspaceStore.activeTab()
+  const connId = workspaceStore.connection()?.uuid
+  if (tab?.kind === 'schema-diff' && connId)
+    peek(() => void loadSnapshots(connId))
+})
+
+async function loadSnapshots(connId) {
+  try {
+    const res = await agent.get(`/connections/${connId}/snapshots`)
+    const list = res.snapshots ?? []
+    snapshots.set(list)
+    if (list.length >= 2) {
+      if (!toSnapId())
+        toSnapId.set(String(list[0].id))
+      if (!fromSnapId())
+        fromSnapId.set(String(list[1].id))
+    }
+    if (!targetConnId() && sqlConnections().length)
+      targetConnId.set(sqlConnections()[0].uuid)
+  }
+  catch {
+    snapshots.set([])
+  }
+}
+
+async function runDiff() {
+  const connId = workspaceStore.connection()?.uuid
+  if (!connId || loading())
+    return
+  problem.set('')
+  loading.set(true)
+  try {
+    const payload = mode() === 'connection'
+      ? { targetConnectionId: targetConnId() }
+      : { fromSnapshotId: Number(fromSnapId()), toSnapshotId: Number(toSnapId()) }
+    const res = await agent.post(`/connections/${connId}/diff`, payload)
+    result.set(res)
+  }
+  catch (error) {
+    result.set(null)
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+function copySyncSql() {
+  const sql = result()?.diff?.syncSql
+  if (!sql)
+    return
+  void copyText(sql).then(ok => shellStore.say(ok ? 'Copied sync SQL.' : 'Could not copy to the clipboard.'))
+}
+
+function openSyncSqlInQuery() {
+  const sql = result()?.diff?.syncSql
+  if (!sql)
+    return
+  const label = result()?.toLabel ? `Sync to ${result().toLabel}` : 'Schema Sync'
+  workspaceStore.newQuery(`-- Review carefully before running\n\n${sql}\n`, label)
+}
+
+function formatSnapLabel(snap) {
+  const when = snap.takenAt ? snap.takenAt.slice(0, 19).replace('T', ' ') : ''
+  return `#${snap.id} · ${when} (${plural(snap.tableCount, 'table')})`
+}
+</script>
+
+<div class="qb-scroll-pane">
+  <div class="qb-structure">
+    <div class="qb-structure-head">
+      <h2>Schema History &amp; Diff</h2>
+      <span class="qb-segmented" role="group" aria-label="Diff mode">
+        <button type="button" :aria-pressed="mode() === 'connection' ? 'true' : 'false'" @click="mode.set('connection'); result.set(null)">Compare Connections</button>
+        <button type="button" :aria-pressed="mode() === 'snapshot' ? 'true' : 'false'" @click="mode.set('snapshot'); result.set(null)">Schema History</button>
+      </span>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" data-kind="main" :disabled="loading() || (mode() === 'connection' ? !targetConnId() : (!fromSnapId() || !toSnapId()))" @click="runDiff()" :text="loading() ? 'Comparing…' : 'Compare'"></button>
+    </div>
+
+    <div :if="mode() === 'connection'" class="qb-filters">
+      <span class="qb-muted">From</span>
+      <strong :text="workspaceStore.connection()?.name ?? ''"></strong>
+      <span class="qb-muted">to</span>
+      <select aria-label="Target connection" x-model="targetConnId">
+        <option value="" disabled>Choose another SQL connection…</option>
+        <option :for="conn in sqlConnections()" :key="conn.uuid" :value="conn.uuid" :selected="conn.uuid === targetConnId()">{{ conn.name }} ({{ conn.engine }})</option>
+      </select>
+      <span :if="!sqlConnections().length" class="qb-hint">Add another SQL connection to compare schemas across environments.</span>
+    </div>
+
+    <div :if="mode() === 'snapshot'" class="qb-filters">
+      <span class="qb-muted">From</span>
+      <select aria-label="Earlier snapshot" x-model="fromSnapId">
+        <option :for="snap in snapshots()" :key="snap.id" :value="String(snap.id)" :selected="String(snap.id) === fromSnapId()">{{ formatSnapLabel(snap) }}</option>
+      </select>
+      <span class="qb-muted">to</span>
+      <select aria-label="Later snapshot" x-model="toSnapId">
+        <option :for="snap in snapshots()" :key="snap.id" :value="String(snap.id)" :selected="String(snap.id) === toSnapId()">{{ formatSnapLabel(snap) }}</option>
+      </select>
+      <span :if="snapshots().length < 2" class="qb-hint">QueryBird records a new snapshot automatically whenever the schema changes (up to 20 per connection).</span>
+    </div>
+
+    <div :if="problem()" class="qb-notice" data-kind="problem" role="alert">
+      <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+      <span class="qb-notice-text" :text="problem()"></span>
+    </div>
+
+    <div :if="result()" class="qb-review-card">
+      <div class="qb-structure-head">
+        <strong :text="result().fromLabel + ' -> ' + result().toLabel"></strong>
+        <span :if="result().diff.summary.identical" class="qb-tag" data-kind="ok">Schemas are identical</span>
+        <span :if="result().diff.summary.addedTables" class="qb-tag" data-kind="ok" :text="'+' + plural(result().diff.summary.addedTables, 'table')"></span>
+        <span :if="result().diff.summary.removedTables" class="qb-tag" data-kind="error" :text="'-' + plural(result().diff.summary.removedTables, 'table')"></span>
+        <span :if="result().diff.summary.changedTables" class="qb-tag" data-kind="warn" :text="'~' + plural(result().diff.summary.changedTables, 'table')"></span>
+      </div>
+
+      <div :if="result().diff.addedTables.length">
+        <h3>Added Tables</h3>
+        <table class="qb-meta-table">
+          <thead><tr><th>Table</th><th>Kind</th><th>Columns</th></tr></thead>
+          <tbody>
+            <tr :for="t in result().diff.addedTables" :key="t.schema + '.' + t.name">
+              <td><code :text="t.schema ? t.schema + '.' + t.name : t.name"></code></td>
+              <td :text="t.kind"></td>
+              <td :text="String(t.columnCount)"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div :if="result().diff.removedTables.length">
+        <h3>Removed Tables</h3>
+        <table class="qb-meta-table">
+          <thead><tr><th>Table</th><th>Kind</th><th>Columns</th></tr></thead>
+          <tbody>
+            <tr :for="t in result().diff.removedTables" :key="t.schema + '.' + t.name">
+              <td><code :text="t.schema ? t.schema + '.' + t.name : t.name"></code></td>
+              <td :text="t.kind"></td>
+              <td :text="String(t.columnCount)"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div :if="result().diff.changedTables.length">
+        <h3>Modified Tables</h3>
+        <div :for="table in result().diff.changedTables" :key="table.schema + '.' + table.name" class="qb-review-card">
+          <strong :text="table.schema ? table.schema + '.' + table.name : table.name"></strong>
+          <div :for="col in table.addedColumns" :key="'add-' + col.name" class="qb-good">
+            <span class="i-hugeicons-add-01" aria-hidden="true"></span>
+            <code :text="'Add column ' + col.name + ' ' + (col.type || 'TEXT') + (col.nullable ? '' : ' NOT NULL')"></code>
+          </div>
+          <div :for="col in table.removedColumns" :key="'drop-' + col.name" class="qb-danger">
+            <code :text="'Drop column ' + col.name + ' (' + (col.type || '') + ')'"></code>
+          </div>
+          <div :for="col in table.changedColumns" :key="'mod-' + col.name">
+            <code :text="'Change ' + col.name + ': ' + col.fromType + (col.fromNullable ? ' NULL' : ' NOT NULL') + ' -> ' + col.toType + (col.toNullable ? ' NULL' : ' NOT NULL')"></code>
+          </div>
+          <div :for="idx in table.addedIndexes" :key="'add-idx-' + idx.name" class="qb-good">
+            <span class="i-hugeicons-add-01" aria-hidden="true"></span>
+            <code :text="'Add ' + (idx.unique ? 'UNIQUE ' : '') + 'index ' + idx.name + ' (' + idx.columns.join(', ') + ')'"></code>
+          </div>
+          <div :for="idx in table.removedIndexes" :key="'drop-idx-' + idx.name" class="qb-danger">
+            <code :text="'Drop index ' + idx.name"></code>
+          </div>
+        </div>
+      </div>
+
+      <div :if="result().diff.syncSql">
+        <div class="qb-structure-head">
+          <h3>Reviewable Sync SQL</h3>
+          <span class="flex-1"></span>
+          <button type="button" class="qb-quiet" @click="copySyncSql()">Copy SQL</button>
+          <button type="button" class="qb-button" data-kind="main" @click="openSyncSqlInQuery()">Open in Query</button>
+        </div>
+        <pre class="qb-sql-preview" :text="result().diff.syncSql"></pre>
+      </div>
+    </div>
+  </div>
+</div>

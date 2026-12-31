@@ -16,6 +16,8 @@ route.post('/connections/{id}/open', 'Actions/Desktop/Connections/OpenAction')
 route.post('/connections/{id}/check', 'Actions/Desktop/Connections/CheckAction')
 route.post('/connections/{id}/close', 'Actions/Desktop/Connections/CloseAction')
 route.get('/connections/{id}/catalog', 'Actions/Desktop/Connections/CatalogAction')
+route.get('/connections/{id}/snapshots', 'Actions/Desktop/Connections/SnapshotsAction')
+route.post('/connections/{id}/diff', 'Actions/Desktop/Connections/DiffAction')
 
 route.get('/connections/{id}/workspace', 'Actions/Desktop/Workspaces/ShowAction')
 route.put('/connections/{id}/workspace', 'Actions/Desktop/Workspaces/SaveAction')

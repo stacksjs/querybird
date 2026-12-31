@@ -165,6 +165,7 @@ export function shellCommands(): Command[] {
     { id: 'inspector.toggle', title: 'Show or Hide Row Details', menu: 'View', shortcut: 'cmd+i', run: () => shellStore.inspectorOpen.set(!shellStore.inspectorOpen()) },
     { id: 'assistant.toggle', title: 'Show or Hide AI Assistant', menu: 'View', shortcut: 'cmd+shift+a', when: connected, run: () => connected() && shellStore.assistantOpen.set(!shellStore.assistantOpen()) },
     { id: 'server.processes', title: 'Server Processes and Users', menu: 'View', when: connected, run: () => connected() && workspaceStore.openProcesses() },
+    { id: 'schema.diff', title: 'Schema History and Diff', menu: 'View', when: () => Boolean(workspaceStore.connection() && workspaceStore.connection()?.engine !== 'redis' && workspaceStore.connection()?.engine !== 'dynamodb'), run: () => workspaceStore.openSchemaDiff() },
     { id: 'help.shortcuts', title: 'Keyboard Shortcuts', menu: 'View', hint: '?', run: () => shellStore.show('shortcuts') },
 
     { id: 'query.run', title: 'Run Statement', menu: 'Query', hint: 'Mod+Enter', when: inQuery, run: act('run') },

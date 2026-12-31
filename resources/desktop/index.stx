@@ -13,6 +13,7 @@ import { workspaceStore } from '../stores/workspace'
 const TAB_ICONS = {
   'query': 'i-hugeicons-source-code',
   'structure': 'i-hugeicons-settings-02',
+  'schema-diff': 'i-hugeicons-git-compare',
   'processes': 'i-hugeicons-activity-01',
   'migrations': 'i-hugeicons-git-branch',
   'queue': 'i-hugeicons-queue-01',
@@ -589,6 +590,7 @@ function pin(id, pinned) {
           <div :show="kind() === 'table'" class="qb-table"><QbTableTab /></div>
           <div :show="kind() === 'query'" class="qb-table"><QbQueryTab /></div>
           <div :show="kind() === 'structure'" class="qb-table"><QbStructureTab /></div>
+          <div :show="kind() === 'schema-diff'" class="qb-table"><QbSchemaDiffTab /></div>
           <div :show="kind() === 'processes'" class="qb-table"><QbProcessesTab /></div>
           <div :show="kind() === 'migrations'" class="qb-table"><QbMigrationsTab /></div>
           <div :show="kind() === 'queue'" class="qb-table"><QbQueueTab /></div>
