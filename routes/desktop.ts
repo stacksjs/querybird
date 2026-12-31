@@ -42,6 +42,8 @@ route.post('/connections/{id}/structure/apply', 'Actions/Desktop/Structure/Apply
 route.get('/connections/{id}/transfers', 'Actions/Desktop/Transfers/IndexAction')
 route.post('/connections/{id}/import/preview', 'Actions/Desktop/Transfers/PreviewAction')
 route.post('/connections/{id}/import', 'Actions/Desktop/Transfers/ImportAction')
+route.post('/connections/{id}/backup', 'Actions/Desktop/Transfers/BackupAction')
+route.post('/connections/{id}/restore', 'Actions/Desktop/Transfers/RestoreAction')
 
 route.get('/connections/{id}/processes', 'Actions/Desktop/Server/ProcessesAction')
 route.post('/connections/{id}/processes/kill', 'Actions/Desktop/Server/KillProcessAction')

@@ -1,0 +1,94 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { haptic, notifyIfAway, pickRestoreFile } from '../../functions/desktop-bridge'
+import { fileName } from '../../functions/places'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('restore-dialog')
+const filePath = state('')
+const confirmName = state('')
+const busy = state(false)
+const problem = state('')
+
+const connection = derived(() => workspaceStore.connection())
+const isProduction = derived(() => connection()?.environment === 'production')
+const canRestore = derived(() => {
+  if (busy() || !filePath().trim())
+    return false
+  if (isProduction() && confirmName().trim() !== (connection()?.name ?? ''))
+    return false
+  return true
+})
+
+effect(() => {
+  const open = shellStore.dialog() === 'restore'
+  peek(() => {
+    if (open) {
+      filePath.set('')
+      confirmName.set('')
+      problem.set('')
+      busy.set(false)
+      if (!dialog.current?.open)
+        dialog.current?.showModal()
+    }
+    else {
+      dialog.current?.close()
+    }
+  })
+})
+
+async function browse() {
+  const engine = connection()?.engine ?? 'sqlite'
+  const chosen = await pickRestoreFile(engine)
+  if (chosen)
+    filePath.set(chosen)
+}
+
+async function restore() {
+  const conn = connection()
+  if (!conn || !canRestore())
+    return
+  busy.set(true)
+  problem.set('')
+  const started = performance.now()
+  try {
+    await agent.post(`/connections/${conn.uuid}/restore`, {
+      path: filePath().trim(),
+      confirmName: confirmName().trim(),
+    })
+    haptic('success')
+    notifyIfAway('Restore complete', `${conn.name} restored from ${fileName(filePath().trim())}`, performance.now() - started)
+    shellStore.dialog.set('')
+    shellStore.say(`Restored ${conn.name} from ${fileName(filePath().trim())}.`)
+    await workspaceStore.connect()
+  }
+  catch (error) {
+    haptic('error')
+    problem.set(error.message)
+  }
+  busy.set(false)
+}
+</script>
+
+<dialog ref="restore-dialog" class="qb-dialog" aria-labelledby="qb-restore-title" @close="shellStore.dialog.set('')">
+  <form @submit.prevent="restore()">
+    <h2 id="qb-restore-title">Restore Database</h2>
+    <p class="qb-hint">Restoring a backup replaces or modifies data in <strong :text="connection()?.name ?? ''"></strong>. Make a backup first if you need to keep the current state.</p>
+    <label>Backup file
+      <span class="qb-form-row">
+        <input class="qb-wide" type="text" x-model="filePath" placeholder="/path/to/backup.sql" autocomplete="off" spellcheck="false">
+        <button type="button" class="qb-button" @click="browse()">Choose…</button>
+      </span>
+    </label>
+    <label :if="isProduction()">Type <strong :text="connection()?.name ?? ''"></strong> to confirm restoring into production
+      <input type="text" x-model="confirmName" :placeholder="connection()?.name ?? ''" autocomplete="off" spellcheck="false">
+    </label>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="shellStore.dialog.set('')">Cancel</button>
+      <button type="submit" class="qb-button" data-kind="danger" :disabled="!canRestore()" :text="busy() ? 'Restoring…' : 'Restore Database'"></button>
+    </div>
+  </form>
+</dialog>

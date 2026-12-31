@@ -2,7 +2,8 @@ import { componentApi } from '@stacksjs/components/component-api'
 import { connectionsStore } from '../stores/connections'
 import { shellStore } from '../stores/shell'
 import { workspaceStore } from '../stores/workspace'
-import { closeWindow, openNewWindow, pickDatabaseFile, readDroppedFileText } from './desktop-bridge'
+import { agent } from './agent-client'
+import { closeWindow, haptic, notifyIfAway, openNewWindow, pickBackupPlace, pickDatabaseFile, readDroppedFileText } from './desktop-bridge'
 import { fileName } from './places'
 
 /**
@@ -94,6 +95,28 @@ export async function openFile(path: string): Promise<void> {
   }
 }
 
+export async function backupActiveDatabase(): Promise<void> {
+  const conn = workspaceStore.connection()
+  if (!conn)
+    return
+  const path = await pickBackupPlace(conn.name, conn.engine)
+  if (!path)
+    return
+  shellStore.say(`Backing up ${conn.name}…`)
+  const started = performance.now()
+  try {
+    const res = await agent.post<{ bytes: number, ms: number, path: string }>(`/connections/${conn.uuid}/backup`, { path })
+    const kb = Math.max(1, Math.round(res.bytes / 1024))
+    haptic('success')
+    notifyIfAway('Backup complete', `${conn.name} saved to ${fileName(res.path)} (${kb.toLocaleString()} KB)`, performance.now() - started)
+    shellStore.say(`Backup saved to ${fileName(res.path)} (${kb.toLocaleString()} KB).`)
+  }
+  catch (error) {
+    haptic('error')
+    shellStore.say((error as Error).message)
+  }
+}
+
 let cachedCommands: Command[] | undefined
 let cachedById: Map<string, Command> | undefined
 let cachedByShortcut: Map<string, Command> | undefined
@@ -113,6 +136,8 @@ export function shellCommands(): Command[] {
     { id: 'table.new', title: 'New Table…', menu: 'File', when: () => connected() && workspaceStore.connection()?.access_mode !== 'readonly' && workspaceStore.connection()?.engine !== 'redis' && workspaceStore.connection()?.engine !== 'dynamodb', run: () => shellStore.show('create-table') },
     { id: 'table.import', title: 'Import CSV or JSON…', menu: 'File', when: () => workspaceStore.activeTab()?.kind === 'table' && workspaceStore.connection()?.access_mode !== 'readonly', run: act('import') },
     { id: 'export', title: 'Export…', menu: 'File', shortcut: 'cmd+e', when: inTab, run: act('export') },
+    { id: 'database.backup', title: 'Backup Database…', menu: 'File', when: () => { const e = workspaceStore.connection()?.engine; return e === 'sqlite' || e === 'postgres' || e === 'mysql' || e === 'mariadb' }, run: () => void backupActiveDatabase() },
+    { id: 'database.restore', title: 'Restore Database…', menu: 'File', when: () => { const c = workspaceStore.connection(); return Boolean(c && c.access_mode !== 'readonly' && (c.engine === 'sqlite' || c.engine === 'postgres' || c.engine === 'mysql' || c.engine === 'mariadb')) }, run: () => shellStore.show('restore') },
     {
       id: 'tab.close',
       title: 'Close Tab',

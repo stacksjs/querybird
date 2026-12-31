@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { backupDatabase, restoreDatabase } from '../../app/QueryBird/engines/backup'
 import { parseCsv, previewImportFile, readImportFile } from '../../app/QueryBird/engines/import'
 import { BROWSE } from '../../app/QueryBird/engines/protocol'
 import { invertOperations } from '../../app/QueryBird/sql/changes'
@@ -148,5 +149,30 @@ describe('Section 9 safety guarantees in the engine', () => {
     expect(largePreview.columns).toEqual(['id', 'status', 'total', 'note'])
     expect(largePreview.sample.length).toBe(20)
     expect(largePreview.totalRows).toBe(6000)
+  })
+
+  test('backs up a SQLite database via VACUUM INTO and safely restores a validated snapshot', async () => {
+    const backupPath = join(folder, 'shop-backup.sqlite')
+    const res = await backupDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, backupPath)
+    expect(res.format).toBe('sqlite')
+    expect(res.bytes).toBeGreaterThan(0)
+
+    // Verify backup is an independent readable SQLite database with the same rows.
+    const verifyDb = new Database(backupPath, { readonly: true })
+    const count = (verifyDb.query('SELECT COUNT(*) AS n FROM orders').get() as { n: number }).n
+    verifyDb.close()
+    expect(count).toBeGreaterThanOrEqual(2)
+
+    // Refuse restoring onto a read-only connection or from an invalid non-SQLite file.
+    await expect(restoreDatabase({ engine: 'sqlite', file: dbPath, tls: 'off', readonly: true }, backupPath)).rejects.toThrow('read-only')
+    const fakeBackup = join(folder, 'not-a-db.sqlite')
+    await Bun.write(fakeBackup, 'not sqlite bytes at all')
+    const targetCopy = join(folder, 'restore-target.sqlite')
+    await Bun.write(targetCopy, Bun.file(backupPath))
+    await expect(restoreDatabase({ engine: 'sqlite', file: targetCopy, tls: 'off', readonly: false }, fakeBackup)).rejects.toThrow('not a valid SQLite 3')
+
+    // Restore from valid snapshot succeeds cleanly.
+    const restored = await restoreDatabase({ engine: 'sqlite', file: targetCopy, tls: 'off', readonly: false }, backupPath)
+    expect(restored.format).toBe('sqlite')
   })
 })

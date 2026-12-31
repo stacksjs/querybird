@@ -296,6 +296,28 @@ export async function pickPlaceFor(name: string, extension: string): Promise<str
   return /\.[^\\/.]+$/.test(filePath) ? filePath : `${filePath}.${extension}`
 }
 
+export async function pickBackupPlace(name: string, engine: string): Promise<string | undefined> {
+  const ext = engine === 'sqlite' ? 'sqlite' : 'sql'
+  const stamp = new Date().toISOString().slice(0, 10)
+  const cleanName = name.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-|-$/g, '') || 'database'
+  const { canceled, filePath } = await showSaveDialog({
+    title: 'Backup Database',
+    defaultPath: `${cleanName}-${stamp}.${ext}`,
+    filters: [{ name: ext === 'sqlite' ? 'SQLite Backup' : 'SQL Dump', extensions: [ext] }],
+  })
+  if (canceled || !filePath)
+    return
+  return /\.[^\\/.]+$/.test(filePath) ? filePath : `${filePath}.${ext}`
+}
+
+export async function pickRestoreFile(engine: string): Promise<string | undefined> {
+  const filters = engine === 'sqlite'
+    ? [{ name: 'SQLite or SQL Backup', extensions: ['sqlite', 'sqlite3', 'db', 'sql'] }]
+    : [{ name: 'SQL Dump', extensions: ['sql'] }]
+  const { canceled, filePaths } = await showOpenDialog({ title: 'Choose a backup file to restore', filters })
+  return canceled ? undefined : filePaths[0]
+}
+
 export function readStudioPalette(): { canvas: string, surface: string, border: string, text: string, muted: string, accent: string } {
   const styles = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null
   const pick = (name: string, fallback: string): string => styles?.getPropertyValue(name).trim() || fallback
