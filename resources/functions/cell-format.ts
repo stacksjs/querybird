@@ -55,19 +55,48 @@ export function formatMarkdownTable(columns: readonly ResultColumn[], rows: read
   return [header, divider, ...body].join('\n')
 }
 
+/** Formats display text according to a Stacks model `dashboardFormat` hint (keeping raw values intact for edits). */
+export function formatDisplayValue(raw: string | null, format?: string | null): string | null {
+  if (raw === null || !format)
+    return raw
+  const kind = format.trim().toLowerCase()
+  const trimmed = raw.trim()
+  if ((kind === 'money' || kind === 'currency') && /^[+-]?\d+$/.test(trimmed)) {
+    const neg = trimmed.startsWith('-')
+    const digits = trimmed.replace(/^[+-]/, '').padStart(3, '0')
+    const whole = digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    const cents = digits.slice(-2)
+    return `${neg ? '-' : ''}$${whole}.${cents}`
+  }
+  if ((kind === 'bytes' || kind === 'filesize') && /^\d+$/.test(trimmed)) {
+    const n = Number(trimmed)
+    if (Number.isSafeInteger(n))
+      return sizeOf(n)
+  }
+  if (kind === 'percent' && /^[+-]?\d+(?:\.\d+)?$/.test(trimmed))
+    return `${trimmed}%`
+  return raw
+}
+
 /** Result columns for the grid. A row is a list, so a column is known by its place: two may have the same name. */
-export function gridColumns(columns: ResultColumn[], overlay?: StagedOverlay | null): GridColumn[] {
-  return columns.map(({ name, kind }, index) => ({
-    key: String(index),
-    label: name,
-    type: kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : kind === 'date' ? 'date' : kind === 'json' ? 'json' : 'string',
-    accessor: overlay
-      ? (row) => {
-          const staged = overlay.valueOf(row, index)
-          return staged !== undefined ? staged : cellText(row[index])
-        }
-      : row => cellText(row[index]),
-  }))
+export function gridColumns(
+  columns: ResultColumn[],
+  overlay?: StagedOverlay | null,
+  formats?: ReadonlyMap<string, string> | null,
+): GridColumn[] {
+  return columns.map(({ name, kind }, index) => {
+    const fmt = formats?.get(name.toLowerCase()) ?? null
+    return {
+      key: String(index),
+      label: name,
+      type: kind === 'number' ? 'number' : kind === 'boolean' ? 'boolean' : kind === 'date' ? 'date' : kind === 'json' ? 'json' : 'string',
+      accessor: (row) => {
+        const staged = overlay?.valueOf(row, index)
+        const raw = staged !== undefined ? staged : cellText(row[index])
+        return fmt ? formatDisplayValue(raw, fmt) : raw
+      },
+    }
+  })
 }
 
 /** What a cell is besides its text. `links` maps a column's place to what following it opens. */

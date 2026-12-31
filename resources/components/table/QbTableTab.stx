@@ -62,6 +62,20 @@ const currentModel = derived(() => {
 const modelScopes = derived(() => currentModel()?.scopes ?? [])
 const hasSoftDelete = derived(() => columns().some(c => c.name === 'deleted_at'))
 const hidingDeleted = derived(() => query().filters.some(f => f.column === 'deleted_at' && f.operator === 'is null'))
+const tenantColumn = derived(() => {
+  const cols = columns()
+  const model = currentModel()
+  if (model?.traits?.belongsToTenant)
+    return cols.find(c => c.name === 'tenant_id' || c.name === 'team_id' || c.name === 'organization_id') ?? null
+  return cols.find(c => c.name === 'tenant_id') ?? null
+})
+const activeTenantValue = derived(() => {
+  const col = tenantColumn()
+  if (!col)
+    return ''
+  return query().filters.find(f => f.column === col.name && f.operator === '=')?.value ?? ''
+})
+const tenantDraft = state('')
 const hiddenColumnCount = state(0)
 const tablePresets = derived(() => workspaceStore.presetsOf(workspaceStore.activeTab()?.target))
 const activePresetUuid = state('')
@@ -270,6 +284,20 @@ function buildStagedOverlay(session) {
   }
 }
 
+function formatsFor(session) {
+  const model = session?.table?.name ? workspaceStore.modelOf(session.table.name) : undefined
+  if (!model?.attributes?.length)
+    return null
+  const map = new Map()
+  for (const attr of model.attributes) {
+    if (attr.dashboardFormat) {
+      map.set(attr.column.toLowerCase(), attr.dashboardFormat)
+      map.set(attr.name.toLowerCase(), attr.dashboardFormat)
+    }
+  }
+  return map.size ? map : null
+}
+
 function applyGridColumnsAndMeta(session) {
   const api = grid()
   if (!api || !session)
@@ -277,10 +305,11 @@ function applyGridColumnsAndMeta(session) {
   const sessionCols = session.columns
   const links = buildLinks(session)
   const overlay = buildStagedOverlay(session)
+  const formats = formatsFor(session)
   hadOverlay = Boolean(overlay)
   const prevColState = api.getColumnState()
   api.setCellMeta(cellMeta(links, overlay))
-  api.setColumns(gridColumns(sessionCols, overlay))
+  api.setColumns(gridColumns(sessionCols, overlay, formats))
   if (prevColState.length === sessionCols.length)
     api.setColumnState(prevColState)
 }
@@ -291,9 +320,11 @@ function draw(session) {
     return
   const sessionCols = session?.columns ?? []
   const overlay = buildStagedOverlay(session)
+  const formats = formatsFor(session)
+  const fmtSig = formats ? [...formats.entries()].map(([k, v]) => `${k}=${v}`).join(',') : ''
   const hasNow = Boolean(overlay)
   const schemaKey = session
-    ? `${session.connection}:${session.table.schema}:${session.table.name}:${sessionCols.map(c => `${c.name}:${c.kind}`).join(',')}`
+    ? `${session.connection}:${session.table.schema}:${session.table.name}:${sessionCols.map(c => `${c.name}:${c.kind}`).join(',')}:${fmtSig}`
     : ''
   if (schemaKey !== drawnSchemaKey || hasNow !== hadOverlay) {
     drawnSchemaKey = schemaKey
@@ -301,7 +332,7 @@ function draw(session) {
     drawnSortKey = ''
     const links = buildLinks(session)
     api.setCellMeta(cellMeta(links, overlay))
-    api.setColumns(gridColumns(sessionCols, overlay))
+    api.setColumns(gridColumns(sessionCols, overlay, formats))
     if (session && sessionCols.length) {
       const colPlace = new Map(sessionCols.map((col, idx) => [col.name, String(idx)]))
       const saved = workspaceStore.columnsOf(session.table).filter(({ key }) => colPlace.has(key))
@@ -615,6 +646,19 @@ function toggleSoftDeleted() {
     ask({ filters: [...current, { column: 'deleted_at', kind: 'date', operator: 'is null' }] })
 }
 
+function applyTenantFilter() {
+  const col = tenantColumn()
+  if (!col)
+    return
+  const val = tenantDraft().trim()
+  const rest = query().filters.filter(f => !(f.column === col.name && f.operator === '='))
+  if (!val) {
+    ask({ filters: rest })
+    return
+  }
+  ask({ filters: [...rest, { column: col.name, kind: col.kind, operator: '=', value: val }] })
+}
+
 function duplicateRow(session, row) {
   const after = {}
   session.columns.forEach((col, i) => {
@@ -756,6 +800,8 @@ function cellMenu({ row, rowIndex, column, x, y }) {
   const text = cellText(value)
   const short = text === null ? 'NULL' : text.length > 24 ? `${text.slice(0, 24)}…` : text || 'empty'
   const editable = Boolean(session && isWritable() && session.key.length)
+  const deletedAtIdx = session ? session.columns.findIndex(c => c.name === 'deleted_at') : -1
+  const rowIsSoftDeleted = Boolean(deletedAtIdx >= 0 && cellText(row[deletedAtIdx]) !== null && cellText(row[deletedAtIdx]) !== '')
   const overlay = session ? buildStagedOverlay(session) : null
   const rowHasStaged = Boolean(overlay?.stateOf(row, columnIndex))
   const selRange = grid()?.getRange()
@@ -787,6 +833,7 @@ function cellMenu({ row, rowIndex, column, x, y }) {
     ...(editable ? [
       { separator: true },
       ...(rowHasStaged ? [{ label: 'Revert Staged Changes on Row', run: () => revertRowChanges(session, row) }] : []),
+      ...(rowIsSoftDeleted ? [{ label: 'Restore Soft-Deleted Row', run: () => { stageCellNull(session, row, 'deleted_at'); shellStore.say('Staged soft-delete restore (deleted_at = NULL).') } }] : []),
       { label: `Set ${name} to NULL`, disabled: text === MASKED_PLACEHOLDER, run: () => stageCellNull(session, row, name) },
       { label: 'Clone Row & Edit…', run: () => cloneRowToEditor(session, row) },
       { label: 'Duplicate Row', run: () => duplicateRow(session, row) },
@@ -1118,6 +1165,9 @@ function applyByHand() {
       <span class="i-hugeicons-filter-horizontal" aria-hidden="true"></span><span :text="scope"></span>
     </button>
     <button :if="hasSoftDelete() && !adding() && !byHand() && !savingView()" type="button" class="qb-quiet" :aria-pressed="hidingDeleted() ? 'true' : 'false'" title="Filter out soft-deleted rows (deleted_at IS NULL)" @click="toggleSoftDeleted()" :text="hidingDeleted() ? 'Active Only' : 'Hide Deleted'"></button>
+    <form :if="tenantColumn() && !adding() && !byHand() && !savingView() && !jumpingColumn()" class="qb-filter-form" @submit.prevent="applyTenantFilter()">
+      <input type="text" style="width: 7.5rem" :aria-label="'Filter by ' + tenantColumn().name" :placeholder="activeTenantValue() ? tenantColumn().name + ': ' + activeTenantValue() : 'Tenant…'" x-model="tenantDraft" autocomplete="off" spellcheck="false">
+    </form>
     <form :show="adding()" class="qb-filter-form" @submit.prevent="addFilter()" @keydown.escape="adding.set(false)">
       <select aria-label="Column" x-model="column"><option :for="known in columns()" :key="known.name" :value="known.name" :selected="known.name === column()">{{ known.name }}</option></select>
       <select aria-label="Comparison" x-model="operator"><option :for="entry in OPERATORS" :key="entry[0]" :value="entry[0]" :selected="entry[0] === operator()">{{ entry[1] }}</option></select>

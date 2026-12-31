@@ -14,6 +14,7 @@ export const tableId = (schema: string, name: string): string => `table:${schema
 export interface ProjectSidebarMeta {
   isStacksProject: boolean
   categories?: Record<string, string>
+  sections?: Record<string, string>
   icons?: Record<string, string>
   favorites?: readonly string[]
   queryFolders?: readonly QueryFolderInfo[]
@@ -77,19 +78,36 @@ export function databaseGroups(catalog: Catalog | null, queries: SavedQueryInfo[
 
   if (project?.isStacksProject) {
     const appItems: TreeItem[] = []
+    const sectioned = new Map<string, TreeItem[]>()
     const traitItems: TreeItem[] = []
     const frameworkItems: TreeItem[] = []
     for (const item of tablesBySchema.get(main) ?? []) {
       const cat = categoryOf(item.label, project.categories)
-      if (cat === 'trait')
+      if (cat === 'trait') {
         traitItems.push(item)
-      else if (cat === 'framework')
+      }
+      else if (cat === 'framework') {
         frameworkItems.push(item)
-      else
-        appItems.push(item)
+      }
+      else {
+        const section = project.sections?.[item.label.toLowerCase()]?.trim()
+        if (section) {
+          let list = sectioned.get(section)
+          if (!list) {
+            list = []
+            sectioned.set(section, list)
+          }
+          list.push(item)
+        }
+        else {
+          appItems.push(item)
+        }
+      }
     }
+    for (const [sectionName, items] of sectioned)
+      groups.push({ id: `stacks:section:${sectionName.toLowerCase()}`, label: sectionName, expanded: true, items })
     if (appItems.length)
-      groups.push({ id: 'stacks:app', label: 'App tables', expanded: true, items: appItems })
+      groups.push({ id: 'stacks:app', label: sectioned.size ? 'Other tables' : 'App tables', expanded: true, items: appItems })
     if (traitItems.length)
       groups.push({ id: 'stacks:traits', label: 'Traits', expanded: false, items: traitItems })
     if (frameworkItems.length)

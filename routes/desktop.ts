@@ -25,6 +25,7 @@ route.put('/connections/{id}/view', 'Actions/Desktop/Workspaces/SaveViewAction')
 
 route.post('/connections/{id}/rows', 'Actions/Desktop/Rows/PageAction')
 route.post('/connections/{id}/rows/related', 'Actions/Desktop/Rows/RelatedAction')
+route.post('/connections/{id}/rows/audit', 'Actions/Desktop/Rows/RowAuditAction')
 route.post('/connections/{id}/search', 'Actions/Desktop/Rows/SearchAction')
 route.post('/connections/{id}/count', 'Actions/Desktop/Rows/CountAction')
 route.get('/connections/{id}/value', 'Actions/Desktop/Rows/ValueAction')

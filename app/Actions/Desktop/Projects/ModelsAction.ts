@@ -18,14 +18,19 @@ export default new Action({
 
       const models = readProjectModels(project.path)
       const categories: Record<string, string> = {}
-      for (const model of models)
+      const sections: Record<string, string> = {}
+      for (const model of models) {
         categories[model.table.toLowerCase()] = model.category
+        if (model.dashboardSection)
+          sections[model.table.toLowerCase()] = model.dashboardSection
+      }
       const { icons, iconCss } = resolveProjectModelIcons(models, project.path)
 
       return {
         project: project.toJSON(),
         models,
         categories,
+        sections,
         icons,
         iconCss,
       }

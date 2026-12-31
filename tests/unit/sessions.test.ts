@@ -1,7 +1,7 @@
 import type { CatalogTable } from 'bun-query-builder/inspect'
 import type { Agent, StreamLine } from '../../resources/functions/agent-client'
 import { describe, expect, test } from 'bun:test'
-import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns, sizeOf } from '../../resources/functions/cell-format'
+import { cellMeta, cellText, formatCsvRow, formatDisplayValue, formatMarkdownTable, gridColumns, sizeOf } from '../../resources/functions/cell-format'
 import { QuerySession, statementAt } from '../../resources/functions/query-session'
 import { summarizeCellRange } from '../../resources/functions/range-stats'
 import { PAGE, TableSession } from '../../resources/functions/table-session'
@@ -251,4 +251,21 @@ test('summarizeCellRange computes count, distinct, sum, avg, min, and max for mu
   expect(summarizeCellRange(rows, cols, { from: { row: 0, column: 1 }, to: { row: 0, column: 1 }, rows: 1, columns: 1, keys: ['1'] })).toBe('')
   expect(summarizeCellRange(rows, cols, { from: { row: 0, column: 1 }, to: { row: 3, column: 1 }, rows: 4, columns: 1, keys: ['1'] }))
     .toBe('4 cells · 3 non-null · 2 distinct · Sum 600 · Avg 200 · Min 100 · Max 250')
+})
+
+test('formatDisplayValue and gridColumns format Stacks dashboardFormat money, bytes, and percent fields', () => {
+  expect(formatDisplayValue('12000', 'money')).toBe('$120.00')
+  expect(formatDisplayValue('-50', 'currency')).toBe('-$0.50')
+  expect(formatDisplayValue('123456789', 'money')).toBe('$1,234,567.89')
+  expect(formatDisplayValue('2048', 'bytes')).toBe('2.0 KB')
+  expect(formatDisplayValue('42.5', 'percent')).toBe('42.5%')
+  expect(formatDisplayValue(null, 'money')).toBeNull()
+
+  const formats = new Map([['total_cents', 'money'], ['payload_bytes', 'bytes']])
+  const cols = gridColumns([
+    { name: 'total_cents', type: 'bigint', kind: 'number' },
+    { name: 'payload_bytes', type: 'int', kind: 'number' },
+  ], null, formats)
+  expect(cols[0]!.accessor(['1999', '4096'])).toBe('$19.99')
+  expect(cols[1]!.accessor(['1999', '4096'])).toBe('4.0 KB')
 })

@@ -21,6 +21,8 @@ const prodConfirm = state('')
 const fieldFilter = state('')
 const related = state([])
 const loadingRelated = state(false)
+const auditEntries = state([])
+const loadingAudit = state(false)
 let relatedAbort = null
 
 effect(() => {
@@ -38,11 +40,15 @@ effect(() => {
     prodConfirm.set('')
     related.set([])
     loadingRelated.set(false)
+    auditEntries.set([])
+    loadingAudit.set(false)
     if (visible && about?.editable?.table?.name) {
-      // Debounce related-row fetches so arrow-keying across rows never fires overlapping requests.
+      // Debounce related-row and audit fetches so arrow-keying across rows never fires overlapping requests.
       timer = setTimeout(() => {
-        if (open() && inspected() === about)
+        if (open() && inspected() === about) {
           void loadRelated(about)
+          void loadRowAudit(about)
+        }
       }, 140)
     }
   })
@@ -128,6 +134,35 @@ async function loadRelated(about) {
     loadingRelated.set(false)
 }
 
+async function loadRowAudit(about) {
+  const id = workspaceStore.connection()?.uuid
+  const ed = about?.editable
+  const model = ed?.table?.name ? workspaceStore.modelOf(ed.table.name) : undefined
+  if (!id || !ed?.table?.name || !(model?.traits?.auditable || model?.traits?.activityLog))
+    return
+  const before = rowRecord(about)
+  const pkCol = model.primaryKey || ed.keyColumns[0] || 'id'
+  const recordId = before[pkCol]
+  if (recordId === null || recordId === undefined || recordId === '')
+    return
+  loadingAudit.set(true)
+  try {
+    const res = await agent.post(`/connections/${id}/rows/audit`, {
+      table: ed.table.name,
+      modelName: model.name,
+      recordId: String(recordId),
+    }, relatedAbort?.signal)
+    if (inspected() === about)
+      auditEntries.set(res.entries ?? [])
+  }
+  catch {
+    if (inspected() === about)
+      auditEntries.set([])
+  }
+  if (inspected() === about)
+    loadingAudit.set(false)
+}
+
 function rowKeySig(ed, before) {
   return ed.keyColumns.map(col => `${col}=${before[col] ?? 'NULL'}`).join('&')
 }
@@ -139,6 +174,32 @@ function stagedValueFor(about, colName) {
   const before = rowRecord(about)
   const found = changesStore.entryById(`update:${ed.table.schema ?? ''}\n${ed.table.name}:${rowKeySig(ed, before)}`)
   return found?.op.after && colName in found.op.after ? found.op.after[colName] : undefined
+}
+
+const isSoftDeleted = derived(() => {
+  if (!open())
+    return false
+  const about = inspected()
+  if (!about)
+    return false
+  const delIdx = about.columns.findIndex(c => c.name === 'deleted_at')
+  if (delIdx < 0)
+    return false
+  const staged = stagedValueFor(about, 'deleted_at')
+  const val = staged !== undefined ? staged : cellText(about.row[delIdx])
+  return val !== null && val !== ''
+})
+
+function restoreSoftDeletedRow() {
+  const about = inspected()
+  const ed = about?.editable
+  if (!ed || !canEdit())
+    return
+  const before = rowRecord(about)
+  const cols = about.columns.map(c => ({ name: c.name, kind: c.kind }))
+  changesStore.stageUpdate(ed.table, ed.keyColumns, cols, before, 'deleted_at', null)
+  haptic('selection')
+  shellStore.say('Staged soft-delete restore (deleted_at = NULL).')
 }
 
 const isRowDeleted = derived(() => {
@@ -454,6 +515,7 @@ function summarizeRelatedRow(row) {
     <h2 :text="inspected()?.title ?? 'Row'"></h2>
     <span class="qb-field-actions">
       <button :if="inspected()" type="button" class="qb-quiet" title="Copy whole row as JSON" @click="copyInspectedRowJson()">Copy JSON</button>
+      <button :if="canEdit() && isSoftDeleted()" type="button" class="qb-quiet" title="Stage deleted_at = NULL to restore this row" @click="restoreSoftDeletedRow()">Restore</button>
       <button :if="canEdit()" type="button" class="qb-quiet" :data-kind="isRowDeleted() ? 'danger' : ''" @click="toggleDeleteRow()" :text="isRowDeleted() ? 'Keep Row' : 'Delete Row'"></button>
     </span>
   </div>
@@ -518,6 +580,21 @@ function summarizeRelatedRow(row) {
       <div :if="expandedRelated()[group.label + ':' + gIdx]" style="display: grid; gap: 4px; margin-top: 6px">
         <code :for="(rRow, rIdx) in group.rows.slice(0, 5)" :key="rIdx" class="qb-message-sql" :text="summarizeRelatedRow(rRow)"></code>
       </div>
+    </div>
+  </div>
+
+  <div :if="auditEntries().length || loadingAudit()" style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--qb-border)">
+    <div class="qb-field-head" style="margin-bottom: 6px">
+      <h2>History</h2>
+      <span :if="loadingAudit()" class="qb-hint">Loading…</span>
+      <button :if="!loadingAudit() && workspaceStore.project()" type="button" class="qb-link" @click="workspaceStore.openProjectView('audit')">All Audit</button>
+    </div>
+    <div :for="(entry, aIdx) in auditEntries()" :key="entry.id + ':' + aIdx" style="margin-bottom: 6px">
+      <div class="qb-field-head">
+        <strong :text="entry.event"></strong>
+        <span class="qb-muted" :text="entry.createdAt ? entry.createdAt.slice(0, 19).replace('T', ' ') : ''"></span>
+      </div>
+      <div :if="entry.summary" class="qb-message-sql" :text="entry.summary"></div>
     </div>
   </div>
 </aside>

@@ -119,6 +119,24 @@ describe('the sidebar', () => {
     expect(groups[1]!.items[0]!.label).toBe('calc_tax')
     expect(groups[3]!.items[0]!.label).toBe('Monthly revenue')
   })
+
+  test('groups Stacks app tables by model dashboardSection when declared', () => {
+    const groups = databaseGroups(
+      {
+        dialect: 'sqlite', version: '3', schema: 'main', schemas: ['main'], routines: [],
+        tables: [
+          { schema: 'main', name: 'orders', kind: 'table', rows: 10, bytes: null, comment: null, columns: [], primaryKey: ['id'], foreignKeys: [], indexes: [], rowid: null },
+          { schema: 'main', name: 'products', kind: 'table', rows: 20, bytes: null, comment: null, columns: [], primaryKey: ['id'], foreignKeys: [], indexes: [], rowid: null },
+          { schema: 'main', name: 'customers', kind: 'table', rows: 5, bytes: null, comment: null, columns: [], primaryKey: ['id'], foreignKeys: [], indexes: [], rowid: null },
+        ],
+      },
+      [],
+      { isStacksProject: true, sections: { orders: 'Commerce', products: 'Commerce' } },
+    )
+    expect(groups.map(g => g.label)).toEqual(['Commerce', 'Other tables', 'Project'])
+    expect(groups[0]!.items.map(i => i.label)).toEqual(['orders', 'products'])
+    expect(groups[1]!.items.map(i => i.label)).toEqual(['customers'])
+  })
 })
 
 test('settings keep only values that make sense', () => {
