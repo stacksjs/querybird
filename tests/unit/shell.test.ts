@@ -110,6 +110,24 @@ describe('tabs', () => {
     expect(titles()).toEqual(['Orders SQL', 'Orders SQL Copy', 'users'])
     expect(workspaceStore.drafts[workspaceStore.tabs()[0]!.id]).toBe('SELECT * FROM orders')
   })
+
+  test('split view opens a companion tab, swaps cleanly, and clears on close', () => {
+    workspaceStore.connection.set({ uuid: 'c' } as ConnectionInfo)
+    workspaceStore.openTable(table('orders'), true)
+    workspaceStore.openTable(table('users'), true)
+    const [ordersTab, usersTab] = workspaceStore.tabs()
+    workspaceStore.active.set(ordersTab!.id)
+
+    workspaceStore.toggleSplit()
+    expect(workspaceStore.splitTab()?.id).toBe(usersTab!.id)
+
+    workspaceStore.swapSplit()
+    expect(workspaceStore.active()).toBe(usersTab!.id)
+    expect(workspaceStore.splitTab()?.id).toBe(ordersTab!.id)
+
+    workspaceStore.close(ordersTab!.id)
+    expect(workspaceStore.splitTab()).toBeUndefined()
+  })
 })
 
 describe('staged changes', () => {

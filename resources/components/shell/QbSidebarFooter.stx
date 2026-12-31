@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { openSettings } from '../../functions/desktop-bridge'
 import { ACCESS_ICONS, ACCESS_NAMES, ENVIRONMENT_NAMES } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -61,8 +62,11 @@ async function switchMode(nextMode, prodConfirm) {
 </script>
 
 <div class="qb-sidebar-footer">
-  <button type="button" class="qb-icon-button" aria-label="Settings" title="Settings" @click="shellStore.show('settings')">
+  <button type="button" class="qb-icon-button" aria-label="Settings" title="Settings" @click="openSettings(() => shellStore.show('settings'))">
     <span class="i-hugeicons-settings-01" aria-hidden="true"></span>
+  </button>
+  <button type="button" class="qb-icon-button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" @click="shellStore.show('shortcuts')">
+    <span class="i-hugeicons-help-circle" aria-hidden="true"></span>
   </button>
   <span class="flex-1"></span>
   <button :if="connection()" type="button" class="qb-quiet" aria-haspopup="menu" :title="ACCESS_NAMES[connection().access_mode] + '. Click to switch access mode.'" @click="openAccessMenu($event.currentTarget)">

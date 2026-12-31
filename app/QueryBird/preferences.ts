@@ -9,6 +9,7 @@ export const Preferences = defineSettings('querybird', {
     completion: { type: 'boolean', default: true },
     queryLimit: { type: 'number', default: 1000 },
     sidebarWidth: { type: 'number', default: 240 },
+    inspectorWidth: { type: 'number', default: 300 },
     mcpEnabled: { type: 'boolean', default: false },
     aiProvider: { type: 'string', default: 'local' },
     aiModel: { type: 'string', default: '' },
@@ -23,6 +24,7 @@ export interface PreferenceValues {
   completion: boolean
   queryLimit: number
   sidebarWidth: number
+  inspectorWidth: number
   mcpEnabled: boolean
   aiProvider: 'local' | 'anthropic' | 'openai' | 'ollama'
   aiModel: string
@@ -58,6 +60,8 @@ export function cleanPreferences(given: Record<string, unknown>): Partial<Prefer
     clean.queryLimit = within(given.queryLimit, 0, 100_000, 1000)
   if ('sidebarWidth' in given)
     clean.sidebarWidth = within(given.sidebarWidth, 200, 400, 240)
+  if ('inspectorWidth' in given)
+    clean.inspectorWidth = within(given.inspectorWidth, 240, 560, 300)
   if ('mcpEnabled' in given)
     clean.mcpEnabled = given.mcpEnabled === true
   if (['local', 'anthropic', 'openai', 'ollama'].includes(String(given.aiProvider)))

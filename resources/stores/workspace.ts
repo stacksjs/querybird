@@ -51,6 +51,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const editMode = state<'raw' | 'model'>('raw')
   const tabs = state<WorkTab[]>([])
   const active = state('')
+  const splitTabId = state('')
   const favorites = state<string[]>([])
   const presets = state<SavedTablePreset[]>([])
   /** Unsaved text by tab. Not a signal: it changes with every key. */
@@ -81,6 +82,12 @@ export const workspaceStore = defineStore('qb-workspace', () => {
   const activeTab = memo<WorkTab | undefined>(() => {
     const id = active()
     return id ? tabs().find(tab => tab.id === id) : undefined
+  })
+  const splitTab = memo<WorkTab | undefined>(() => {
+    const id = splitTabId()
+    if (!id || id === active())
+      return undefined
+    return tabs().find(tab => tab.id === id)
   })
 
   /** Shows the workspace as it was left at once, then connects and reads the structure again. */
@@ -131,6 +138,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       tabs.set(saved.tabs.map(({ uuid, kind, title, target, pinned }) => ({ id: uuid, kind, title, pinned, saved: target?.saved, preview: target?.preview, ...((kind === 'table' || kind === 'structure' || kind === 'key' || kind === 'item') && target ? { target: { schema: target.schema, name: target.name } } : {}) })))
       favorites.set(Array.isArray(saved.layout?.favorites) ? saved.layout.favorites.filter((item): item is string => typeof item === 'string') : [])
       presets.set(loadedPresets)
+      splitTabId.set('')
       // Before connecting, so a table picked in the meantime stays in front.
       active.set(saved.tabs.some(tab => tab.uuid === saved.layout.active) ? saved.layout.active! : saved.tabs[0]?.uuid ?? '')
     })
@@ -204,6 +212,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       connection.set(null)
       phase.set('closed')
       active.set('')
+      splitTabId.set('')
       tabs.set([])
       favorites.set([])
       presets.set([])
@@ -339,6 +348,8 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     batch(() => {
       if (active() === id)
         active.set((rest[index] ?? rest[index - 1])?.id ?? '')
+      if (splitTabId() === id)
+        splitTabId.set('')
       tabs.set(rest)
     })
     delete drafts[id]
@@ -401,6 +412,8 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     batch(() => {
       if (drop.has(current))
         active.set(rest[0]?.id ?? '')
+      if (drop.has(splitTabId()))
+        splitTabId.set('')
       tabs.set(rest)
     })
     for (const id of drop) {
@@ -408,6 +421,48 @@ export const workspaceStore = defineStore('qb-workspace', () => {
       delete looks[id]
     }
     changed()
+  }
+
+  function toggleSplit(): void {
+    if (splitTabId()) {
+      splitTabId.set('')
+      return
+    }
+    const other = tabs().find(tab => tab.id !== active())
+    if (other) {
+      splitTabId.set(other.id)
+      return
+    }
+    const current = active()
+    if (!current)
+      return
+    duplicate(current)
+    const after = tabs()
+    const created = after.find(tab => tab.id !== current)
+    if (created) {
+      batch(() => {
+        active.set(current)
+        splitTabId.set(created.id)
+      })
+    }
+  }
+
+  function setSplit(id: string): void {
+    if (!id || id === active())
+      splitTabId.set('')
+    else if (tabs().some(tab => tab.id === id))
+      splitTabId.set(id)
+  }
+
+  function swapSplit(): void {
+    const primary = active()
+    const secondary = splitTabId()
+    if (!primary || !secondary || primary === secondary)
+      return
+    batch(() => {
+      active.set(secondary)
+      splitTabId.set(primary)
+    })
   }
 
   function reorder(ids: string[]): void {
@@ -502,7 +557,7 @@ export const workspaceStore = defineStore('qb-workspace', () => {
     presets.set(presets().filter(p => p.uuid !== uuid))
   }
 
-  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
+  return { connection, phase, problem, about, catalog, project, models, modelCategories, editMode, tabs, active, splitTabId, splitTab, toggleSplit, setSplit, swapSplit, favorites, isFavorite, toggleFavorite, presets, presetsOf, savePreset, deletePreset, drafts, looks, activeTab, tableOf, modelOf, open, connect, refresh, leave, openTable, newQuery, openQuery, openStructure, openProcesses, openDiagram, openProjectView, startingQuery, update, keepTab, close, reopenClosed, canReopenClosed, duplicate, closeMany, reorder, changed, flush, saveColumns, columnsOf }
 })
 
 if (typeof window !== 'undefined')

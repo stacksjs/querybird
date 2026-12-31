@@ -11,6 +11,7 @@ export const preferencesStore = defineStore('qb-preferences', () => {
     completion: true,
     queryLimit: 1000,
     sidebarWidth: 240,
+    inspectorWidth: 300,
     mcpEnabled: false,
     aiProvider: 'local',
     aiModel: '',

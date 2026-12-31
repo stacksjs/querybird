@@ -1,0 +1,121 @@
+<script client>
+import { tableDdlSql } from '../../../app/QueryBird/sql/structure'
+import { agent } from '../../functions/agent-client'
+import { cellText } from '../../functions/cell-format'
+import { copyText } from '../../functions/desktop-bridge'
+import { workspaceStore } from '../../stores/workspace'
+
+const loading = state(false)
+const problem = state('')
+const columns = state([])
+const rows = state([])
+const tab = derived(() => workspaceStore.splitTab())
+const otherTabs = derived(() => workspaceStore.tabs().filter(t => t.id !== workspaceStore.active()))
+
+let loadToken = 0
+
+effect(() => {
+  const current = tab()
+  const connId = workspaceStore.connection()?.uuid
+  const token = ++loadToken
+  peek(() => {
+    columns.set([])
+    rows.set([])
+    problem.set('')
+    if (!current || !connId)
+      return
+    if (current.kind === 'table' && current.target)
+      void loadTablePreview(connId, current.target, token)
+  })
+})
+
+async function loadTablePreview(connId, target, token) {
+  loading.set(true)
+  try {
+    const schema = target.schema && target.schema !== workspaceStore.catalog()?.schema ? target.schema : null
+    const res = await agent.post(`/connections/${connId}/rows`, {
+      table: { schema, name: target.name },
+      filters: [],
+      sorts: [],
+      where: '',
+      key: workspaceStore.tableOf(target)?.primaryKey ?? [],
+      limit: 100,
+      offset: 0,
+    })
+    if (token !== loadToken)
+      return
+    columns.set(res.columns ?? [])
+    rows.set(res.rows ?? [])
+  }
+  catch (error) {
+    if (token === loadToken)
+      problem.set(error.message)
+  }
+  if (token === loadToken)
+    loading.set(false)
+}
+
+const structureTable = derived(() => tab()?.kind === 'structure' ? workspaceStore.tableOf(tab().target) : null)
+const structureDdl = derived(() => {
+  const table = structureTable()
+  if (!table)
+    return ''
+  const dialect = workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
+  return tableDdlSql(table, dialect)
+})
+
+const queryText = derived(() => tab()?.kind === 'query' ? (workspaceStore.drafts[tab().id] ?? '') : '')
+
+function reloadPreview() {
+  const current = tab()
+  const connId = workspaceStore.connection()?.uuid
+  if (current?.kind === 'table' && current.target && connId)
+    void loadTablePreview(connId, current.target, ++loadToken)
+}
+
+function copyQueryDraft() {
+  const text = queryText()
+  if (text)
+    void copyText(text)
+}
+</script>
+
+<section class="qb-table" aria-label="Split view">
+  <div class="qb-filters" style="border-bottom: 1px solid var(--qb-border)">
+    <select aria-label="Choose tab for split view" @change="workspaceStore.setSplit($event.target.value)">
+      <option :for="candidate in otherTabs()" :key="candidate.id" :value="candidate.id" :selected="candidate.id === tab()?.id">{{ candidate.title }}</option>
+    </select>
+    <span class="flex-1"></span>
+    <button :if="tab()?.kind === 'table'" type="button" class="qb-quiet" @click="reloadPreview()">Refresh</button>
+    <button :if="tab()?.kind === 'query' && queryText()" type="button" class="qb-quiet" @click="copyQueryDraft()">Copy SQL</button>
+    <button type="button" class="qb-quiet" title="Swap primary and split tabs" @click="workspaceStore.swapSplit()">Swap</button>
+    <button type="button" class="qb-icon-button" aria-label="Close split view" title="Close split view" @click="workspaceStore.setSplit('')"><span class="i-hugeicons-cancel-01" aria-hidden="true"></span></button>
+  </div>
+  <div :if="problem()" class="qb-notice" data-kind="problem" role="alert" style="margin-top: 8px"><span class="qb-notice-text" :text="problem()"></span></div>
+  <div :if="tab()?.kind === 'table'" class="qb-scroll-pane" style="padding: 0">
+    <div :if="loading()" class="qb-empty"><p class="qb-muted">Loading rows…</p></div>
+    <table :if="!loading() && columns().length" class="qb-meta-table">
+      <thead>
+        <tr>
+          <th :for="col in columns()" :key="col.name" :text="col.name"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr :for="(row, rIdx) in rows()" :key="rIdx">
+          <td :for="(cell, cIdx) in row" :key="cIdx"><code :text="cell === null ? 'NULL' : cellText(cell).slice(0, 120)"></code></td>
+        </tr>
+      </tbody>
+    </table>
+    <div :if="!loading() && !rows().length && !problem()" class="qb-empty"><p class="qb-muted">No rows in this table.</p></div>
+  </div>
+  <div :if="tab()?.kind === 'query'" class="qb-scroll-pane">
+    <pre class="qb-sql-preview" style="max-height: none" :text="queryText() || '-- Empty query tab'"></pre>
+  </div>
+  <div :if="tab()?.kind === 'structure'" class="qb-scroll-pane">
+    <pre class="qb-sql-preview" style="max-height: none" :text="structureDdl() || '-- No DDL available'"></pre>
+  </div>
+  <div :if="tab() && tab().kind !== 'table' && tab().kind !== 'query' && tab().kind !== 'structure'" class="qb-empty">
+    <strong :text="tab().title"></strong>
+    <p class="qb-muted">Click Swap to focus this tab in the primary pane.</p>
+  </div>
+</section>

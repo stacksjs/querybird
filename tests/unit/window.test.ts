@@ -103,7 +103,7 @@ describe('the sidebar', () => {
 })
 
 test('settings keep only values that make sense', () => {
-  expect(cleanPreferences({ appearance: 'pink', rowHeight: 900, editorSize: 'x', completion: 'yes', queryLimit: -5, other: 1 })).toEqual({ rowHeight: 34, editorSize: 13, completion: false, queryLimit: 0 })
+  expect(cleanPreferences({ appearance: 'pink', rowHeight: 900, editorSize: 'x', completion: 'yes', queryLimit: -5, inspectorWidth: 9999, other: 1 })).toEqual({ rowHeight: 34, editorSize: 13, completion: false, queryLimit: 0, inspectorWidth: 560 })
 })
 
 test('times and counts read naturally', () => {

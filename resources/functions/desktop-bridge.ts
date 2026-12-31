@@ -1,6 +1,6 @@
 import type { ContextMenuItem, MenuItem } from '@stacksjs/desktop/browser'
 import type { Command } from './commands'
-import { clipboard, contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, shell, showOpenDialog, showSaveDialog, standardMenus, updater } from '@stacksjs/desktop/browser'
+import { clipboard, contextMenu, fileDrop, fs, haptics, menu, nativeWindow, notifications, openSettingsWindow, preloadSettingsWindow, shell, showOpenDialog, showSaveDialog, standardMenus, updater } from '@stacksjs/desktop/browser'
 
 /**
  * What the page asks of the window around it, in one place. In a browser
@@ -92,6 +92,77 @@ export async function openNewWindow(connection?: { uuid: string, name: string })
     return true
   }
   return false
+}
+
+/** Opens the dedicated native Settings window in Craft, falling back to the in-window modal in browsers. */
+export function openSettings(fallback: () => void, pane?: string): void {
+  if (hasMenuBar() && nativeWindow.available && typeof location !== 'undefined') {
+    void openSettingsWindow({
+      url: `${location.origin}/settings`,
+      name: 'querybird-settings',
+      title: 'QueryBird Settings',
+      width: 720,
+      height: 600,
+      minWidth: 640,
+      minHeight: 460,
+      ...(pane ? { pane } : {}),
+    }).catch(() => fallback())
+    return
+  }
+  fallback()
+}
+
+/** Prewarms the native Settings window after startup so Cmd+, opens instantaneously. */
+export function preloadNativeSettings(): void {
+  if (!hasMenuBar() || !nativeWindow.available || typeof location === 'undefined')
+    return
+  void preloadSettingsWindow({
+    url: `${location.origin}/settings`,
+    name: 'querybird-settings',
+    title: 'QueryBird Settings',
+    width: 720,
+    height: 600,
+    minWidth: 640,
+    minHeight: 460,
+  }).catch(() => {})
+}
+
+/** Returns true when keyboard focus is inside a text input, editor, or editable element. */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement))
+    return false
+  if (target.isContentEditable)
+    return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+}
+
+/** Smooth pointer-drag resize handler for the right inspector drawer. */
+export function startResizeInspector(
+  event: PointerEvent,
+  startWidth: number,
+  onMove: (width: number) => void,
+  onEnd: (width: number) => void,
+): void {
+  if (typeof window === 'undefined')
+    return
+  event.preventDefault()
+  const startX = event.clientX
+  let latest = startWidth
+  const clamp = (value: number): number => Math.min(560, Math.max(240, Math.round(value)))
+  const move = (e: PointerEvent): void => {
+    latest = clamp(startWidth + (startX - e.clientX))
+    onMove(latest)
+  }
+  const finish = (): void => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', finish)
+    window.removeEventListener('pointercancel', finish)
+    onEnd(latest)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', finish)
+  window.addEventListener('pointercancel', finish)
 }
 
 /** Normalizes menu shortcut notation (e.g. `Shift+Mod+C` -> `cmd+shift+c`) for Craft's native NSMenu parser. */
