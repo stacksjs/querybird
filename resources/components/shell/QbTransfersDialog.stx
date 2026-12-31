@@ -1,0 +1,96 @@
+<script client>
+import { agent } from '../../functions/agent-client'
+import { revealInFinder } from '../../functions/desktop-bridge'
+import { ago, fileName, plural } from '../../functions/places'
+import { shellStore } from '../../stores/shell'
+import { workspaceStore } from '../../stores/workspace'
+
+const dialog = useRef('transfers-dialog')
+const loading = state(false)
+const transfers = state([])
+const problem = state('')
+
+effect(() => {
+  const open = shellStore.dialog() === 'transfers'
+  peek(() => {
+    if (open) {
+      if (!dialog.current?.open)
+        dialog.current?.showModal()
+      void load()
+    }
+    else {
+      dialog.current?.close()
+    }
+  })
+})
+
+async function load() {
+  const id = workspaceStore.connection()?.uuid
+  if (!id)
+    return
+  loading.set(true)
+  problem.set('')
+  try {
+    const res = await agent.get(`/connections/${id}/transfers`)
+    transfers.set(res.transfers ?? [])
+  }
+  catch (error) {
+    problem.set(error.message)
+  }
+  loading.set(false)
+}
+
+async function reveal(path) {
+  if (!path)
+    return
+  const ok = await revealInFinder(path)
+  if (!ok)
+    shellStore.say(path)
+}
+
+function statusKind(status) {
+  if (status === 'done')
+    return 'ok'
+  if (status === 'failed')
+    return 'error'
+  return 'warn'
+}
+</script>
+
+<dialog ref="transfers-dialog" class="qb-dialog qb-dialog-wide" aria-labelledby="qb-transfers-title" @close="shellStore.dialog.set('')">
+  <div class="qb-form-part">
+    <div class="qb-structure-head">
+      <h2 id="qb-transfers-title">Transfers &amp; Backups</h2>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-quiet" :disabled="loading()" @click="load()" :text="loading() ? 'Refreshing…' : 'Refresh'"></button>
+    </div>
+    <p class="qb-hint">Recent imports, exports, backups, and restores for this connection.</p>
+    <p :if="problem()" class="qb-problem" role="alert" :text="problem()"></p>
+    <p :if="!loading() && !transfers().length && !problem()" class="qb-hint">No imports, exports, or backups recorded yet.</p>
+    <div :if="transfers().length" style="max-height: 24rem; overflow-y: auto">
+      <table class="qb-meta-table">
+        <thead>
+          <tr><th>Kind</th><th>Format</th><th>Status</th><th>Rows</th><th>File</th><th>When</th><th></th></tr>
+        </thead>
+        <tbody>
+          <tr :for="item in transfers()" :key="item.uuid || item.id">
+            <td><strong :text="item.kind"></strong></td>
+            <td><code :text="item.format"></code></td>
+            <td><span class="qb-tag" :data-kind="statusKind(item.status)" :text="item.status"></span></td>
+            <td :text="item.rows_done ? plural(item.rows_done, 'row') : (item.progress ? item.progress + '%' : '-')"></td>
+            <td>
+              <code :title="item.path" :text="fileName(item.path)"></code>
+              <div :if="item.error_message" class="qb-danger" :text="item.error_message"></div>
+            </td>
+            <td class="qb-muted" :text="item.created_at ? ago(item.created_at) : ''"></td>
+            <td><button :if="item.path" type="button" class="qb-quiet" @click="reveal(item.path)">Reveal</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="qb-dialog-buttons">
+      <span class="flex-1"></span>
+      <button type="button" class="qb-button" @click="shellStore.dialog.set('')">Close</button>
+    </div>
+  </div>
+</dialog>

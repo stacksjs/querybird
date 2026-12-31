@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backupDatabase, restoreDatabase } from '../../app/QueryBird/engines/backup'
+import { runSqliteMaintenance } from '../../app/QueryBird/engines/sqlite-maintenance'
 import { parseCsv, previewImportFile, readImportFile } from '../../app/QueryBird/engines/import'
 import { BROWSE } from '../../app/QueryBird/engines/protocol'
 import { invertOperations } from '../../app/QueryBird/sql/changes'
@@ -215,5 +216,26 @@ describe('Section 9 safety guarantees in the engine', () => {
     // Restore from valid snapshot succeeds cleanly.
     const restored = await restoreDatabase({ engine: 'sqlite', file: targetCopy, tls: 'off', readonly: false }, backupPath)
     expect(restored.format).toBe('sqlite')
+  })
+
+  test('SQLite maintenance inspects stats, runs integrity/analyze/checkpoint/vacuum, and refuses writes when read-only', () => {
+    const status = runSqliteMaintenance(dbPath, 'status', true)
+    expect(status.fileBytes).toBeGreaterThan(0)
+    expect(status.pageSize).toBeGreaterThan(0)
+    expect(status.pageCount).toBeGreaterThan(0)
+    expect(status.sqliteVersion.length).toBeGreaterThan(0)
+
+    const integrity = runSqliteMaintenance(dbPath, 'integrity', true)
+    expect(integrity.integrity).toBe('ok')
+
+    expect(() => runSqliteMaintenance(dbPath, 'vacuum', true)).toThrow('read-only')
+    expect(() => runSqliteMaintenance(dbPath, 'analyze', true)).toThrow('read-only')
+    expect(() => runSqliteMaintenance(dbPath, 'checkpoint', true)).toThrow('read-only')
+
+    const analyzed = runSqliteMaintenance(dbPath, 'analyze', false)
+    expect(analyzed.op).toBe('analyze')
+    const vacuumed = runSqliteMaintenance(dbPath, 'vacuum', false)
+    expect(vacuumed.op).toBe('vacuum')
+    expect(vacuumed.wastedBytes).toBe(0)
   })
 })

@@ -52,6 +52,7 @@ route.post('/connections/{id}/restore', 'Actions/Desktop/Transfers/RestoreAction
 route.get('/connections/{id}/processes', 'Actions/Desktop/Server/ProcessesAction')
 route.post('/connections/{id}/processes/kill', 'Actions/Desktop/Server/KillProcessAction')
 route.get('/connections/{id}/users', 'Actions/Desktop/Server/UsersAction')
+route.post('/connections/{id}/sqlite/maintenance', 'Actions/Desktop/Server/SqliteMaintenanceAction')
 
 route.get('/queries', 'Actions/Desktop/Library/IndexAction')
 route.post('/queries', 'Actions/Desktop/Library/StoreAction')

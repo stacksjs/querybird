@@ -625,6 +625,7 @@ function pin(id, pinned) {
     <QbRestoreDialog />
     <QbShortcutsDialog />
     <QbGlobalSearchDialog />
+    <QbTransfersDialog />
     <ContextMenu id="qb-menu" label="Menu" @select="shellStore.pick($event.id)"><span></span></ContextMenu>
   </body>
 </html>

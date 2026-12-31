@@ -12,7 +12,7 @@ const busy = derived(() => workspaceStore.phase() === 'opening', { equals: Objec
 const canExport = derived(() => activeKind() === 'table' || activeKind() === 'query', { equals: Object.is })
 const hasServerActivity = derived(() => {
   const eng = connection()?.engine
-  return Boolean(eng && eng !== 'sqlite' && eng !== 'redis' && eng !== 'dynamodb' && eng !== 'turso')
+  return Boolean(eng && eng !== 'redis' && eng !== 'dynamodb' && eng !== 'turso')
 }, { equals: Object.is })
 const themeIcon = derived(() => {
   const mode = preferencesStore.appearance()
@@ -58,8 +58,11 @@ function cycleTheme() {
   <button :show="canExport()" ref="export-button" type="button" class="qb-icon-button" aria-label="Export" title="Export" aria-haspopup="menu" @click="exportMenu()">
     <span class="i-hugeicons-download-04" aria-hidden="true"></span>
   </button>
-  <button :if="hasServerActivity()" type="button" class="qb-icon-button" aria-label="Server activity and users" title="Server activity & users" @click="workspaceStore.openProcesses()">
+  <button :if="hasServerActivity()" type="button" class="qb-icon-button" :aria-label="connection()?.engine === 'sqlite' ? 'SQLite maintenance' : 'Server activity and users'" :title="connection()?.engine === 'sqlite' ? 'SQLite maintenance' : 'Server activity & users'" @click="workspaceStore.openProcesses()">
     <span class="i-hugeicons-activity-01" aria-hidden="true"></span>
+  </button>
+  <button :if="connection()" type="button" class="qb-icon-button" aria-label="Transfers and backups" title="Transfers & backups" @click="shellStore.show('transfers')">
+    <span class="i-hugeicons-task-01" aria-hidden="true"></span>
   </button>
   <button :if="connection()" type="button" class="qb-icon-button" aria-label="Schema diagram" title="Schema diagram" @click="workspaceStore.openDiagram()">
     <span class="i-hugeicons-hierarchy-square-02" aria-hidden="true"></span>

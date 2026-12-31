@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { sizeOf } from '../../functions/cell-format'
 import { copyText, haptic } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -9,10 +10,15 @@ const loading = state(false)
 const supported = state(true)
 const processes = state([])
 const users = state([])
+const sqliteInfo = state(null)
+const runningOp = state('')
+const prodConfirm = state('')
 const problem = state('')
 const confirmKillPid = state('')
 const autoRefreshMs = state(0)
 
+const isSqlite = derived(() => workspaceStore.connection()?.engine === 'sqlite')
+const isProduction = derived(() => workspaceStore.connection()?.environment === 'production')
 const isWritable = derived(() => workspaceStore.connection()?.access_mode !== 'readonly')
 const isActive = derived(() => workspaceStore.activeTab()?.kind === 'processes' && workspaceStore.phase() === 'open', { equals: Object.is })
 
@@ -62,18 +68,50 @@ async function load() {
   loading.set(true)
   problem.set('')
   try {
-    const [procRes, userRes] = await Promise.all([
-      agent.get(`/connections/${id}/processes`),
-      agent.get(`/connections/${id}/users`),
-    ])
-    supported.set(Boolean(procRes.supported || userRes.supported))
-    processes.set(procRes.processes ?? [])
-    users.set(userRes.users ?? [])
+    if (isSqlite()) {
+      const info = await agent.post(`/connections/${id}/sqlite/maintenance`, { op: 'status' })
+      sqliteInfo.set(info)
+      supported.set(true)
+    }
+    else {
+      const [procRes, userRes] = await Promise.all([
+        agent.get(`/connections/${id}/processes`),
+        agent.get(`/connections/${id}/users`),
+      ])
+      supported.set(Boolean(procRes.supported || userRes.supported))
+      processes.set(procRes.processes ?? [])
+      users.set(userRes.users ?? [])
+    }
   }
   catch (error) {
     problem.set(error.message)
   }
   loading.set(false)
+}
+
+async function runMaintenance(op) {
+  const id = workspaceStore.connection()?.uuid
+  if (!id || runningOp())
+    return
+  runningOp.set(op)
+  problem.set('')
+  try {
+    const info = await agent.post(`/connections/${id}/sqlite/maintenance`, {
+      op,
+      confirmProductionName: prodConfirm().trim() || undefined,
+    })
+    sqliteInfo.set(info)
+    haptic('success')
+    const label = op === 'integrity'
+      ? `Integrity check: ${info.integrity ?? 'ok'}`
+      : `${op.toUpperCase()} finished in ${info.ms} ms.`
+    shellStore.say(label)
+  }
+  catch (error) {
+    haptic('error')
+    problem.set(error.message)
+  }
+  runningOp.set('')
 }
 
 async function stopProcess(pid) {
@@ -105,8 +143,39 @@ function copyProcessSql(query) {
 }
 </script>
 
-<section class="qb-scroll-pane" aria-label="Server activity and users">
+<section class="qb-scroll-pane" aria-label="Server activity and maintenance">
   <div class="qb-structure">
+    <div :if="isSqlite()" class="qb-structure">
+      <div class="qb-structure-head">
+        <h2>SQLite Maintenance &amp; Health</h2>
+        <span class="flex-1"></span>
+        <button type="button" class="qb-button" :disabled="loading() || Boolean(runningOp())" @click="load()" :text="loading() ? 'Refreshing…' : 'Refresh'"></button>
+      </div>
+      <div :if="problem()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="problem()"></span></div>
+      <div :if="sqliteInfo()" class="qb-review-card">
+        <table class="qb-meta-table">
+          <tbody>
+            <tr><th>SQLite Version</th><td><code :text="sqliteInfo().sqliteVersion"></code></td><th>Journal Mode</th><td><code :text="sqliteInfo().journalMode"></code></td></tr>
+            <tr><th>Database Size</th><td :text="sizeOf(sqliteInfo().fileBytes)"></td><th>WAL File Size</th><td :text="sqliteInfo().walBytes ? sizeOf(sqliteInfo().walBytes) : '0 B'"></td></tr>
+            <tr><th>Pages</th><td :text="sqliteInfo().pageCount.toLocaleString('en-US') + ' x ' + sizeOf(sqliteInfo().pageSize)"></td><th>Reclaimable Free Space</th><td :text="sqliteInfo().wastedBytes ? sizeOf(sqliteInfo().wastedBytes) + ' (' + sqliteInfo().freelistCount + ' pages)' : '0 B'"></td></tr>
+            <tr :if="sqliteInfo().integrity"><th>Integrity Check</th><td colspan="3"><span class="qb-tag" :data-kind="sqliteInfo().integrity === 'ok' ? 'ok' : 'error'" :text="sqliteInfo().integrity"></span></td></tr>
+            <tr :if="sqliteInfo().checkpoint"><th>Last WAL Checkpoint</th><td colspan="3" :text="'Checkpointed ' + sqliteInfo().checkpoint.checkpointed + ' of ' + sqliteInfo().checkpoint.log + ' frames (busy: ' + sqliteInfo().checkpoint.busy + ')'"></td></tr>
+          </tbody>
+        </table>
+        <div :if="isProduction() && isWritable()" class="qb-form-row">
+          <input type="text" class="qb-wide" x-model="prodConfirm" :placeholder="'Type ' + workspaceStore.connection()?.name + ' to allow maintenance writes'" autocomplete="off">
+        </div>
+        <div class="qb-filters">
+          <button type="button" class="qb-button" :disabled="Boolean(runningOp())" @click="runMaintenance('integrity')" :text="runningOp() === 'integrity' ? 'Checking…' : 'Integrity Check'"></button>
+          <button type="button" class="qb-button" :disabled="!isWritable() || Boolean(runningOp())" @click="runMaintenance('analyze')" :text="runningOp() === 'analyze' ? 'Analyzing…' : 'Run ANALYZE'"></button>
+          <button type="button" class="qb-button" :disabled="!isWritable() || Boolean(runningOp())" @click="runMaintenance('checkpoint')" :text="runningOp() === 'checkpoint' ? 'Checkpointing…' : 'WAL Checkpoint'"></button>
+          <button type="button" class="qb-button" data-kind="main" :disabled="!isWritable() || Boolean(runningOp())" @click="runMaintenance('vacuum')" :text="runningOp() === 'vacuum' ? 'Vacuuming…' : 'VACUUM'"></button>
+        </div>
+        <p :if="!isWritable()" class="qb-hint">Unlock this connection in the toolbar to run ANALYZE, WAL Checkpoint, or VACUUM.</p>
+      </div>
+    </div>
+
+    <div :if="!isSqlite()" class="qb-structure">
     <div class="qb-structure-head">
       <div class="qb-filter-form" role="tablist" aria-label="Server view">
         <button type="button" class="qb-quiet" role="tab" :aria-pressed="view() === 'processes' ? 'true' : 'false'" @click="view.set('processes')">Processes</button>
@@ -171,6 +240,7 @@ function copyProcessSql(query) {
           </tr>
         </tbody>
       </table>
+    </div>
     </div>
   </div>
 </section>

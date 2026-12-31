@@ -164,7 +164,8 @@ export function shellCommands(): Command[] {
     { id: 'sidebar.toggle', title: 'Show or Hide Sidebar', menu: 'View', hint: 'Alt+Shift+B', run: () => shellStore.sidebarOpen.set(!shellStore.sidebarOpen()) },
     { id: 'inspector.toggle', title: 'Show or Hide Row Details', menu: 'View', shortcut: 'cmd+i', run: () => shellStore.inspectorOpen.set(!shellStore.inspectorOpen()) },
     { id: 'assistant.toggle', title: 'Show or Hide AI Assistant', menu: 'View', shortcut: 'cmd+shift+a', when: connected, run: () => connected() && shellStore.assistantOpen.set(!shellStore.assistantOpen()) },
-    { id: 'server.processes', title: 'Server Processes and Users', menu: 'View', when: connected, run: () => connected() && workspaceStore.openProcesses() },
+    { id: 'server.processes', title: 'Server Processes and Maintenance', menu: 'View', when: connected, run: () => connected() && workspaceStore.openProcesses() },
+    { id: 'transfers.open', title: 'Transfers and Backups', menu: 'View', when: connected, run: () => connected() && shellStore.show('transfers') },
     { id: 'schema.diff', title: 'Schema History and Diff', menu: 'View', when: () => Boolean(workspaceStore.connection() && workspaceStore.connection()?.engine !== 'redis' && workspaceStore.connection()?.engine !== 'dynamodb'), run: () => workspaceStore.openSchemaDiff() },
     { id: 'help.shortcuts', title: 'Keyboard Shortcuts', menu: 'View', hint: '?', run: () => shellStore.show('shortcuts') },
 
