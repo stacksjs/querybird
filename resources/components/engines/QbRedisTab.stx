@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -94,6 +95,20 @@ function writeConfirmFields() {
   return {
     confirmed: true,
     ...(isProduction() && confirmProd().trim() ? { confirmProduction: confirmProd().trim() } : {}),
+  }
+}
+
+function copyRedisText(text, label) {
+  void copyText(text).then(ok => shellStore.say(ok ? `Copied ${label}.` : 'Could not copy to the clipboard.'))
+}
+
+function formatRedisJson() {
+  try {
+    editValue.set(JSON.stringify(JSON.parse(editValue()), null, 2))
+    problem.set('')
+  }
+  catch (error) {
+    problem.set(`Not valid JSON: ${error.message}`)
   }
 }
 
@@ -237,6 +252,9 @@ effect(() => {
         <span :if="selected().memoryBytes" class="qb-hint" :text="selected().memoryBytes + ' B'"></span>
         <span :if="selected().totalLength !== null && selected().totalLength !== undefined" class="qb-hint" :text="selected().totalLength + ' items total'"></span>
         <span class="flex-1"></span>
+        <button type="button" class="qb-quiet" @click="copyRedisText(selected().key, 'key')">Copy Key</button>
+        <button type="button" class="qb-quiet" @click="copyRedisText(editValue(), 'value')">Copy Value</button>
+        <button type="button" class="qb-quiet" @click="formatRedisJson()">Format JSON</button>
         <button :if="isWritable()" type="button" class="qb-button" data-kind="danger" @click="confirmDelete.set(selected().key)">Delete Key…</button>
       </div>
       <textarea class="qb-sql-preview" rows="8" :readonly="!isWritable()" :value="editValue()" @input="editValue.set($event.target.value)"></textarea>

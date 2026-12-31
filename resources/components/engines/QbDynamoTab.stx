@@ -1,5 +1,6 @@
 <script client>
 import { agent } from '../../functions/agent-client'
+import { copyText } from '../../functions/desktop-bridge'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
 
@@ -106,6 +107,20 @@ async function putItem() {
   }
 }
 
+function copyItemJson(json) {
+  void copyText(json).then(ok => shellStore.say(ok ? 'Copied item JSON.' : 'Could not copy to the clipboard.'))
+}
+
+function formatNewItemJson() {
+  try {
+    newItemJson.set(JSON.stringify(JSON.parse(newItemJson()), null, 2))
+    problem.set('')
+  }
+  catch (error) {
+    problem.set(`Invalid JSON: ${error.message}`)
+  }
+}
+
 async function confirmDeleteItem() {
   const id = workspaceStore.connection()?.uuid
   const table = tableName()
@@ -184,6 +199,7 @@ async function confirmDeleteItem() {
       <strong>Put DynamoDB Item (JSON)</strong>
       <textarea class="qb-sql-preview" rows="7" :value="newItemJson()" @input="newItemJson.set($event.target.value)"></textarea>
       <div class="qb-dialog-buttons">
+        <button type="button" class="qb-button" @click="formatNewItemJson()">Format JSON</button>
         <span class="flex-1"></span>
         <button type="button" class="qb-button" @click="editing.set(false)">Cancel</button>
         <button type="submit" class="qb-button" data-kind="main">Save Item</button>
@@ -200,6 +216,7 @@ async function confirmDeleteItem() {
       <div class="qb-structure-head">
         <strong :text="'Item ' + (idx + 1)"></strong>
         <span class="flex-1"></span>
+        <button type="button" class="qb-quiet" @click="copyItemJson(entry.json)">Copy JSON</button>
         <button :if="isWritable()" type="button" class="qb-quiet" @click="newItemJson.set(entry.json); editing.set(true)">Edit</button>
         <button :if="isWritable()" type="button" class="qb-quiet" @click="pendingDelete.set(entry.item)">Delete…</button>
       </div>
