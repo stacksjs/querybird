@@ -16,6 +16,11 @@ const openingProject = state('')
 const removing = state(null)
 const cloudTargets = state([])
 const loadingCloud = state('')
+const externalFound = state(null)
+const scanningExternal = state(false)
+const importingExternal = state(false)
+const selectedExternalConns = state({})
+const selectedExternalSsh = state({})
 const addingGroup = state(false)
 const newGroupName = state('')
 const groupInput = useRef('new-group-name')
@@ -310,6 +315,66 @@ function startNewGroup() {
   nextTick(() => groupInput.current?.focus())
 }
 
+async function scanExternalSources() {
+  if (scanningExternal())
+    return
+  scanningExternal.set(true)
+  try {
+    const res = await agent.post('/connections/import-external', { op: 'scan' })
+    const conns = res.connections ?? []
+    const ssh = res.sshProfiles ?? []
+    if (!conns.length && !ssh.length) {
+      externalFound.set(null)
+      shellStore.say('No TablePlus, ~/.pgpass, ~/.my.cnf, or ~/.ssh/config entries found on this Mac.')
+    }
+    else {
+      const cSel = {}
+      for (const c of conns)
+        cSel[c.id] = !c.alreadyExists
+      const sSel = {}
+      for (const s of ssh)
+        sSel[s.id] = !s.alreadyExists
+      selectedExternalConns.set(cSel)
+      selectedExternalSsh.set(sSel)
+      externalFound.set({ sources: res.sources ?? [], connections: conns, sshProfiles: ssh })
+    }
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+  scanningExternal.set(false)
+}
+
+function toggleExternalConn(id) {
+  selectedExternalConns.set({ ...selectedExternalConns(), [id]: !selectedExternalConns()[id] })
+}
+
+function toggleExternalSsh(id) {
+  selectedExternalSsh.set({ ...selectedExternalSsh(), [id]: !selectedExternalSsh()[id] })
+}
+
+async function importSelectedExternal() {
+  const found = externalFound()
+  if (!found || importingExternal())
+    return
+  const conns = found.connections.filter(c => selectedExternalConns()[c.id])
+  const ssh = found.sshProfiles.filter(s => selectedExternalSsh()[s.id])
+  if (!conns.length && !ssh.length)
+    return shellStore.say('Select at least one connection or SSH profile to import.')
+  importingExternal.set(true)
+  try {
+    const res = await agent.post('/connections/import-external', { op: 'import', connections: conns, sshProfiles: ssh })
+    await Promise.all([connectionsStore.loadConnections(), connectionsStore.loadSshProfiles()])
+    externalFound.set(null)
+    haptic('success')
+    shellStore.say(`Imported ${plural(res.importedConnections, 'connection')} and ${plural(res.importedSshProfiles, 'SSH profile')}. Passwords are never imported; add them in Keychain when opening.`)
+  }
+  catch (error) {
+    shellStore.say(error.message)
+  }
+  importingExternal.set(false)
+}
+
 async function createGroup() {
   const title = newGroupName().trim()
   if (!title)
@@ -384,6 +449,7 @@ async function remove() {
       <span class="i-hugeicons-activity-01" aria-hidden="true"></span>
       <span :text="connectionsStore.checkProgress() ? 'Testing ' + connectionsStore.checkProgress().done + '/' + connectionsStore.checkProgress().total + '…' : 'Test All'"></span>
     </button>
+    <button type="button" class="qb-button" :disabled="scanningExternal()" title="Import connections from TablePlus, ~/.pgpass, ~/.my.cnf, and ~/.ssh/config (no passwords read)" @click="scanExternalSources()" :text="scanningExternal() ? 'Scanning…' : 'Import…'"></button>
     <button type="button" class="qb-button" @click="shellStore.show('connection', { focusUrl: true })">Paste URL</button>
     <button type="button" class="qb-button" @click="openDatabaseFile()">Open File</button>
     <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('connection')"><span class="i-hugeicons-add-01" aria-hidden="true"></span>New Connection</button>
@@ -396,6 +462,41 @@ async function remove() {
   </div>
   <div class="qb-connections-body">
   <div :if="!connectionsStore.loaded()" class="qb-empty"><p class="qb-muted">Loading connections…</p></div>
+  <div :if="externalFound()" class="qb-projects-section">
+    <div class="qb-field-head" style="padding: 4px 16px 6px">
+      <h3 class="qb-section-label" style="margin: 0" :text="'Import from ' + externalFound().sources.join(', ')"></h3>
+      <span class="qb-hint">Passwords are never read or stored.</span>
+      <span class="flex-1"></span>
+      <button type="button" class="qb-quiet" @click="externalFound.set(null)">Cancel</button>
+      <button type="button" class="qb-button" data-kind="main" :disabled="importingExternal()" @click="importSelectedExternal()" :text="importingExternal() ? 'Importing…' : 'Import Selected'"></button>
+    </div>
+    <ul :if="externalFound().connections.length" class="qb-connection-list">
+      <li :for="item in externalFound().connections" :key="item.id">
+        <label class="qb-connection" style="cursor: default">
+          <input type="checkbox" :checked="Boolean(selectedExternalConns()[item.id])" @change="toggleExternalConn(item.id)">
+          <span class="qb-connection-text">
+            <strong :text="item.name"></strong>
+            <small :text="ENGINE_NAMES[item.engine] + '  ·  ' + (item.filePath || ((item.username ? item.username + '@' : '') + (item.host || '') + (item.port ? ':' + item.port : '') + (item.database ? '/' + item.database : '')))"></small>
+          </span>
+          <span class="qb-tag" :text="item.source"></span>
+          <span :if="item.alreadyExists" class="qb-tag">Already added</span>
+        </label>
+      </li>
+    </ul>
+    <ul :if="externalFound().sshProfiles.length" class="qb-connection-list">
+      <li :for="ssh in externalFound().sshProfiles" :key="ssh.id">
+        <label class="qb-connection" style="cursor: default">
+          <input type="checkbox" :checked="Boolean(selectedExternalSsh()[ssh.id])" @change="toggleExternalSsh(ssh.id)">
+          <span class="qb-connection-text">
+            <strong :text="ssh.name"></strong>
+            <small :text="ssh.user + '@' + ssh.host + ':' + ssh.port + (ssh.jumpHost ? ' via ' + ssh.jumpHost : '')"></small>
+          </span>
+          <span class="qb-tag">SSH Profile</span>
+          <span :if="ssh.alreadyExists" class="qb-tag">Already added</span>
+        </label>
+      </li>
+    </ul>
+  </div>
   <div :if="cloudTargets().length" class="qb-projects-section">
     <div class="qb-field-head" style="padding: 0 16px">
       <h3 class="qb-section-label" style="margin: 4px 0">Deployed Cloud Servers (Read-Only by Default)</h3>
