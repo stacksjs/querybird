@@ -117,7 +117,19 @@ async function openSession(
   const sql = preconnected ?? client(target, encrypted)
   const rows = async (text: string): Promise<Record<string, unknown>[]> => {
     const result = await sql.unsafe(text).raw() as RawResult
-    return result.map(row => Object.fromEntries(row.map((value, index) => [result.columns![index]!.name, value && utf8(value)])))
+    const cols = result.columns ?? []
+    const colLen = cols.length
+    const out = new Array<Record<string, unknown>>(result.length)
+    for (let r = 0; r < result.length; r++) {
+      const src = result[r]!
+      const obj: Record<string, unknown> = {}
+      for (let c = 0; c < colLen; c++) {
+        const raw = src[c]
+        obj[cols[c]!.name] = raw ? utf8(raw) : raw
+      }
+      out[r] = obj
+    }
+    return out
   }
 
   const loadTypes = async (): Promise<Map<number, ResultColumn>> => {
@@ -179,7 +191,19 @@ async function openSession(
         ? { ...(types.get(column.type) ?? { type: 'unknown', kind: 'text' }), name: column.name }
         : { name: column.name, ...mysqlType(column.type, column.flags ?? 0, column.length ?? 0) })
       const decode = columns.map(column => postgres ? postgresCell(column.kind) : mysqlCell(column))
-      return { columns, rows: result.map(row => row.map((value, index) => value === null ? null : decode[index]!(value))), affected: null }
+      const rowCount = result.length
+      const colCount = decode.length
+      const decodedRows = new Array<Value[]>(rowCount)
+      for (let r = 0; r < rowCount; r++) {
+        const src = result[r]!
+        const out = new Array<Value>(colCount)
+        for (let c = 0; c < colCount; c++) {
+          const raw = src[c]
+          out[c] = raw === null || raw === undefined ? null : decode[c]!(raw)
+        }
+        decodedRows[r] = out
+      }
+      return { columns, rows: decodedRows, affected: null }
     }
     catch (error) {
       throw stopped ? stoppedFailure() : failure(error, text)
@@ -281,12 +305,21 @@ function postgresKind(name: string, category: string): CellKind {
 
 const utf8Decoder = new TextDecoder('utf-8')
 const utf8 = (value: Uint8Array): string => utf8Decoder.decode(value)
+const pgBool = (value: Uint8Array): Value => value[0] === 0x74 ? 'true' : 'false'
+const pgBinary = (value: Uint8Array): Value => Buffer.from(utf8(value.subarray(2)), 'hex')
+const identityBytes = (value: Uint8Array): Value => value
+const mysqlBit = (value: Uint8Array): Value => {
+  let total = 0n
+  for (let i = 0; i < value.length; i++)
+    total = total * 256n + BigInt(value[i]!)
+  return total.toString()
+}
 
 function postgresCell(kind: CellKind): (value: Uint8Array) => Value {
   if (kind === 'boolean')
-    return value => value[0] === 0x74 ? 'true' : 'false'
+    return pgBool
   if (kind === 'binary')
-    return value => Buffer.from(utf8(value.subarray(2)), 'hex')
+    return pgBinary
   return utf8
 }
 
@@ -315,9 +348,9 @@ function mysqlType(type: number, flags: number, length: number): { type: string,
 
 function mysqlCell(column: ResultColumn): (value: Uint8Array) => Value {
   if (column.type === 'bit')
-    return value => value.reduce((total, byte) => total * 256n + BigInt(byte), 0n).toString()
+    return mysqlBit
   if (column.kind === 'binary')
-    return value => value
+    return identityBytes
   return column.type === 'blob' || column.type === 'binary' ? textOrBytes : utf8
 }
 
