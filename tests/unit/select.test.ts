@@ -2,6 +2,7 @@ import type { Filter } from '../../app/QueryBird/sql/select'
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { buildTableSearchSql } from '../../app/QueryBird/sql/search'
+import { editableTargetForQuery } from '../../app/QueryBird/sql/editable-query'
 import { countSql, filterSql, pageSql, quoteName, quoteValue } from '../../app/QueryBird/sql/select'
 import { extractVariables, substituteVariables, variableLabel } from '../../app/QueryBird/sql/variables'
 
@@ -164,5 +165,45 @@ describe('global table search SQL', () => {
     expect(plan?.sql).toContain('"email"::text ILIKE \'%ada@example.com%\' ESCAPE \'!\'')
     expect(plan?.sql).not.toContain('password')
     expect(plan?.sql).not.toContain('avatar')
+  })
+})
+
+describe('editable query target detection', () => {
+  const catalog = {
+    dialect: 'postgres' as const,
+    version: '16',
+    schema: 'public',
+    schemas: ['public'],
+    routines: [],
+    tables: [{
+      schema: 'public',
+      name: 'users',
+      kind: 'table' as const,
+      rows: null,
+      bytes: null,
+      comment: null,
+      rowid: null,
+      primaryKey: ['id'],
+      indexes: [],
+      foreignKeys: [],
+      columns: [
+        { name: 'id', type: 'bigint', nullable: false, default: null, primaryKey: true, generated: false, autoIncrement: true, options: null, comment: null },
+        { name: 'email', type: 'varchar', nullable: false, default: null, primaryKey: false, generated: false, autoIncrement: false, options: null, comment: null },
+      ],
+    }],
+  }
+  const cols = [
+    { name: 'id', type: 'bigint', kind: 'number' as const },
+    { name: 'email', type: 'varchar', kind: 'text' as const },
+  ]
+
+  test('allows single-table keyed SELECT results and rejects joins, aggregates, distinct, and missing PKs', () => {
+    expect(editableTargetForQuery('SELECT id, email FROM users WHERE id = 1', cols, catalog, 'postgres'))
+      .toEqual({ table: { schema: 'public', name: 'users' }, keyColumns: ['id'] })
+    expect(editableTargetForQuery('SELECT id, email FROM users u JOIN orders o ON o.user_id = u.id', cols, catalog, 'postgres')).toBeNull()
+    expect(editableTargetForQuery('SELECT DISTINCT id, email FROM users', cols, catalog, 'postgres')).toBeNull()
+    expect(editableTargetForQuery('SELECT id, email FROM users GROUP BY id, email', cols, catalog, 'postgres')).toBeNull()
+    expect(editableTargetForQuery('SELECT id, email FROM users, orders', cols, catalog, 'postgres')).toBeNull()
+    expect(editableTargetForQuery('SELECT email FROM users', [{ name: 'email', type: 'varchar', kind: 'text' }], catalog, 'postgres')).toBeNull()
   })
 })

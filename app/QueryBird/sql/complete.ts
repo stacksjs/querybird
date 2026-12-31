@@ -1,6 +1,7 @@
 import type { Catalog, CatalogTable, SupportedDialect } from 'bun-query-builder/inspect'
 import type { Token } from './tokens'
 import { quoteName } from './select'
+import { snippetsFor } from './snippets'
 import { nameOf, tokenize } from './tokens'
 import { functionsOf, keywordsOf, NOT_ALIASES } from './words'
 
@@ -168,7 +169,8 @@ export function complete(sql: string, offset: number, catalog: Catalog | null, d
   const aliases = several ? sources.map((source): Suggestion => ({ label: source.called, insert: name(source.called), detail: source.table?.name, kind: 'table', boost: 5 })) : []
   const customRoutines = catIdx?.customRoutines ?? []
   const routines = customRoutines.length ? [...functionItemsFor(dialect), ...customRoutines] : functionItemsFor(dialect)
-  return { from, items: [...conditions, ...columns, ...aliases, ...(clause.word ? [] : tableItems().map(item => ({ ...item, boost: -25 }))), ...routines, ...keywords] }
+  const snippets = clause.word ? [] : snippetsFor(dialect)
+  return { from, items: [...conditions, ...columns, ...aliases, ...(clause.word ? [] : tableItems().map(item => ({ ...item, boost: -25 }))), ...snippets, ...routines, ...keywords] }
 }
 
 function tableItem(table: CatalogTable, insert: string, boost = 20): Suggestion {

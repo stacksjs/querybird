@@ -89,4 +89,15 @@ describe('completion', () => {
     const onFound = complete(onSql, onSql.length, noFkCatalog, 'mysql', models)
     expect(onFound?.items.find(item => item.detail === 'model relation')?.label).toBe('i.customer_id = c.id')
   })
+
+  test('offers dialect-aware SQL snippets at the start of a statement', () => {
+    const pg = complete('ups', 3, catalog, 'postgres')
+    const pgUpsert = pg?.items.find(item => item.label === 'upsert')
+    expect(pgUpsert?.insert).toContain('ON CONFLICT')
+    expect(pg?.items.find(item => item.label === 'idx')?.insert).toContain('CONCURRENTLY')
+
+    const my = complete('ups', 3, catalog, 'mysql')
+    expect(my?.items.find(item => item.label === 'upsert')?.insert).toContain('ON DUPLICATE KEY UPDATE')
+    expect(my?.items.find(item => item.label === 'cte')?.insert).toContain('WITH summary AS')
+  })
 })

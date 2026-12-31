@@ -2,6 +2,7 @@
 import { componentApi } from '@stacksjs/components/component-api'
 import { sqlLiteral } from '../../../app/QueryBird/sql/changes'
 import { complete } from '../../../app/QueryBird/sql/complete'
+import { editableTargetForQuery } from '../../../app/QueryBird/sql/editable-query'
 import { formatSql } from '../../../app/QueryBird/sql/format'
 import { quoteName } from '../../../app/QueryBird/sql/select'
 import { extractVariables, substituteVariables, variableLabel } from '../../../app/QueryBird/sql/variables'
@@ -12,6 +13,7 @@ import { exportMenu } from '../../functions/export-result'
 import { plural } from '../../functions/places'
 import { QuerySession, statementAt } from '../../functions/query-session'
 import { summarizeCellRange } from '../../functions/range-stats'
+import { changesStore } from '../../stores/changes'
 import { connectionsStore } from '../../stores/connections'
 import { preferencesStore } from '../../stores/preferences'
 import { shellStore } from '../../stores/shell'
@@ -23,11 +25,14 @@ const grid = () => componentApi('qb-results')
 const sessions = new Map()
 const documents = new Map()
 const chosen = new Map()
+const lastRunMs = new Map()
+const lastTimingDelta = new Map()
 let shown = ''
 
 const ready = state(false)
 const running = state(false)
 const elapsed = state('')
+const timingDelta = state('')
 const results = state([])
 const which = state(0)
 const asking = state(null)
@@ -35,6 +40,7 @@ const refused = state('')
 const transaction = state(false)
 const result = derived(() => results()[which()])
 const writes = derived(() => asking()?.writes ?? [])
+const stagedCount = derived(() => changesStore.entries().length)
 const dialect = () => workspaceStore.catalog()?.dialect ?? workspaceStore.about()?.dialect ?? 'sqlite'
 const plan = state(null)
 const planError = state('')
@@ -97,6 +103,8 @@ effect(() => {
         sessions.delete(id)
         documents.delete(id)
         chosen.delete(id)
+        lastRunMs.delete(id)
+        lastTimingDelta.delete(id)
       }
     }
     if (shown && !open.has(shown))
@@ -133,7 +141,8 @@ function show(tab) {
   // Set first: the editor reports the new text at once, and it belongs to the new tab.
   shown = tab.id
   shellStore.inspected.set(null)
-  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'explain': () => explainHere(), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'review': undefined, 'import': undefined, 'export': () => exportResult() })
+  timingDelta.set(lastTimingDelta.get(tab.id) ?? '')
+  Object.assign(shellStore.actions, { 'run': () => runHere(), 'run-all': () => run(editor().getValue(), 0), 'explain': () => explainHere(), 'stop': () => sessions.get(shown)?.stop(), 'format': () => format(), 'save': () => save(), 'save-as': () => save(true), 'as-query': undefined, 'refresh': undefined, 'filter': undefined, 'review': () => changesStore.entries().length && shellStore.show('review'), 'import': undefined, 'export': () => exportResult() })
   plan.set(null)
   planError.set('')
   pendingVars.set(null)
@@ -181,12 +190,21 @@ function diagnosticAt({ offset, message }) {
   return { from: { line, column }, to: { line, column: column + word }, message }
 }
 
+function formatMs(ms) {
+  return ms < 10 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`
+}
+
 function status(session) {
   const shownResult = session.results[which()]
+  const notes = []
+  if (timingDelta())
+    notes.push(timingDelta())
+  if (shownResult?.more)
+    notes.push(`Only the first ${plural(shownResult.rows.length, 'row')}. The limit is in Settings.`)
   shellStore.status.set(session.running ? { rows: 'Running…' } : !shownResult ? {} : {
     rows: shownResult.problem ? '' : shownResult.affected === null ? plural(shownResult.rows.length, 'row') : `${plural(shownResult.affected, 'row')} changed`,
     ms: shownResult.ms,
-    note: shownResult.more ? `Only the first ${plural(shownResult.rows.length, 'row')}. The limit is in Settings.` : '',
+    note: notes.join(' · '),
   })
 }
 
@@ -217,13 +235,15 @@ function pick(index, byHand = false) {
 }
 
 function executeSql(sql, base) {
-  const session = sessions.get(shown)
+  const tabId = shown
+  const session = sessions.get(tabId)
   if (!session || session.running)
     return
   pendingVars.set(null)
-  chosen.delete(shown)
+  chosen.delete(tabId)
   pane.set('results')
   setEditorDiagnostics([])
+  const prevMs = lastRunMs.get(tabId)
   const started = performance.now()
   const connName = workspaceStore.connection()?.name ?? 'QueryBird'
   void session.run(sql, base, preferencesStore.values().queryLimit || null).then(() => {
@@ -234,6 +254,18 @@ function executeSql(sql, base) {
       notifyIfAway(`${connName} query failed`, failed.problem.message, durationMs)
     }
     else if (session.results.length) {
+      const curMs = session.results[session.results.length - 1]?.ms ?? durationMs
+      if (prevMs !== undefined && prevMs > 0 && curMs >= 0) {
+        const pct = Math.round(((curMs - prevMs) / prevMs) * 100)
+        const sign = pct > 0 ? '+' : ''
+        const delta = `${formatMs(prevMs)} -> ${formatMs(curMs)} (${sign}${pct}%)`
+        lastTimingDelta.set(tabId, delta)
+        if (shown === tabId)
+          timingDelta.set(delta)
+      }
+      lastRunMs.set(tabId, curMs)
+      if (shown === tabId)
+        status(session)
       const totalRows = session.results.reduce((sum, entry) => sum + (entry.affected ?? entry.rows.length), 0)
       notifyIfAway(`${connName} query finished`, `${plural(totalRows, 'row')} in ${(durationMs / 1000).toFixed(1)} s`, durationMs)
     }
@@ -424,8 +456,21 @@ function exportResult() {
 }
 
 function inspect({ row, rowIndex }) {
-  if (rowIndex >= 0 && result())
-    shellStore.inspected.set({ title: `Row ${(rowIndex + 1).toLocaleString('en-US')}`, columns: result().columns, row, lane: `tab:${shown}`, links: new Map() })
+  const current = result()
+  if (rowIndex < 0 || !current)
+    return
+  const target = editableTargetForQuery(current.sql, current.columns, workspaceStore.catalog(), dialect())
+  const readonlyReason = workspaceStore.connection()?.access_mode === 'readonly'
+    ? 'This connection is read-only. Unlock it in the toolbar to stage edits.'
+    : undefined
+  shellStore.inspected.set({
+    title: target ? `${target.table.name} · Row ${(rowIndex + 1).toLocaleString('en-US')}` : `Row ${(rowIndex + 1).toLocaleString('en-US')}`,
+    columns: current.columns,
+    row,
+    lane: `tab:${shown}`,
+    links: new Map(),
+    editable: target ? { table: target.table, keyColumns: target.keyColumns, readonlyReason } : undefined,
+  })
 }
 
 function onResultRange(range) {
@@ -574,5 +619,11 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
         <div :if="pane() === 'results' && result() && !result().problem && !result().columns.length && !running()" class="qb-empty"><strong :text="result().affected === null ? 'Done' : plural(result().affected, 'row') + ' changed'"></strong></div>
       </div>
     </SplitPane>
+  </div>
+  <div :if="stagedCount() > 0" class="qb-change-bar" role="region" aria-label="Staged changes">
+    <strong :text="plural(stagedCount(), 'change') + ' staged'"></strong>
+    <span class="flex-1"></span>
+    <button type="button" class="qb-button" @click="changesStore.discard()">Discard</button>
+    <button type="button" class="qb-button" data-kind="main" @click="shellStore.show('review')">Review changes</button>
   </div>
 </div>
