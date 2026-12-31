@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    version: '0.1.3',
+    date: '2026-12-30',
+    title: 'Preserved Hardened Runtime entitlements, 4x lower SQLite RAM, and instant EXPLAIN',
+    items: [
+      'Preserved Hardened Runtime JIT entitlements on signed and notarized macOS bundles.',
+      'Removed eager spare SQLite worker pre-warming and auto-reaped idle SQLite query-tab workers to cut memory footprint up to 4x.',
+      'Reused the warm SQLite browse worker for EXPLAIN QUERY PLAN, reducing explain latency from ~1.2s to under 20ms.',
+      'Fixed Windows CI craft-runtime archive extraction by preferring native Windows bsdtar over Git Bash GNU tar.',
+    ],
+  },
+  {
     version: '0.1.2',
     date: '2026-12-30',
     title: 'Signed & notarized macOS release, batched grid rendering, and Pro licensing',
@@ -113,7 +124,7 @@ export interface DownloadArtifact {
   icon: string
 }
 
-export const DOWNLOAD_VERSION = '0.1.2'
+export const DOWNLOAD_VERSION = '0.1.3'
 export const DOWNLOAD_RELEASE_URL = `https://github.com/stacksjs/querybird/releases/tag/v${DOWNLOAD_VERSION}`
 export const DOWNLOAD_CHECKSUMS_URL = `https://github.com/stacksjs/querybird/releases/download/v${DOWNLOAD_VERSION}/checksums.txt`
 
