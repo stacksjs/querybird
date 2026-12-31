@@ -4,7 +4,7 @@ import { rankItems } from '@stacksjs/components/workspace'
 import { agent } from '../../functions/agent-client'
 import { commandById, shellCommands } from '../../functions/commands'
 import { openNewWindow } from '../../functions/desktop-bridge'
-import { ago, OPENS_SET, placeOf } from '../../functions/places'
+import { ago, OPENS_SET, placeOf, plural } from '../../functions/places'
 import { iconOfTable, tableId } from '../../functions/sidebar-groups'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -144,7 +144,12 @@ function searchHistory(query) {
         id: runItem.uuid,
         label: runItem.body.replace(/\s+/g, ' ').slice(0, 200),
         icon: STATUS_ICONS[runItem.status],
-        detail: [runItem.status === 'failed' ? 'Failed' : runItem.status === 'cancelled' ? 'Stopped' : '', ago(runItem.started_at)].filter(Boolean).join(' · '),
+        detail: [
+          runItem.status === 'failed' ? 'Failed' : runItem.status === 'cancelled' ? 'Stopped' : '',
+          typeof runItem.duration_ms === 'number' && runItem.duration_ms > 0 ? `${runItem.duration_ms} ms` : '',
+          typeof runItem.row_count === 'number' && runItem.row_count > 0 ? plural(runItem.row_count, 'row') : typeof runItem.affected_rows === 'number' && runItem.affected_rows > 0 ? `${plural(runItem.affected_rows, 'row')} changed` : '',
+          ago(runItem.started_at),
+        ].filter(Boolean).join(' · '),
         value: { body: runItem.body },
       })) }], { query })
     }

@@ -1,7 +1,9 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
+import { sqlLiteral } from '../../../app/QueryBird/sql/changes'
 import { complete } from '../../../app/QueryBird/sql/complete'
 import { formatSql } from '../../../app/QueryBird/sql/format'
+import { quoteName } from '../../../app/QueryBird/sql/select'
 import { extractVariables, substituteVariables } from '../../../app/QueryBird/sql/variables'
 import { agent } from '../../functions/agent-client'
 import { cellMeta, cellText, formatCsvRow, formatMarkdownTable, gridColumns } from '../../functions/cell-format'
@@ -306,6 +308,18 @@ const planText = derived(() => {
   return typeof current.raw === 'string' ? current.raw : JSON.stringify(current.raw, null, 2)
 })
 
+const planWarnings = derived(() => {
+  const text = planText()
+  if (!text)
+    return []
+  const notes = []
+  if (/\b(?:Seq Scan|SCAN (?!.*USING (?:COVERING )?INDEX)|"access_type"\s*:\s*"ALL")/i.test(text))
+    notes.push('Full table scan detected - consider adding an index on the filtered or joined columns.')
+  if (/\b(?:USE TEMP B-TREE|Using filesort|Using temporary|Sort Method:\s*external)/i.test(text))
+    notes.push('Temporary sort/table required - an index matching ORDER BY or GROUP BY may speed this up.')
+  return notes
+})
+
 /** What is selected, or else the statement the caret is in. */
 function runHere() {
   const text = editor().getValue()
@@ -427,6 +441,19 @@ function copyResultMarkdown() {
   void copyText(md).then(ok => shellStore.say(ok ? `Copied ${plural(Math.min(current.rows.length, 500), 'row')} as Markdown.` : 'Could not copy to the clipboard.'))
 }
 
+function copyResultInserts() {
+  const current = result()
+  if (!current?.columns.length || !current.rows.length)
+    return
+  const d = dialect()
+  const match = /\bFROM\s+[`"\[]?([a-z0-9_]+)[`"\]]?/i.exec(current.sql ?? '')
+  const tableName = quoteName(match?.[1] || 'results', d)
+  const colNames = current.columns.map(col => quoteName(col.name, d)).join(', ')
+  const slice = current.rows.slice(0, 500)
+  const lines = slice.map(row => `INSERT INTO ${tableName} (${colNames}) VALUES (${current.columns.map((col, idx) => sqlLiteral(cellText(row[idx]), col.kind, d)).join(', ')});`)
+  void copyText(lines.join('\n')).then(ok => shellStore.say(ok ? `Copied ${plural(slice.length, 'row')} as SQL INSERTs.` : 'Could not copy to the clipboard.'))
+}
+
 function copyPlan() {
   const text = planText()
   if (!text)
@@ -441,6 +468,7 @@ const cellMenu = ({ row, rowIndex, x, y }) => rowIndex >= 0 && shellStore.menu({
   { label: 'Copy Row as CSV', run: () => copyResultRowCsv(row) },
   { separator: true },
   { label: 'Copy Result as Markdown', run: () => copyResultMarkdown() },
+  { label: 'Copy Result as SQL INSERTs', run: () => copyResultInserts() },
 ])
 const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
 </script>
@@ -499,6 +527,7 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
           <button :if="plan() || planError()" type="button" class="qb-quiet" :aria-pressed="pane() === 'plan' ? 'true' : 'false'" @click="pane.set('plan')">Plan</button>
           <span class="flex-1"></span>
           <button :if="pane() === 'plan' && plan()" type="button" class="qb-quiet" @click="copyPlan()">Copy Plan</button>
+          <button :if="pane() === 'results' && result()?.columns.length" type="button" class="qb-quiet" @click="copyResultInserts()">Copy INSERTs</button>
           <button :if="pane() === 'results' && result()?.columns.length" type="button" class="qb-quiet" @click="copyResultMarkdown()">Copy Markdown</button>
         </div>
         <div :if="pane() === 'messages'" class="qb-messages" role="log" aria-label="Query messages">
@@ -514,6 +543,10 @@ const brief = sql => sql.replace(/\s+/g, ' ').slice(0, 160)
           </div>
         </div>
         <div :if="pane() === 'plan' && planError()" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="planError()"></span></div>
+        <div :if="pane() === 'plan' && planWarnings().length" class="qb-notice" data-kind="warning" role="status">
+          <span class="i-hugeicons-alert-circle" aria-hidden="true"></span>
+          <span class="qb-notice-text" :text="planWarnings().join(' ')"></span>
+        </div>
         <pre :if="pane() === 'plan' && plan()" class="qb-plan" :text="planText()"></pre>
         <div :if="pane() === 'results' && result()?.problem" class="qb-notice" data-kind="problem" role="alert"><span class="i-hugeicons-alert-circle" aria-hidden="true"></span><span class="qb-notice-text" :text="result().problem.message"></span></div>
         <div :show="pane() === 'results' && result()?.columns.length" class="qb-grid">
