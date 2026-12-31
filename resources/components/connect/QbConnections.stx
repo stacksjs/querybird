@@ -1,7 +1,7 @@
 <script client>
 import { agent } from '../../functions/agent-client'
 import { openDatabaseFile } from '../../functions/commands'
-import { copyText, hasMenuBar, isConnectionsWindow, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
+import { copyText, haptic, hasMenuBar, isConnectionsWindow, openNewWindow, revealInFinder } from '../../functions/desktop-bridge'
 import { ago, ENGINE_NAMES, ENVIRONMENT_NAMES, OPENS_SET, placeOf, plural } from '../../functions/places'
 import { connectionsStore } from '../../stores/connections'
 import { shellStore } from '../../stores/shell'
@@ -9,6 +9,8 @@ import { workspaceStore } from '../../stores/workspace'
 
 const search = state('')
 const sortBy = state('recent')
+const draggingUuid = state('')
+const dragOverUuid = state('')
 const opening = state('')
 const openingProject = state('')
 const removing = state(null)
@@ -70,10 +72,51 @@ const shown = derived(() => {
           return scopeMatch && words.every(word => haystack.includes(word))
         })
         .map(({ connection }) => connection)
+  if (sortBy() === 'custom')
+    return list.toSorted((a, b) => (a.position ?? 999999) - (b.position ?? 999999) || a.name.localeCompare(b.name))
   if (sortBy() === 'name')
     return list.toSorted((a, b) => a.name.localeCompare(b.name))
   return list.toSorted((a, b) => (b.last_opened_at ?? '').localeCompare(a.last_opened_at ?? '') || a.name.localeCompare(b.name))
 })
+
+function onConnDragStart(uuid, event) {
+  draggingUuid.set(uuid)
+  event.dataTransfer?.setData('text/plain', uuid)
+  if (event.dataTransfer)
+    event.dataTransfer.effectAllowed = 'move'
+}
+
+function onConnDragOver(uuid, event) {
+  if (!draggingUuid() || draggingUuid() === uuid)
+    return
+  event.preventDefault()
+  dragOverUuid.set(uuid)
+}
+
+async function onConnDrop(targetUuid, event) {
+  event.preventDefault()
+  const sourceUuid = draggingUuid() || event.dataTransfer?.getData('text/plain') || ''
+  draggingUuid.set('')
+  dragOverUuid.set('')
+  if (!sourceUuid || sourceUuid === targetUuid)
+    return
+  const current = shown().map(c => c.uuid)
+  const fromIdx = current.indexOf(sourceUuid)
+  const toIdx = current.indexOf(targetUuid)
+  if (fromIdx < 0 || toIdx < 0)
+    return
+  const next = [...current]
+  next.splice(fromIdx, 1)
+  next.splice(toIdx, 0, sourceUuid)
+  sortBy.set('custom')
+  haptic('selection')
+  await connectionsStore.reorderConnections(next).catch(error => shellStore.say(error.message))
+}
+
+function onConnDragEnd() {
+  draggingUuid.set('')
+  dragOverUuid.set('')
+}
 
 const linkedProjectIds = derived(() => {
   const ids = new Set()
@@ -324,6 +367,7 @@ async function remove() {
     <span class="qb-segmented" role="group" aria-label="Sort connections">
       <button type="button" :aria-pressed="sortBy() === 'recent' ? 'true' : 'false'" @click="sortBy.set('recent')">Recent</button>
       <button type="button" :aria-pressed="sortBy() === 'name' ? 'true' : 'false'" @click="sortBy.set('name')">Name</button>
+      <button type="button" :aria-pressed="sortBy() === 'custom' ? 'true' : 'false'" @click="sortBy.set('custom')">Custom</button>
     </span>
     <span class="flex-1"></span>
     <form :show="addingGroup()" class="qb-filter-form" @submit.prevent="createGroup()" @keydown.escape="addingGroup.set(false)">
@@ -394,7 +438,7 @@ async function remove() {
     </ul>
   </div>
   <ul class="qb-connection-list">
-    <li :for="connection in shown()" :key="connection.uuid">
+    <li :for="connection in shown()" :key="connection.uuid" draggable="true" :style="dragOverUuid() === connection.uuid ? 'box-shadow: inset 0 2px 0 var(--qb-accent)' : ''" @dragstart="onConnDragStart(connection.uuid, $event)" @dragover="onConnDragOver(connection.uuid, $event)" @drop="onConnDrop(connection.uuid, $event)" @dragend="onConnDragEnd()">
       <button type="button" class="qb-connection" :aria-busy="opening() === connection.uuid ? 'true' : 'false'" @click="open(connection)" @contextmenu.prevent="menu({ x: $event.clientX, y: $event.clientY }, connection)">
         <span class="qb-switcher-icon" :data-badge-color="connection.color || ''" aria-hidden="true"><span class="i-hugeicons-database"></span></span>
         <span class="qb-connection-text">

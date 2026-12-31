@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { cleanPreferences } from '../../app/QueryBird/preferences'
 import { droppedDatabaseFile, droppedImportFile, droppedSqlFile, pressed, shellCommands } from '../../resources/functions/commands'
 import { formatNativeShortcut } from '../../resources/functions/desktop-bridge'
+import { detectImageMimeFromBase64 } from '../../resources/functions/desktop-bridge'
 import { ago, plural } from '../../resources/functions/places'
 import { connectionGroups, databaseGroups, filterTreeGroups } from '../../resources/functions/sidebar-groups'
 
@@ -140,7 +141,20 @@ describe('the sidebar', () => {
 })
 
 test('settings keep only values that make sense', () => {
-  expect(cleanPreferences({ appearance: 'pink', rowHeight: 900, editorSize: 'x', completion: 'yes', queryLimit: -5, inspectorWidth: 9999, other: 1 })).toEqual({ rowHeight: 34, editorSize: 13, completion: false, queryLimit: 0, inspectorWidth: 560 })
+  expect(cleanPreferences({ appearance: 'pink', rowHeight: 900, editorSize: 'x', completion: 'yes', queryLimit: -5, prodRelockMinutes: 500, inspectorWidth: 9999, other: 1 })).toEqual({ rowHeight: 34, editorSize: 13, completion: false, queryLimit: 0, prodRelockMinutes: 120, inspectorWidth: 560 })
+})
+
+test('detectImageMimeFromBase64 identifies PNG/JPEG/GIF/WebP and rejects SVG/HTML', () => {
+  const pngB64 = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00]).toString('base64')
+  const jpegB64 = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]).toString('base64')
+  const gifB64 = Buffer.from('GIF89a\x01\x00\x01\x00', 'binary').toString('base64')
+  const webpB64 = Buffer.from('RIFF\x24\x00\x00\x00WEBP', 'binary').toString('base64')
+  const svgB64 = Buffer.from('<svg onload=alert(1)></svg>', 'utf8').toString('base64')
+  expect(detectImageMimeFromBase64(pngB64)).toBe('image/png')
+  expect(detectImageMimeFromBase64(jpegB64)).toBe('image/jpeg')
+  expect(detectImageMimeFromBase64(gifB64)).toBe('image/gif')
+  expect(detectImageMimeFromBase64(webpB64)).toBe('image/webp')
+  expect(detectImageMimeFromBase64(svgB64)).toBeNull()
 })
 
 test('times and counts read naturally', () => {

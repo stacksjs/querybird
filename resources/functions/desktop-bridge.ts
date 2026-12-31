@@ -576,6 +576,69 @@ export async function saveSvgFile(filename: string, svgText: string): Promise<st
   return filename
 }
 
+export type SafeRasterMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+
+/** Detects safe raster image MIME types from Base64 magic bytes. Explicitly excludes SVG to prevent script execution. */
+export function detectImageMimeFromBase64(b64: string): SafeRasterMime | null {
+  if (!b64 || b64.length < 8)
+    return null
+  try {
+    const bin = atob(b64.slice(0, 24))
+    const b = (i: number): number => bin.charCodeAt(i)
+    if (bin.length >= 8 && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4E && b(3) === 0x47 && b(4) === 0x0D && b(5) === 0x0A && b(6) === 0x1A && b(7) === 0x0A)
+      return 'image/png'
+    if (bin.length >= 3 && b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF)
+      return 'image/jpeg'
+    if (bin.length >= 6 && bin.startsWith('GIF87a') || bin.startsWith('GIF89a'))
+      return 'image/gif'
+    if (bin.length >= 12 && bin.startsWith('RIFF') && bin.slice(8, 12) === 'WEBP')
+      return 'image/webp'
+  }
+  catch { /* invalid base64 */ }
+  return null
+}
+
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(b64)
+  const out = new Uint8Array(new ArrayBuffer(bin.length))
+  for (let i = 0; i < bin.length; i++)
+    out[i] = bin.charCodeAt(i)
+  return out
+}
+
+export function createBinaryImageUrl(b64: string, mime: SafeRasterMime): string | null {
+  try {
+    const blob = new Blob([base64ToBytes(b64)], { type: mime })
+    return URL.createObjectURL(blob)
+  }
+  catch {
+    return null
+  }
+}
+
+export function revokeObjectUrl(url: string | null | undefined): void {
+  if (url)
+    URL.revokeObjectURL(url)
+}
+
+export function saveBinaryFile(filename: string, b64: string, mime?: string | null): boolean {
+  try {
+    const ext = mime === 'image/png' ? 'png' : mime === 'image/jpeg' ? 'jpg' : mime === 'image/gif' ? 'gif' : mime === 'image/webp' ? 'webp' : 'bin'
+    const fullName = /\.[a-z0-9]{2,5}$/i.test(filename) ? filename : `${filename}.${ext}`
+    const blob = new Blob([base64ToBytes(b64)], { type: mime || 'application/octet-stream' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fullName
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 /**
  * The whole menu bar. Craft's own takes Cmd+W for closing the window and
  * Cmd+R for reloading the page, which would throw away open tabs, so neither

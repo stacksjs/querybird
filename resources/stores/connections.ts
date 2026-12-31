@@ -21,6 +21,7 @@ export interface ConnectionInfo {
   ssh_profile_id?: number | null
   stacks_project_id?: number | null
   connection_group_id?: number | null
+  position?: number
   last_opened_at?: string
   open?: boolean
 }
@@ -154,6 +155,28 @@ export const connectionsStore = defineStore('qb-connections', () => {
   async function assignGroup(connectionId: string, groupId: number | null): Promise<void> {
     await agent.post('/groups', { op: 'assign', connectionId, groupId })
     await loadConnections()
+    broadcastSync('connections')
+  }
+
+  async function reorderConnections(order: string[]): Promise<void> {
+    if (!order.length)
+      return
+    const byId = new Map(list().map(c => [c.uuid, c]))
+    const ordered: ConnectionInfo[] = []
+    const seen = new Set<string>()
+    for (const uuid of order) {
+      const found = byId.get(uuid)
+      if (found && !seen.has(uuid)) {
+        seen.add(uuid)
+        ordered.push({ ...found, position: ordered.length })
+      }
+    }
+    for (const conn of list()) {
+      if (!seen.has(conn.uuid))
+        ordered.push({ ...conn, position: ordered.length })
+    }
+    list.set(ordered)
+    await agent.post('/connections/reorder', { order: ordered.map(c => c.uuid) })
     broadcastSync('connections')
   }
 
@@ -293,7 +316,7 @@ export const connectionsStore = defineStore('qb-connections', () => {
     broadcastSync('queries')
   }
 
-  return { list, groups, queries, queryFolders, projects, sshProfiles, health, syncing, checkingIds, checkProgress, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, openProject, syncStacksApps, checkConnection, checkAllConnections, saveSshProfile, removeSshProfile, save, remove, saveQuery, saveQueryFolder, removeQueryFolder, removeQuery }
+  return { list, groups, queries, queryFolders, projects, sshProfiles, health, syncing, checkingIds, checkProgress, loaded, load, loadConnections, loadQueries, loadProjects, loadSshProfiles, saveGroup, removeGroup, assignGroup, reorderConnections, openProject, syncStacksApps, checkConnection, checkAllConnections, saveSshProfile, removeSshProfile, save, remove, saveQuery, saveQueryFolder, removeQueryFolder, removeQuery }
 })
 
 if (typeof window !== 'undefined')

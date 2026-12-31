@@ -10,6 +10,7 @@ export const preferencesStore = defineStore('qb-preferences', () => {
     editorSize: 13,
     completion: true,
     queryLimit: 1000,
+    prodRelockMinutes: 15,
     sidebarWidth: 240,
     inspectorWidth: 300,
     mcpEnabled: false,

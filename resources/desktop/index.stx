@@ -2,7 +2,7 @@
 import { componentApi } from '@stacksjs/components/component-api'
 import { agent, onAgentStatus } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
-import { copyText, focusLandmark, hasMenuBar, initialConnectionParam, installMenus, isConnectionsWindow, isEditableTarget, keepWindowUsable, matchWindowAppearance, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
+import { copyText, focusLandmark, haptic, hasMenuBar, initialConnectionParam, installMenus, isConnectionsWindow, isEditableTarget, keepWindowUsable, matchWindowAppearance, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
 import { changesStore } from '../stores/changes'
 import { connectionsStore } from '../stores/connections'
@@ -76,6 +76,34 @@ effect(() => {
 const run = id => commandById(id)?.run()
 let checkingDeepLink = false
 let lastDeepLinkCheck = 0
+let lastInteractionAt = Date.now()
+let relockingProd = false
+
+async function checkProdAutoRelock() {
+  if (relockingProd)
+    return
+  const mins = preferencesStore.values().prodRelockMinutes ?? 15
+  if (mins <= 0)
+    return
+  const conn = workspaceStore.connection()
+  if (!conn || conn.environment !== 'production' || conn.access_mode === 'readonly')
+    return
+  if (Date.now() - lastInteractionAt < mins * 60_000)
+    return
+  relockingProd = true
+  try {
+    const res = await agent.patch(`/connections/${conn.uuid}/access-mode`, { accessMode: 'readonly' })
+    if (workspaceStore.connection()?.uuid === conn.uuid)
+      workspaceStore.connection.set(res.connection ?? { ...conn, access_mode: 'readonly' })
+    await connectionsStore.loadConnections().catch(() => {})
+    haptic('warning')
+    shellStore.say(`Relocked ${conn.name} to read-only after ${mins} min of inactivity.`)
+  }
+  catch { /* ignore transient error */ }
+  finally {
+    relockingProd = false
+  }
+}
 
 async function checkDeepLink(force = false) {
   const now = Date.now()
@@ -176,12 +204,18 @@ onMount(() => {
     }
   })
   void installMenus(commands, () => openSettings(() => shellStore.show('settings')))
+  const relockTimer = setInterval(() => void checkProdAutoRelock(), 30_000)
   nextTick(() => tabsReady.set(true))
   void start()
   return () => {
+    clearInterval(relockTimer)
     stopAgentStatus()
     stopSync()
   }
+})
+
+useEventListener('pointerdown', () => {
+  lastInteractionAt = Date.now()
 })
 
 useEventListener('focus', () => {
@@ -190,6 +224,7 @@ useEventListener('focus', () => {
 })
 
 useEventListener('keydown', (event) => {
+  lastInteractionAt = Date.now()
   if (event.key === 'F6' && !shellStore.dialog()) {
     event.preventDefault()
     return focusLandmark(event.shiftKey ? -1 : 1)

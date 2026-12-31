@@ -2,7 +2,7 @@
 import { isSensitiveColumnName, legalNextStates, MASKED_PLACEHOLDER } from '../../../app/QueryBird/stacks/model-rules'
 import { agent } from '../../functions/agent-client'
 import { cellText, sizeOf } from '../../functions/cell-format'
-import { copyText, haptic } from '../../functions/desktop-bridge'
+import { copyText, createBinaryImageUrl, detectImageMimeFromBase64, haptic, revokeObjectUrl, saveBinaryFile } from '../../functions/desktop-bridge'
 import { changesStore } from '../../stores/changes'
 import { shellStore } from '../../stores/shell'
 import { workspaceStore } from '../../stores/workspace'
@@ -12,6 +12,7 @@ const open = derived(() => shellStore.inspectorOpen())
 /** Whole values that were fetched for the row on show, by column. */
 const whole = state({})
 const binaryBase64 = state({})
+const binaryPreviews = state({})
 const expandedRelated = state({})
 const editingIndex = state(-1)
 const draftValue = state('')
@@ -32,8 +33,11 @@ effect(() => {
   peek(() => {
     relatedAbort?.abort()
     relatedAbort = null
+    for (const preview of Object.values(binaryPreviews()))
+      revokeObjectUrl(preview?.url)
     whole.set({})
     binaryBase64.set({})
+    binaryPreviews.set({})
     expandedRelated.set({})
     editingIndex.set(-1)
     modelError.set('')
@@ -479,13 +483,31 @@ async function fetchWhole(index) {
       return
     if (!value)
       return shellStore.say('This value is no longer at hand. Refresh to load it again.')
-    if ('base64' in value)
+    if ('base64' in value) {
       binaryBase64.set({ ...binaryBase64(), [index]: value.base64 })
+      const mime = detectImageMimeFromBase64(value.base64)
+      if (mime) {
+        const url = createBinaryImageUrl(value.base64, mime)
+        if (url) {
+          revokeObjectUrl(binaryPreviews()[index]?.url)
+          binaryPreviews.set({ ...binaryPreviews(), [index]: { url, mime } })
+        }
+      }
+    }
     whole.set({ ...whole(), [index]: 'text' in value ? value.text : `0x${Array.from(atob(value.base64), letter => letter.charCodeAt(0).toString(16).padStart(2, '0')).join('')}` })
   }
   catch (error) {
     shellStore.say(error.message)
   }
+}
+
+function downloadBinary(field) {
+  const b64 = binaryBase64()[field.index]
+  if (!b64)
+    return
+  const mime = binaryPreviews()[field.index]?.mime ?? null
+  const ok = saveBinaryFile(field.name || 'binary', b64, mime)
+  shellStore.say(ok ? `Saved ${field.name}.` : 'Could not save binary file.')
 }
 
 async function copyBase64(index) {
@@ -561,8 +583,12 @@ function summarizeRelatedRow(row) {
           <button type="button" class="qb-button" @click="editingIndex.set(-1); modelError.set('')">Cancel</button>
         </span>
       </form>
+      <img :if="binaryPreviews()[field.index]" :src="binaryPreviews()[field.index].url" :alt="field.name + ' image preview'" style="display: block; max-width: 100%; max-height: 180px; margin-top: 6px; border-radius: 6px; border: 1px solid var(--qb-border)">
       <button :if="field.short" type="button" class="qb-link" @click="fetchWhole(field.index)">Show all, <span :text="field.size"></span></button>
-      <button :if="binaryBase64()[field.index]" type="button" class="qb-link" @click="copyBase64(field.index)">Copy Base64</button>
+      <span :if="binaryBase64()[field.index]" class="qb-field-actions" style="gap: 8px">
+        <button type="button" class="qb-link" @click="copyBase64(field.index)">Copy Base64</button>
+        <button type="button" class="qb-link" @click="downloadBinary(field)">Save Binary…</button>
+      </span>
       <button :if="field.link" type="button" class="qb-link" @click="inspected().follow(String(field.index))">Open in <span :text="field.link"></span></button>
     </div>
   </dl>

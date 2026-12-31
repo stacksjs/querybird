@@ -53,6 +53,14 @@ const limits = [
   { value: 0, label: 'No limit' },
 ]
 
+const relockOptions = [
+  { value: 0, label: 'Off' },
+  { value: 5, label: '5 min' },
+  { value: 15, label: '15 min' },
+  { value: 30, label: '30 min' },
+  { value: 60, label: '60 min' },
+]
+
 const aiProviders = [
   { id: 'local', name: 'Schema Helper', icon: 'i-hugeicons-database-02', desc: 'Offline SQL drafts from your catalog. Zero network calls.' },
   { id: 'anthropic', name: 'Anthropic', icon: 'i-hugeicons-ai-chat-02', desc: 'Claude models with structured schema and model context.' },
@@ -646,6 +654,16 @@ async function deactivateLicense() {
               </div>
               <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border border-[var(--qb-border)] bg-[var(--qb-surface-muted)]" role="group" aria-label="Rows a query shows at most">
                 <button :for="lim in limits" :key="lim.value" type="button" class="qbs-seg-btn h-8 px-3.5 rounded-md text-[12.5px] font-medium text-[var(--qb-muted)] transition-all duration-150 ease-in-out" :aria-pressed="values().queryLimit === lim.value ? 'true' : 'false'" @click="preferencesStore.change({ queryLimit: lim.value })" :text="lim.label"></button>
+              </div>
+            </div>
+
+            <div class="qbs-row-stack">
+              <div class="qbs-row-meta">
+                <strong>Auto-relock production connections</strong>
+                <small>Automatically return unlocked production connections to read-only after inactivity.</small>
+              </div>
+              <div class="qbs-seg" role="group" aria-label="Auto-relock production connections">
+                <button :for="opt in relockOptions" :key="opt.value" type="button" :aria-pressed="values().prodRelockMinutes === opt.value ? 'true' : 'false'" @click="preferencesStore.change({ prodRelockMinutes: opt.value })" :text="opt.label"></button>
               </div>
             </div>
           </div>
