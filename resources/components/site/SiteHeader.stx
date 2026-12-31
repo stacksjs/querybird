@@ -1,5 +1,5 @@
 <header class="site-nav" aria-label="Primary navigation">
-  <a href="/" class="site-brand">
+  <a href="/" class="link-fade site-brand">
     <img src="/images/logo-querybird.svg" alt="" width="24" height="24" style="border-radius: 6px">
     <span>QueryBird</span>
   </a>

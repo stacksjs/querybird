@@ -3,21 +3,21 @@
     <h2>Request a database engine.</h2>
     <p class="inline-lead-muted"> Tell us which database you want QueryBird to support next.</p>
   </div>
-  <form action="/api/engine-requests" method="post" data-qb-engine-request-form style="display: grid; gap: 10px; max-width: 30rem">
-    <label style="display: grid; gap: 4px; font-size: 13px">
+  <form action="/api/engine-requests" method="post" data-qb-engine-request-form style="display: grid; gap: 14px; max-width: 30rem">
+    <label style="display: grid; gap: 6px; font-size: 13px; font-weight: 500">
       <span>Database engine</span>
-      <input name="engine" type="text" required minlength="2" maxlength="64" placeholder="ClickHouse, DuckDB, SQL Server..." style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane-2); color: inherit">
+      <input name="engine" type="text" required minlength="2" maxlength="64" placeholder="ClickHouse, DuckDB, SQL Server..." class="site-input">
     </label>
-    <label style="display: grid; gap: 4px; font-size: 13px">
+    <label style="display: grid; gap: 6px; font-size: 13px; font-weight: 500">
       <span>Email</span>
-      <input name="email" type="email" required maxlength="255" placeholder="you@example.com" style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane-2); color: inherit">
+      <input name="email" type="email" required maxlength="255" placeholder="you@example.com" class="site-input">
     </label>
-    <label style="display: grid; gap: 4px; font-size: 13px">
+    <label style="display: grid; gap: 6px; font-size: 13px; font-weight: 500">
       <span>Note (optional)</span>
-      <input name="note" type="text" maxlength="1000" placeholder="How you plan to use it" style="height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bento-border); background: var(--bento-pane-2); color: inherit">
+      <input name="note" type="text" maxlength="1000" placeholder="How you plan to use it" class="site-input">
     </label>
     <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
-      <button type="submit" class="qb-cta-btn qb-cta-btn--main" style="cursor: pointer">Request Engine</button>
+      <button type="submit" class="qb-cta-btn qb-cta-btn--main">Request Engine</button>
     </div>
     <p class="form-status" data-qb-form-status role="status" aria-live="polite"></p>
   </form>
