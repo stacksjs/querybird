@@ -2,6 +2,7 @@ import type { EngineError, RunEvent } from '../../app/QueryBird/engines/types'
 
 const BASE = '/api/desktop'
 const statusListeners = new Set<(offline: boolean) => void>()
+const proRequiredListeners = new Set<(message: string) => void>()
 let lastOffline = false
 
 function reportAgentOffline(offline: boolean): void {
@@ -16,6 +17,12 @@ function reportAgentOffline(offline: boolean): void {
 export function onAgentStatus(listener: (offline: boolean) => void): () => void {
   statusListeners.add(listener)
   return () => statusListeners.delete(listener)
+}
+
+/** Subscribes to Pro license gate responses so the shell can open the License settings pane cleanly. */
+export function onProRequired(listener: (message: string) => void): () => void {
+  proRequiredListeners.add(listener)
+  return () => proRequiredListeners.delete(listener)
 }
 
 /** A request the agent turned down, with what the database said where it was the one to object. */
@@ -65,7 +72,12 @@ async function ask(method: string, path: string, body?: unknown, signal?: AbortS
   const detail = typeof answer.error === 'object' ? answer.error : {}
   // A model's rule says which field it is about.
   const rule = Object.values(answer.errors ?? {}).flat()[0]
-  throw new AgentError(detail.message ?? (typeof rule === 'string' ? rule : rule?.message) ?? answer.message ?? (typeof answer.error === 'string' ? answer.error : 'Something went wrong.'), detail, response.status)
+  const message = detail.message ?? (typeof rule === 'string' ? rule : rule?.message) ?? answer.message ?? (typeof answer.error === 'string' ? answer.error : 'Something went wrong.')
+  if (detail.code === 'PRO_REQUIRED') {
+    for (const listener of proRequiredListeners)
+      listener(message)
+  }
+  throw new AgentError(message, detail, response.status)
 }
 
 const json = async <T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> => await (await ask(method, path, body, signal)).json() as T

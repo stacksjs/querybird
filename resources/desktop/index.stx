@@ -1,6 +1,6 @@
 <script client>
 import { componentApi } from '@stacksjs/components/component-api'
-import { agent, onAgentStatus } from '../functions/agent-client'
+import { agent, onAgentStatus, onProRequired } from '../functions/agent-client'
 import { commandById, commandByShortcut, openDroppedPaths, pressed, shellCommands } from '../functions/commands'
 import { copyText, focusLandmark, haptic, hasMenuBar, initialConnectionParam, installMenus, isConnectionsWindow, isEditableTarget, keepWindowUsable, matchWindowAppearance, openSettings, preloadNativeSettings, setWindowTitle, startResizeInspector, subscribeSync, watchFileDrop } from '../functions/desktop-bridge'
 import { iconOfTable } from '../functions/sidebar-groups'
@@ -189,6 +189,10 @@ onMount(() => {
   keepWindowUsable()
   watchFileDrop(paths => void openDroppedPaths(paths))
   const stopAgentStatus = onAgentStatus(offline => shellStore.agentOffline.set(offline))
+  const stopProRequired = onProRequired((message) => {
+    shellStore.say(message)
+    openSettings(() => shellStore.show('settings'), 'license')
+  })
   const stopSync = subscribeSync((topic) => {
     if (topic === 'preferences') {
       void preferencesStore.load().then(() => {
@@ -210,6 +214,7 @@ onMount(() => {
   return () => {
     clearInterval(relockTimer)
     stopAgentStatus()
+    stopProRequired()
     stopSync()
   }
 })

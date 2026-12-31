@@ -2,6 +2,7 @@ import type { Secrets } from './secrets'
 import { hashDeviceId, OFFLINE_GRACE_DAYS, RECHECK_DAYS, verifyToken } from '@stacksjs/commerce/licensing/client'
 import type { LicensePublicKeys } from '@stacksjs/commerce/licensing/client'
 import { hostname } from 'node:os'
+import { version as APP_VERSION } from '../../package.json'
 import { productionOrigin } from '../../config/address'
 import { PLANS } from '../Billing/plans'
 import { EngineFailure } from './engines/errors'
@@ -28,8 +29,23 @@ const KEY_FORMAT = /^QB(?:PRO|LIFE)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 
 function configuredPublicKeys(): LicensePublicKeys {
+  const rawMap = process.env.QUERYBIRD_LICENSE_PUBLIC_KEYS?.trim()
+  if (rawMap) {
+    try {
+      const parsed = JSON.parse(rawMap) as Record<string, unknown>
+      const keys: LicensePublicKeys = {}
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && v.trim())
+          keys[k] = v.trim()
+      }
+      if (Object.keys(keys).length > 0)
+        return keys
+    }
+    catch { /* fall through */ }
+  }
   const pub = process.env.QUERYBIRD_LICENSE_PUBLIC_KEY?.trim()
-  return pub ? { v1: pub } : {}
+  const keyId = process.env.QUERYBIRD_LICENSE_KEY_ID?.trim() || 'v1'
+  return pub ? { [keyId]: pub } : {}
 }
 
 export function currentDeviceHash(): string {
@@ -133,10 +149,20 @@ export async function getLicenseStatus(secrets: Secrets = runtime.secrets): Prom
   })
 }
 
-/** Allowed license verification endpoint derived strictly from config/address.ts (never client-controlled). */
-export function licenseVerifyEndpoint(): string {
-  return `${productionOrigin()}/api/licensing/activate`
+/** Allowed license verification endpoints derived strictly from config/address.ts (never client-controlled). */
+export function licenseActivateEndpoint(): string {
+  return `${productionOrigin()}/api/licenses/activate`
 }
+
+export function licenseDeactivateEndpoint(): string {
+  return `${productionOrigin()}/api/licenses/deactivate`
+}
+
+export function licenseCheckEndpoint(): string {
+  return `${productionOrigin()}/api/licenses/check`
+}
+
+export const licenseVerifyEndpoint = licenseActivateEndpoint
 
 export async function activateLicenseKey(
   rawKey: string,
@@ -169,20 +195,43 @@ export async function activateLicenseKey(
   if (opts.verifyOnline) {
     const endpoint = typeof options === 'string' && options.startsWith('http://127.0.0.1:')
       ? options
-      : licenseVerifyEndpoint()
+      : licenseActivateEndpoint()
     const doFetch = opts.fetcher ?? fetch
     const res = await doFetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'accept': 'application/json' },
-      body: JSON.stringify({ key: parsed.normalized, device: hostname(), deviceHash, platform: process.platform }),
+      body: JSON.stringify({
+        key: parsed.normalized,
+        deviceHash,
+        deviceName: hostname(),
+        platform: process.platform,
+        appVersion: APP_VERSION,
+      }),
       signal: AbortSignal.timeout(10_000),
     })
     if (!res.ok) {
-      const err = await res.json().catch(() => ({})) as { message?: string }
+      const err = await res.json().catch(() => ({})) as {
+        message?: string
+        reason?: string
+        devices?: Array<{ name?: string | null, platform?: string | null }>
+      }
+      if (res.status === 409 && err.reason === 'device-limit' && err.devices?.length) {
+        const names = err.devices.map(d => d.name || d.platform || 'Unknown device').join(', ')
+        throw new EngineFailure({
+          message: `Device limit reached (${err.devices.length} active: ${names}). Deactivate a device in Settings -> License or querybird.org/account.`,
+          code: 'DEVICE_LIMIT',
+        })
+      }
       throw new EngineFailure({ message: err.message || 'License server rejected this key.', code: 'LICENSE_REJECTED' })
     }
-    const data = await res.json() as { expires_at?: string | null, token?: string }
-    if (data.expires_at !== undefined)
+    const data = await res.json() as {
+      expires_at?: string | null
+      token?: string
+      license?: { expiresAt?: string | null, updatesUntil?: string | null }
+    }
+    if (data.license?.expiresAt !== undefined)
+      expiresAt = data.license.expiresAt
+    else if (data.expires_at !== undefined)
       expiresAt = data.expires_at
     if (data.token) {
       if (Object.keys(publicKeys).length > 0)
@@ -203,7 +252,69 @@ export async function activateLicenseKey(
   return getLicenseStatus(secrets)
 }
 
-export async function deactivateLicenseKey(secrets: Secrets = runtime.secrets): Promise<LicenseStatus> {
+export async function recheckLicenseKey(
+  options: { fetcher?: typeof fetch, endpoint?: string } = {},
+  secrets: Secrets = runtime.secrets,
+): Promise<LicenseStatus> {
+  const key = await secrets.get(LICENSE_SECRET)
+  if (!key)
+    return getLicenseStatus(secrets)
+  const deviceHash = currentDeviceHash()
+  const doFetch = options.fetcher ?? fetch
+  const endpoint = options.endpoint?.startsWith('http://127.0.0.1:')
+    ? options.endpoint
+    : licenseCheckEndpoint()
+  const res = await doFetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+    body: JSON.stringify({ key, deviceHash, appVersion: APP_VERSION }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok)
+    return getLicenseStatus(secrets)
+  const data = await res.json() as {
+    valid?: boolean
+    reason?: string
+    token?: string
+    license?: { expiresAt?: string | null }
+  }
+  if (data.valid === false && ['revoked', 'refunded', 'released', 'not-found'].includes(String(data.reason ?? '')))
+    return deactivateLicenseKey(secrets, { notifyOnline: false })
+  if (data.valid) {
+    const publicKeys = configuredPublicKeys()
+    if (data.token && Object.keys(publicKeys).length > 0)
+      verifyToken(data.token, publicKeys, deviceHash)
+    await Promise.all([
+      secrets.set(LICENSE_META_SECRET, JSON.stringify({
+        expiresAt: data.license?.expiresAt ?? null,
+        checkedAt: new Date().toISOString(),
+      })),
+      ...(data.token ? [secrets.set(LICENSE_TOKEN_SECRET, data.token)] : []),
+    ])
+    LICENSE_CACHE.delete(secrets)
+  }
+  return getLicenseStatus(secrets)
+}
+
+export async function deactivateLicenseKey(
+  secrets: Secrets = runtime.secrets,
+  options: { notifyOnline?: boolean, fetcher?: typeof fetch, endpoint?: string } = {},
+): Promise<LicenseStatus> {
+  if (options.notifyOnline) {
+    const key = await secrets.get(LICENSE_SECRET).catch(() => null)
+    if (key) {
+      const doFetch = options.fetcher ?? fetch
+      const endpoint = options.endpoint?.startsWith('http://127.0.0.1:')
+        ? options.endpoint
+        : licenseDeactivateEndpoint()
+      await doFetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'accept': 'application/json' },
+        body: JSON.stringify({ key, deviceHash: currentDeviceHash() }),
+        signal: AbortSignal.timeout(5_000),
+      }).catch(() => {})
+    }
+  }
   await Promise.all([
     secrets.delete(LICENSE_SECRET),
     secrets.delete(LICENSE_META_SECRET),

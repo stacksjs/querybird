@@ -10,7 +10,7 @@ export default new Action({
   handle(request) {
     return answer(async () => {
       if (request.get('op') === 'deactivate')
-        return { license: await deactivateLicenseKey() }
+        return { license: await deactivateLicenseKey(undefined, { notifyOnline: true }) }
       const key = String(request.get('key') ?? '')
       const signedToken = typeof request.get('signedToken') === 'string' ? String(request.get('signedToken')) : undefined
       const verifyOnline = request.get('verifyOnline') === true

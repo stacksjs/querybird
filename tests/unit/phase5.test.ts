@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { formatPlanPrice, PLANS } from '../../app/Billing/plans'
 import { askAssistant, buildSchemaContext, extractSqlProposals } from '../../app/QueryBird/ai/assistant'
-import { activateLicenseKey, deactivateLicenseKey, getLicenseStatus, validateLicenseKeyFormat } from '../../app/QueryBird/licensing'
+import { activateLicenseKey, deactivateLicenseKey, getLicenseStatus, licenseActivateEndpoint, recheckLicenseKey, validateLicenseKeyFormat } from '../../app/QueryBird/licensing'
 import { detectsMaskedColumnAlias, generateMcpToken, handleMcpRpc, hashMcpToken } from '../../app/QueryBird/mcp/server'
 import { normalizeOllamaUrl } from '../../app/QueryBird/preferences'
 
@@ -126,6 +126,44 @@ describe('Phase 5: AI Assistant, MCP Server, Licensing & Billing Plans', () => {
     const cleared = await deactivateLicenseKey(secrets)
     expect(cleared.active).toBe(false)
     expect(cleared.plan).toBe('free')
+
+    // Online Stacks /api/licenses/* contract: activation, 409 device-limit message, recheck, and remote deactivation
+    expect(licenseActivateEndpoint()).toMatch(/\/api\/licenses\/activate$/)
+    let lastUrl = ''
+    let lastBody: Record<string, unknown> = {}
+    const okFetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+      lastUrl = String(url)
+      lastBody = JSON.parse(String(init?.body ?? '{}'))
+      return new Response(JSON.stringify({ ok: true, token: 'tok', license: { expiresAt: null } }), { status: 200 })
+    }) as typeof fetch
+    const online = await activateLicenseKey('QBLIFE-1111-2222-3333', { verifyOnline: true, fetcher: okFetcher }, secrets)
+    expect(online.active).toBe(true)
+    expect(lastUrl).toMatch(/\/api\/licenses\/activate$/)
+    expect(typeof lastBody.deviceName).toBe('string')
+    expect(typeof lastBody.appVersion).toBe('string')
+
+    const rechecked = await recheckLicenseKey({
+      fetcher: (async () => new Response(JSON.stringify({ valid: true, license: { expiresAt: null } }), { status: 200 })) as typeof fetch,
+    }, secrets)
+    expect(rechecked.active).toBe(true)
+
+    const limitFetcher = (async () => new Response(JSON.stringify({
+      ok: false,
+      reason: 'device-limit',
+      devices: [{ name: 'MacBook Pro', platform: 'darwin' }, { name: 'Studio', platform: 'darwin' }],
+    }), { status: 409 })) as typeof fetch
+    await expect(activateLicenseKey('QBPRO-9999-8888-7777', { verifyOnline: true, fetcher: limitFetcher }, secrets))
+      .rejects.toThrow(/MacBook Pro, Studio/)
+
+    let deactivatedUrl = ''
+    await deactivateLicenseKey(secrets, {
+      notifyOnline: true,
+      fetcher: (async (url: string | URL | Request) => {
+        deactivatedUrl = String(url)
+        return new Response(JSON.stringify({ ok: true, released: true }), { status: 200 })
+      }) as typeof fetch,
+    })
+    expect(deactivatedUrl).toMatch(/\/api\/licenses\/deactivate$/)
   })
 
   test('MCP protocol handles notifications, ping, version negotiation and blocks Rule 10 alias bypasses', async () => {

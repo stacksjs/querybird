@@ -2,7 +2,7 @@ import ChangeOperation from '../Models/Desktop/ChangeOperation'
 import ChangeSet from '../Models/Desktop/ChangeSet'
 import Connection from '../Models/Desktop/Connection'
 import { pruneHistory } from '../QueryBird/history'
-import { getLicenseStatus } from '../QueryBird/licensing'
+import { getLicenseStatus, recheckLicenseKey } from '../QueryBird/licensing'
 import { runtime } from '../QueryBird/runtime'
 
 const REAP_INTERVAL_MS = 2 * 60_000
@@ -53,7 +53,9 @@ export function startAgentSchedule(): () => void {
       purgeExpiredUndoPayloads()
       for (const conn of Connection.all())
         pruneHistory(conn)
-      void getLicenseStatus().catch(() => {})
+      void getLicenseStatus()
+        .then(status => status.needsRecheck ? recheckLicenseKey() : undefined)
+        .catch(() => {})
     }
     catch { /* never crash background timer */ }
   }, HOUSEKEEPING_INTERVAL_MS)
