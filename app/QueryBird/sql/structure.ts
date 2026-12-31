@@ -1,8 +1,12 @@
 import type { CatalogTable, SupportedDialect } from 'bun-query-builder/inspect'
 import type { TableRef } from './select'
-import { isMysqlLike } from 'bun-query-builder'
 import { EngineFailure } from '../engines/errors'
 import { quoteName, quoteTable, quoteValue } from './select'
+
+/** Browser-safe dialect check; avoids pulling the server bun-query-builder runtime into client bundles. */
+function isMysqlLike(dialect: SupportedDialect): boolean {
+  return dialect === 'mysql' || dialect === 'singlestore' || dialect === 'vitess'
+}
 
 export interface CreateTableColumn {
   name: string
