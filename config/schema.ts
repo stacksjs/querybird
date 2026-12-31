@@ -18,5 +18,5 @@ export const schema: Schema = process.env.QUERYBIRD_SCHEMA === 'desktop' ? 'desk
 /** Every model of each database. A model missing here gets no table. */
 export const schemaModels: Record<Schema, string[]> = {
   desktop: ['AssistantMessage', 'AssistantThread', 'CatalogSnapshot', 'ChangeOperation', 'ChangeSet', 'Connection', 'ConnectionGroup', 'McpToken', 'QueryFolder', 'QueryRun', 'SavedQuery', 'SshProfile', 'StacksProject', 'TableView', 'Transfer', 'Workspace', 'WorkspaceTab'],
-  site: ['EngineRequest', 'User'],
+  site: ['EngineRequest', 'LicenseActivation', 'LicenseKey', 'LicenseSeat', 'PaymentWebhookEvent', 'User'],
 }
