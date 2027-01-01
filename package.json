@@ -62,13 +62,13 @@
     "postinstall": "bun node_modules/@stacksjs/buddy/dist/cli.js generate:types"
   },
   "dependencies": {
-    "@stacksjs/actions": "^0.76.43",
-    "@stacksjs/env": "^0.76.43",
-    "@stacksjs/path": "^0.76.43",
-    "@stacksjs/settings": "^0.76.43",
-    "@stacksjs/stx": "^0.2.1110",
+    "@stacksjs/actions": "^0.76.54",
+    "@stacksjs/env": "^0.76.54",
+    "@stacksjs/path": "^0.76.54",
+    "@stacksjs/settings": "^0.76.54",
+    "@stacksjs/stx": "^0.2.1122",
     "bun-query-builder": "^0.6.19",
-    "stacks": "^0.76.43"
+    "stacks": "^0.76.54"
   },
   "workspaces": [
     "storage/framework/libs/*",
@@ -84,9 +84,9 @@
   },
   "devDependencies": {
     "@actions/expressions": "0.3.62",
-    "@stacksjs/components": "^0.2.1110",
+    "@stacksjs/components": "^0.2.1122",
     "better-dx": "^0.2.47",
-    "bun-plugin-stx": "^0.2.1110"
+    "bun-plugin-stx": "^0.2.1122"
   },
   "overrides": {
     "ts-images": "0.2.36",
